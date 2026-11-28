@@ -246,6 +246,85 @@ func TestContactClaimGuardsAndConcurrentRequests(t *testing.T) {
 		t.Fatalf("cascade: %d %v", count, err)
 	}
 }
+func TestContactReservationOrderIgnoresDisplayTimestamps(t *testing.T) {
+	var mode atomic.Int32
+	c, a, _, parcel, calls := contactFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if mode.Load() == 1 {
+			http.Error(w, "temporary", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, `[]`)
+	}))
+	fingerprint := getFingerprint(t, c, a, parcel)
+	first := "00000000-0000-4000-8000-000000000101"
+	second := "00000000-0000-4000-8000-000000000102"
+	third := "00000000-0000-4000-8000-000000000103"
+	if got := contactsHTTP(c, a, parcel, "POST", lookupRequest(fingerprint, first)); got.Code != 200 || !containsStatus(got.Body.Bytes(), "no_matches") {
+		t.Fatalf("first lookup %d %s", got.Code, got.Body.String())
+	}
+	mode.Store(1)
+	if got := contactsHTTP(c, a, parcel, "POST", lookupRequest(fingerprint, second)); got.Code != 200 || !containsStatus(got.Body.Bytes(), "unknown") {
+		t.Fatalf("second lookup %d %s", got.Code, got.Body.String())
+	}
+	// Model an earlier BEGIN followed by a later reservation; display timestamps are not reservation order.
+	if _, err := c.DB.Exec(t.Context(), `UPDATE user_parcel_contact_lookups SET created_at=CASE WHEN request_id=$3::uuid THEN '2020-01-01'::timestamptz ELSE '2022-01-01'::timestamptz END WHERE user_id=$1 AND parcel_id=$2`, a, parcel, second); err != nil {
+		t.Fatal(err)
+	}
+	request := lookupRequest(fingerprint, third)
+	if got := contactsHTTP(c, a, parcel, "POST", request); got.Code != 409 || calls.Load() != 2 {
+		t.Fatalf("latest unknown must block despite old timestamp: %d calls=%d", got.Code, calls.Load())
+	}
+	get := contactsHTTP(c, a, parcel, "GET", nil)
+	var history struct {
+		Lookups []ContactLookup `json:"lookups"`
+	}
+	if err := json.Unmarshal(get.Body.Bytes(), &history); err != nil || len(history.Lookups) != 2 || history.Lookups[0].RequestID != second || history.Lookups[1].RequestID != first {
+		t.Fatalf("history order %+v %v", history, err)
+	}
+	request["confirm_uncertain"] = true
+	mode.Store(0)
+	if got := contactsHTTP(c, a, parcel, "POST", request); got.Code != 200 || calls.Load() != 3 {
+		t.Fatalf("confirmed action %d calls=%d", got.Code, calls.Load())
+	}
+	var orders []int64
+	rows, err := c.DB.Query(t.Context(), `SELECT reservation_order FROM user_parcel_contact_lookups WHERE user_id=$1 AND parcel_id=$2 ORDER BY reservation_order`, a, parcel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var order int64
+		if err := rows.Scan(&order); err != nil {
+			t.Fatal(err)
+		}
+		orders = append(orders, order)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil || len(orders) != 3 || orders[0] != 1 || orders[1] != 2 || orders[2] != 3 {
+		t.Fatalf("reservation orders %v %v", orders, err)
+	}
+}
+
+func TestContactRejectsMalformedRawUTF8BeforeProvider(t *testing.T) {
+	c, a, _, parcel, calls := contactFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[]`) }))
+	request := lookupRequest(getFingerprint(t, c, a, parcel), "00000000-0000-4000-8000-000000000201")
+	raw, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = bytes.Replace(raw, []byte("Ada"), []byte{'A', 0xff, 'a'}, 1)
+	r := httptest.NewRequest(http.MethodPost, contactsOrigin+"/api/me/favorites/"+parcel+"/contacts", bytes.NewReader(raw))
+	r.Header.Set("Origin", contactsOrigin)
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	c.Serve(w, r, a, contactsOrigin)
+	var count int
+	err = c.DB.QueryRow(t.Context(), `SELECT count(*) FROM user_parcel_contact_lookups WHERE user_id=$1 AND parcel_id=$2`, a, parcel).Scan(&count)
+	if err != nil || w.Code != 400 || calls.Load() != 0 || count != 0 {
+		t.Fatalf("invalid UTF-8 %d calls=%d reservations=%d err=%v", w.Code, calls.Load(), count, err)
+	}
+}
+
 func TestContactsHistoryCursorAndDisabled(t *testing.T) {
 	c, a, _, parcel, calls := contactFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[]`) }))
 	fingerprint := getFingerprint(t, c, a, parcel)
@@ -255,6 +334,10 @@ func TestContactsHistoryCursorAndDisabled(t *testing.T) {
 			t.Fatalf("lookup %d: %s", i, w.Body.String())
 		}
 	}
+	// Invert display timestamps so neither the first page nor the cursor can rely on them.
+	if _, err := c.DB.Exec(t.Context(), `UPDATE user_parcel_contact_lookups SET created_at='2020-01-01'::timestamptz + (11-reservation_order)*interval '1 day' WHERE user_id=$1 AND parcel_id=$2`, a, parcel); err != nil {
+		t.Fatal(err)
+	}
 	r := httptest.NewRequest("GET", contactsOrigin+"/api/me/favorites/"+parcel+"/contacts", nil)
 	w := httptest.NewRecorder()
 	c.Serve(w, r, a, contactsOrigin)
@@ -262,13 +345,13 @@ func TestContactsHistoryCursorAndDisabled(t *testing.T) {
 		Lookups []ContactLookup `json:"lookups"`
 		Next    string          `json:"next"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Lookups) != 10 || page.Next == "" {
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Lookups) != 10 || page.Next == "" || page.Lookups[0].RequestID != "00000000-0000-4000-8000-000000000010" {
 		t.Fatalf("first page %+v %v", page, err)
 	}
 	r = httptest.NewRequest("GET", contactsOrigin+"/api/me/favorites/"+parcel+"/contacts?cursor="+page.Next, nil)
 	w = httptest.NewRecorder()
 	c.Serve(w, r, a, contactsOrigin)
-	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Lookups) != 1 || page.Next != "" {
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Lookups) != 1 || page.Next != "" || page.Lookups[0].RequestID != "00000000-0000-4000-8000-000000000000" {
 		t.Fatalf("last page %+v %v", page, err)
 	}
 	if calls.Load() != 11 {

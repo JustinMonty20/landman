@@ -1,6 +1,7 @@
 package parcelcrm
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,8 +11,10 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/JustinMonty20/landman/internal/enformion"
 	"github.com/jackc/pgx/v5"
@@ -122,32 +125,26 @@ func (c *Contacts) readLookup(ctx context.Context, user AccountID, parcel, id st
 	return l, err
 }
 func (c *Contacts) history(ctx context.Context, user AccountID, parcel, cursor string) ([]ContactLookup, string, error) {
-	var at *time.Time
-	var id *string
+	var before int64
 	if cursor != "" {
-		fields := strings.Split(cursor, "|")
-		if len(fields) != 2 || !uuid(fields[1]) {
+		var err error
+		before, err = strconv.ParseInt(cursor, 10, 64)
+		if err != nil || before <= 0 {
 			return nil, "", errInvalid
 		}
-		date, err := time.Parse(time.RFC3339Nano, fields[0])
-		if err != nil {
-			return nil, "", errInvalid
-		}
-		at = &date
-		id = &fields[1]
 	}
-	rows, err := c.DB.Query(ctx, `SELECT id::text,created_at FROM user_parcel_contact_lookups WHERE user_id=$1 AND parcel_id=$2 AND ($3::timestamptz IS NULL OR (created_at,id)<($3::timestamptz,$4::uuid)) ORDER BY created_at DESC,id DESC LIMIT 11`, string(user), parcel, at, id)
+	rows, err := c.DB.Query(ctx, `SELECT id::text,reservation_order FROM user_parcel_contact_lookups WHERE user_id=$1 AND parcel_id=$2 AND ($3::bigint=0 OR reservation_order<$3) ORDER BY reservation_order DESC LIMIT 11`, string(user), parcel, before)
 	if err != nil {
 		return nil, "", err
 	}
 	type entry struct {
-		id string
-		at time.Time
+		id    string
+		order int64
 	}
 	var entries []entry
 	for rows.Next() {
 		var x entry
-		if err = rows.Scan(&x.id, &x.at); err != nil {
+		if err = rows.Scan(&x.id, &x.order); err != nil {
 			break
 		}
 		entries = append(entries, x)
@@ -163,7 +160,7 @@ func (c *Contacts) history(ctx context.Context, user AccountID, parcel, cursor s
 	if len(entries) > 10 {
 		entries = entries[:10]
 		last := entries[9]
-		next = last.at.Format(time.RFC3339Nano) + "|" + last.id
+		next = strconv.FormatInt(last.order, 10)
 	}
 	result := make([]ContactLookup, 0, len(entries))
 	for _, e := range entries {
@@ -250,7 +247,9 @@ func (c *Contacts) claim(ctx context.Context, user AccountID, parcel string, r c
 		return "", false, errInvalid
 	}
 	var lastStatus string
-	err = tx.QueryRow(ctx, `SELECT status FROM user_parcel_contact_lookups WHERE user_id=$1 AND parcel_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE`, string(user), parcel).Scan(&lastStatus)
+	var lastOrder int64
+	// The favorite row serializes reservations; transaction timestamps do not encode lock acquisition order.
+	err = tx.QueryRow(ctx, `SELECT status,reservation_order FROM user_parcel_contact_lookups WHERE user_id=$1 AND parcel_id=$2 ORDER BY reservation_order DESC LIMIT 1 FOR UPDATE`, string(user), parcel).Scan(&lastStatus, &lastOrder)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", false, err
 	}
@@ -279,7 +278,7 @@ func (c *Contacts) claim(ctx context.Context, user AccountID, parcel string, r c
 	snapshot := ContactSnapshot{ContactSource: source, Kind: r.Kind, OwnerSlot: r.OwnerSlot, RecordedOwner: owner, FirstName: r.FirstName, MiddleName: r.MiddleName, LastName: r.LastName, SubmittedAddress: address, Page: r.Page}
 	raw, _ := json.Marshal(snapshot)
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO user_parcel_contact_lookups(user_id,parcel_id,request_id,status,snapshot) VALUES($1,$2,$3,'pending',$4) RETURNING id::text`, string(user), parcel, r.RequestID, raw).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO user_parcel_contact_lookups(user_id,parcel_id,request_id,reservation_order,status,snapshot) VALUES($1,$2,$3,$4,'pending',$5) RETURNING id::text`, string(user), parcel, r.RequestID, lastOrder+1, raw).Scan(&id)
 	if err != nil {
 		return "", false, err
 	}
@@ -376,6 +375,24 @@ func logContactStorageFailure(stage string, err error) {
 	log.Printf("owner contact storage stage=%s class=%s", stage, class)
 }
 
+// decodeContactJSON validates raw bytes before JSON decoding can replace invalid UTF-8.
+func decodeContactJSON(w http.ResponseWriter, r *http.Request, limit int64, value any) error {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil || !utf8.Valid(raw) {
+		return errInvalid
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(value) != nil {
+		return errInvalid
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return errInvalid
+	}
+	return nil
+}
+
 // Serve is called only after auth resolves the current session and checks the Host.
 func (c *Contacts) Serve(w http.ResponseWriter, r *http.Request, user AccountID, origin string) {
 	parcel := strings.TrimPrefix(r.URL.Path, "/api/me/favorites/")
@@ -426,17 +443,9 @@ func (c *Contacts) Serve(w http.ResponseWriter, r *http.Request, user AccountID,
 		http.Error(w, "Expected JSON", http.StatusUnsupportedMediaType)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 2048)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
 	var req contactRequest
-	if decoder.Decode(&req) != nil {
-		failure(w, errInvalid)
-		return
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		failure(w, errInvalid)
+	if err := decodeContactJSON(w, r, 2048, &req); err != nil {
+		failure(w, err)
 		return
 	}
 	if req.Kind != "person" && req.Kind != "business" {

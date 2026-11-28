@@ -16,9 +16,9 @@ The response has these fields:
 | `source` | `owner_1`, `owner_2`, `mailing` with `line1`, `line2`, `city`, `state`, `postal_code`, `provider`, and `fingerprint`. The read source provider is `enformion`. |
 | `excluded` | The favorite is excluded from new lookups. |
 | `lookups` | At most 10 lookup attempts, newest first. Each includes `id`, `request_id`, `status`, `snapshot`, `created_at`, `finished_at`, `error_code` when set, and `candidates`. |
-| `next` | An opaque history cursor. Empty string means there is no next page. |
+| `next` | An opaque reservation-order history cursor. Empty string means there is no next page. |
 
-Pass `?cursor={next}` to read the next page. A lookup contains all its candidates. The API does not cut a candidate list at the history page boundary. The source fingerprint is SHA-256 of the current recorded owner lines and mailing fields. Display the owner lines and the mailing address beside the form. Never copy the parcel situs into the mailing form.
+Pass `?cursor={next}` to read the next page. History is newest reservation first, stable even when attempts finish out of order or their display timestamps differ. Treat the cursor as opaque. A lookup contains all its candidates. The API does not cut a candidate list at the history page boundary. The source fingerprint is SHA-256 of the current recorded owner lines and mailing fields. Display the owner lines and the mailing address beside the form. Never copy the parcel situs into the mailing form.
 
 ## Start one explicit person lookup
 

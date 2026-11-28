@@ -73,7 +73,7 @@ func TestContactInterruptedClaimRequiresConfirmation(t *testing.T) {
 	}
 	snapshot, _ := json.Marshal(ContactSnapshot{ContactSource: source, RecordedOwner: "ADA ONE", FirstName: "Ada", LastName: "One", SubmittedAddress: source.Mailing, Page: 1, OwnerSlot: 1})
 	old := "0e317205-28c6-45ba-b8d8-0f176da2526e"
-	if _, err = c.DB.Exec(t.Context(), `INSERT INTO user_parcel_contact_lookups(user_id,parcel_id,request_id,status,snapshot,created_at) VALUES($1,$2,$3,'pending',$4,now()-interval '2 minutes')`, a, parcel, old, snapshot); err != nil {
+	if _, err = c.DB.Exec(t.Context(), `INSERT INTO user_parcel_contact_lookups(user_id,parcel_id,request_id,reservation_order,status,snapshot,created_at) VALUES($1,$2,$3,1,'pending',$4,now()-interval '2 minutes')`, a, parcel, old, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	req := lookupRequest(fingerprint, "0e317205-28c6-45ba-b8d8-0f176da2526f")
@@ -114,7 +114,7 @@ func TestContactClaimWaitsForInFlightCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := "d3584f5c-132a-46f9-9ed8-c9a08cbd5200"
-	if _, err := c.DB.Exec(t.Context(), `INSERT INTO user_parcel_contact_lookups(user_id,parcel_id,request_id,status,snapshot) VALUES($1,$2,$3,'pending',$4)`, a, parcel, old, snapshot); err != nil {
+	if _, err := c.DB.Exec(t.Context(), `INSERT INTO user_parcel_contact_lookups(user_id,parcel_id,request_id,reservation_order,status,snapshot) VALUES($1,$2,$3,1,'pending',$4)`, a, parcel, old, snapshot); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := c.DB.Begin(t.Context())
