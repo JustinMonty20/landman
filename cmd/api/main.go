@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/JustinMonty20/landman/internal/auth"
+	"github.com/JustinMonty20/landman/internal/bravesearch"
 	"github.com/JustinMonty20/landman/internal/enformion"
 	"github.com/JustinMonty20/landman/internal/heapprof"
 	"github.com/JustinMonty20/landman/internal/parcelapi"
@@ -34,6 +35,17 @@ func run() error {
 	if errors.Is(err, enformion.ErrDisabled) {
 		provider = nil
 	}
+	braveConfig, err := bravesearch.LoadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+	brave, err := bravesearch.NewClient(braveConfig, nil)
+	if err != nil && !errors.Is(err, bravesearch.ErrDisabled) {
+		return err
+	}
+	if errors.Is(err, bravesearch.ErrDisabled) {
+		brave = nil
+	}
 	if os.Getenv("DATABASE_URL") == "" {
 		return errors.New("DATABASE_URL is required")
 	}
@@ -55,7 +67,7 @@ func run() error {
 	if err := auth.CheckSchema(startup, pool); err != nil {
 		return err
 	}
-	handler, err := auth.New(startup, pool, config, parcelapi.New(pool), &parcelcrm.Contacts{DB: pool, Client: provider})
+	handler, err := auth.New(startup, pool, config, parcelapi.New(pool), &parcelcrm.Contacts{DB: pool, Client: provider, Brave: brave})
 	if err != nil {
 		return err
 	}

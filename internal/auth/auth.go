@@ -470,6 +470,14 @@ func (s *server) crm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, "/research") {
+		if s.contacts == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s.contacts.ServeResearch(w, r, parcelcrm.AccountID(user.ID), s.origin)
+		return
+	}
 	if strings.HasSuffix(r.URL.Path, "/contacts") {
 		if s.contacts == nil {
 			http.NotFound(w, r)

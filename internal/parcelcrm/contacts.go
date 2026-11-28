@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/JustinMonty20/landman/internal/bravesearch"
 	"github.com/JustinMonty20/landman/internal/enformion"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -26,6 +27,7 @@ import (
 type Contacts struct {
 	DB     *pgxpool.Pool
 	Client *enformion.Client
+	Brave  *bravesearch.Client
 }
 type Mailing struct {
 	Line1      string `json:"line1"`
