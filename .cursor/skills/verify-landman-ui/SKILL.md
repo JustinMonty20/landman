@@ -1,6 +1,6 @@
 ---
 name: verify-landman-ui
-description: Verify the Landman browser application. Use for ui/, parcel discovery, map layers, parcel details, private favorites, Leads, browser authentication, or Playwright changes.
+description: Verify the Landman browser application. Use for ui/, parcel discovery, map layers, parcel details, private favorites, Leads, the /tasks page, parcel notes, stubbed SMS reminders, browser authentication, or Playwright changes.
 ---
 # Verify Landman UI
 
@@ -36,6 +36,7 @@ Run the full browser suite for skill maintenance. For a focused change, select e
 | Map layers | `map-layers.spec.ts`, `flood.spec.ts`, `basemap.spec.ts` | Layer visibility stays separate from parcel filters. Stored flood and jurisdiction evidence and local map resources work. |
 | Parcel details and preferences | `parcel-evidence.spec.ts`, `detail-preferences.spec.ts`, `parcel-actions.spec.ts` | Selected evidence sections load. Saved detail fields survive reload. Private owner information stays separate. Research links have the expected targets without an external visit. |
 | Favorites and Leads | `favorites.spec.ts`, `favorites-discovery.spec.ts`, `crm-conflict-retry.spec.ts`, `crm-delete-freshness.spec.ts`, `leads-refresh.spec.ts` | Favorite actions and the private board agree. State changes, pages, exclusions, removal, conflicts, and retries preserve current confirmed data. Board refresh does not remove mounted cards. |
+| Notes, tasks, and stubbed reminders | `parcel-notes.spec.ts`, `tasks-workflow.spec.ts`, `task-future.spec.ts`, `follow-up-evidence.spec.ts`, `follow-up-regressions.spec.ts` | Parcel notes keep drafts and reject stale writes. `/tasks` lists personal upcoming and overdue tasks, including tasks for parcels that are not favorites. Simulate SMS marks the reminder stubbed and leaves the task open. These fixtures do not send SMS. |
 
 Inspect test assertions before claiming coverage of an action. A file name alone is not evidence. Test files can cover more than one row.
 
@@ -52,6 +53,6 @@ When browser requests or proxy behavior change, also run `verify-landman-api`. I
 - Block external county, FEMA, DevNet, map, and authentication requests in fixture tests. FEMA is the Federal Emergency Management Agency.
 - Stored tax evidence and research links are current UI paths. Opening an external tax service or fetching operator tax files is not part of this pass.
 - Live Google sign-in, full-county performance, and external data accuracy need separate approval and evidence.
-- Do not claim that favorites and lead states prove notes, reminders, SMS delivery, or subdivision editing. Verify a concrete source entry point before adding those paths.
+- Favorites and lead states do not prove notes, tasks, or SMS delivery. Use the notes and tasks row for those paths. The simulate action is a stub. It does not send SMS. Subdivision editing is not a current path.
 
 Record the Node version, package-lock state, commands, exits, executed tests, skips, screenshots, and API dependencies. State the limits of fixture and software-rendered map evidence. Keep private records, cookies, and tokens out of artifacts.

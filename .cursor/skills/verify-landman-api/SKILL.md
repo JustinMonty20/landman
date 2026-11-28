@@ -1,6 +1,6 @@
 ---
 name: verify-landman-api
-description: Verify the Landman Go API, sessions, and private parcel records. Use for cmd/api, internal/auth, internal/parcelapi, internal/parcelcrm, API migrations, routes, or sessions.
+description: Verify the Landman Go API, sessions, and private parcel records. Use for cmd/api, internal/auth, internal/parcelapi, internal/parcelcrm, API migrations, routes, sessions, parcel notes, personal tasks, or stubbed SMS reminders.
 ---
 # Verify Landman API
 
@@ -15,7 +15,7 @@ export AUTH_TEST_DATABASE_URL="$VERIFY_DATABASE_URL"
 go test -race -tags postgres ./internal/auth -count=1 -v
 ```
 
-Require tests to run, not skip. The database name must start with `landman_auth_test_`. Tests use a local signed-token provider. They check identity, session rotation, hashing, expiry, revocation, allowed accounts, callback replay, rejected claims, origin checks, migration rollback, saved detail fields, and private owner information. Exit the lane shell to remove its container.
+Require tests to run, not skip. The database name must start with `landman_auth_test_`. Tests use a local signed-token provider. They check identity, session rotation, hashing, expiry, revocation, allowed accounts, callback replay, rejected claims, origin checks, migration rollback, saved detail fields, private owner information, and the authenticated parcel task route. Exit the lane shell to remove its container.
 
 ## Private favorites and lead-state database lane
 
@@ -24,11 +24,11 @@ Use a new setup shell with `VERIFY_DB_NAME=landman_auth_test_verify`. Run this p
 ```sh
 CRM_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" \
   go test -race -tags postgres ./internal/parcelcrm \
-  -run '^(TestFocusedStateRead|TestBoardIsolationAndRevision|TestReplayAfterRemovalRequiresRevision|TestConcurrentDeleteAndMoveHistory|TestBoundedPagesAndOrigin)$' \
+  -run '^(TestFocusedStateRead|TestBoardIsolationAndRevision|TestReplayAfterRemovalRequiresRevision|TestConcurrentDeleteAndMoveHistory|TestBoundedPagesAndOrigin|TestScratchpadIsolationRetryAndRefresh|TestScratchpadPageAndAccountCascade|TestScratchpadHTTPBoundary|TestTasksOwnershipRetriesAndStub|TestMissedRemovalAndDatabaseOwnership|TestTaskHTTPBoundary|TestConcurrentStubClaimsOnce|TestNonfavoriteTasksAndScopedClear|TestTaskThenFavoritePublicRevision|TestClearLogsOnlyCommittedQueuedReminders|TestClearSerializesWithCreation|TestClearRejectsSameCountChangedTasks)$' \
   -count=1 -v
 ```
 
-Require the database tests to execute. Check account isolation, board and card pages, state creation and changes, default states, exclusions, favorite removal, revision conflicts, retries, and exact-origin checks. These tests exercise stored private records. They do not prove browser behavior or reminder delivery. `TestBoardFixtureMeasurement` uses 1,000 favorites and 50 states; run it only as an explicitly selected local performance check. Do not make it a default pass requirement. Exit this shell to remove its container.
+Require the database tests to execute. Check account isolation, board and card pages, state creation and changes, default states, exclusions, favorite removal, revision conflicts, retries, and exact-origin checks. Also check parcel notes and personal tasks. Task coverage includes creation without a favorite, ownership, revision conflicts, exclusion canceling queued reminders, scoped clear, and the explicit SMS stub. The stub records a simulated reminder. It does not send SMS. Routes are `GET /api/me/crm/tasks`, `/api/me/parcels/{id}/tasks`, and `/api/me/favorites/{id}/notes`. These tests exercise stored private records. They do not prove browser behavior or SMS delivery. `TestBoardFixtureMeasurement` uses 1,000 favorites and 50 states; run it only as an explicitly selected local performance check. Do not make it a default pass requirement. Exit this shell to remove its container.
 
 ## Parcel API database lane
 
