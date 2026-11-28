@@ -177,7 +177,7 @@ func DecodePersonCandidates(raw json.RawMessage) ([]PersonCandidate, error) {
 			}
 		}
 		for _, a := range p.Addresses {
-			v := PersonAddress{a.FullAddress, a.HouseNumber, a.StreetPreDirection, a.StreetName, a.StreetType, a.StreetPostDirection, a.UnitType, a.Unit, a.City, a.State, a.Zip, a.Zip4, a.FirstReportedDate, a.LastReportedDate}
+			v := PersonAddress(a)
 			if len(a.FullAddress) > 500 || len(a.FirstReportedDate) > 40 || len(a.LastReportedDate) > 40 {
 				return nil, ErrUnsupportedPersonResponse
 			}
@@ -187,7 +187,7 @@ func DecodePersonCandidates(raw json.RawMessage) ([]PersonCandidate, error) {
 			if len(phone.Number) > 60 || len(phone.Type) > 80 || len(phone.LastReportedDate) > 40 || strings.TrimSpace(phone.Number) == "" {
 				return nil, ErrUnsupportedPersonResponse
 			}
-			c.Phones = append(c.Phones, PersonPhone{phone.Number, phone.Type, phone.Connected, phone.LastReportedDate})
+			c.Phones = append(c.Phones, PersonPhone(phone))
 		}
 		for _, email := range p.Emails {
 			if len(email.Address) > 254 || strings.TrimSpace(email.Address) == "" {

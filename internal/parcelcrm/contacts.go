@@ -15,6 +15,7 @@ import (
 
 	"github.com/JustinMonty20/landman/internal/enformion"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -81,7 +82,7 @@ var errContactPending = errors.New("lookup pending or uncertain; confirm a new r
 
 const businessScope = "Business contact coverage and product scope are under review; no business lookup is available"
 
-var errContactBusiness = errors.New(businessScope)
+var errContactBusiness = errors.New("business contact lookup unavailable")
 
 func (c *Contacts) source(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
@@ -206,8 +207,14 @@ func (c *Contacts) claim(ctx context.Context, user AccountID, parcel string, r c
 	if err != nil {
 		return "", false, err
 	}
+	if !favorite {
+		return "", false, pgx.ErrNoRows
+	}
 	if !uuid(r.RequestID) {
 		return "", false, errInvalid
+	}
+	if r.Kind == "business" {
+		return "", false, errContactBusiness
 	}
 	var replay string
 	err = tx.QueryRow(ctx, `SELECT id::text FROM user_parcel_contact_lookups WHERE user_id=$1 AND parcel_id=$2 AND request_id=$3`, string(user), parcel, r.RequestID).Scan(&replay)
@@ -217,11 +224,8 @@ func (c *Contacts) claim(ctx context.Context, user AccountID, parcel string, r c
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", false, err
 	}
-	if !favorite || excluded {
+	if excluded {
 		return "", false, errContactDisabled
-	}
-	if r.Kind == "business" {
-		return "", false, errContactBusiness
 	}
 	if c.Client == nil {
 		return "", false, errContactDisabled
@@ -246,7 +250,7 @@ func (c *Contacts) claim(ctx context.Context, user AccountID, parcel string, r c
 		return "", false, errInvalid
 	}
 	var lastStatus string
-	err = tx.QueryRow(ctx, `SELECT status FROM user_parcel_contact_lookups WHERE user_id=$1 AND parcel_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`, string(user), parcel).Scan(&lastStatus)
+	err = tx.QueryRow(ctx, `SELECT status FROM user_parcel_contact_lookups WHERE user_id=$1 AND parcel_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE`, string(user), parcel).Scan(&lastStatus)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", false, err
 	}
@@ -343,6 +347,35 @@ func (c *Contacts) perform(ctx context.Context, user AccountID, parcel, id strin
 	return nil
 }
 
+// logContactStorageFailure keeps submitted values and database details out of logs.
+func logContactStorageFailure(stage string, err error) {
+	class := "storage"
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, context.Canceled):
+		class = "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		class = "deadline"
+	case errors.Is(err, pgx.ErrNoRows):
+		class = "no_rows"
+	case errors.As(err, &pgErr):
+		class = "sqlstate"
+		if len(pgErr.Code) == 5 {
+			valid := true
+			for _, ch := range pgErr.Code {
+				if (ch < '0' || ch > '9') && (ch < 'A' || ch > 'Z') {
+					valid = false
+					break
+				}
+			}
+			if valid {
+				class += "_" + pgErr.Code
+			}
+		}
+	}
+	log.Printf("owner contact storage stage=%s class=%s", stage, class)
+}
+
 // Serve is called only after auth resolves the current session and checks the Host.
 func (c *Contacts) Serve(w http.ResponseWriter, r *http.Request, user AccountID, origin string) {
 	parcel := strings.TrimPrefix(r.URL.Path, "/api/me/favorites/")
@@ -362,11 +395,15 @@ func (c *Contacts) Serve(w http.ResponseWriter, r *http.Request, user AccountID,
 			return
 		}
 		if err != nil {
+			logContactStorageFailure("source", err)
 			failure(w, err)
 			return
 		}
 		items, next, err := c.history(r.Context(), user, parcel, r.URL.Query().Get("cursor"))
 		if err != nil {
+			if !errors.Is(err, errInvalid) {
+				logContactStorageFailure("history", err)
+			}
 			failure(w, err)
 			return
 		}
@@ -382,11 +419,11 @@ func (c *Contacts) Serve(w http.ResponseWriter, r *http.Request, user AccountID,
 		return
 	}
 	if r.Header.Get("Origin") != origin {
-		http.Error(w, "Invalid request origin", 403)
+		http.Error(w, "Invalid request origin", http.StatusForbidden)
 		return
 	}
 	if r.Header.Get("Content-Type") != "application/json" {
-		http.Error(w, "Expected JSON", 415)
+		http.Error(w, "Expected JSON", http.StatusUnsupportedMediaType)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
@@ -412,6 +449,9 @@ func (c *Contacts) Serve(w http.ResponseWriter, r *http.Request, user AccountID,
 		case errors.Is(err, errContactBusiness), errors.Is(err, errContactDisabled), errors.Is(err, errContactPending), errors.Is(err, errContactSource):
 			http.Error(w, err.Error(), http.StatusConflict)
 		default:
+			if !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, errInvalid) {
+				logContactStorageFailure("claim", err)
+			}
 			failure(w, err)
 		}
 		return
@@ -419,13 +459,14 @@ func (c *Contacts) Serve(w http.ResponseWriter, r *http.Request, user AccountID,
 	if fresh {
 		log.Printf("owner contact lookup stage=reserved source=enformion_person parcel=%s lookup=%s count=0", parcel, id)
 		if err = c.perform(r.Context(), user, parcel, id); err != nil {
-			log.Printf("owner contact lookup stage=completion_error source=enformion_person parcel=%s lookup=%s count=0", parcel, id)
+			logContactStorageFailure("completion", err)
 			failure(w, err)
 			return
 		}
 	}
 	lookup, err := c.readLookup(r.Context(), user, parcel, id)
 	if err != nil {
+		logContactStorageFailure("replay_read", err)
 		failure(w, err)
 		return
 	}

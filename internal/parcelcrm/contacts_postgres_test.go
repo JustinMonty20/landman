@@ -166,6 +166,12 @@ func TestContactLookupHistoryIsolationAndFailure(t *testing.T) {
 	if got := contactsHTTP(c, a, parcel, "GET", nil); got.Code != 404 {
 		t.Fatalf("removed favorite read %d", got.Code)
 	}
+	if got := contactsHTTP(c, a, parcel, "POST", lookupRequest(fingerprint, id)); got.Code != 404 || calls.Load() != 4 {
+		t.Fatalf("removed favorite replay %d calls=%d", got.Code, calls.Load())
+	}
+	if got := contactsHTTP(c, a, parcel, "POST", lookupRequest(fingerprint, "ebd281dc-e51b-4baf-a678-fdb034966836")); got.Code != 404 || calls.Load() != 4 {
+		t.Fatalf("removed favorite new action %d calls=%d", got.Code, calls.Load())
+	}
 	reactivationRevision := revision + 1
 	if _, err := store.favorite(t.Context(), a, parcel, &reactivationRevision); err != nil {
 		t.Fatal(err)
@@ -211,6 +217,10 @@ func TestContactClaimGuardsAndConcurrentRequests(t *testing.T) {
 	if got := <-done; got.Code != 200 {
 		t.Fatalf("first completion: %d %s", got.Code, got.Body.String())
 	}
+	business["request_id"] = req["request_id"]
+	if got := contactsHTTP(c, a, parcel, "POST", business); got.Code != 409 || calls.Load() != 1 {
+		t.Fatalf("business reused person request: %d calls=%d", got.Code, calls.Load())
+	}
 	// A removed or excluded lead cannot start a new paid request.
 	card, err := (Store{DB: c.DB}).card(t.Context(), a, parcel)
 	if err != nil {
@@ -224,6 +234,9 @@ func TestContactClaimGuardsAndConcurrentRequests(t *testing.T) {
 	}
 	if got := contactsHTTP(c, a, parcel, "GET", nil); got.Code != 200 {
 		t.Fatalf("excluded read: %d", got.Code)
+	}
+	if got := contactsHTTP(c, a, parcel, "POST", req); got.Code != 200 || calls.Load() != 1 {
+		t.Fatalf("excluded replay: %d calls=%d", got.Code, calls.Load())
 	}
 	if _, err = c.DB.Exec(t.Context(), `DELETE FROM user_parcels WHERE user_id=$1 AND parcel_id=$2`, a, parcel); err != nil {
 		t.Fatal(err)
