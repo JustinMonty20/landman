@@ -89,6 +89,61 @@ func TestWireRequests(t *testing.T) {
 	}
 }
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSearchBodyCannotBeReplayed(t *testing.T) {
+	var count int
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		count++
+		if r.GetBody != nil {
+			t.Error("search body can be replayed by transport")
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil || string(body) != `{"LastName":"Example"}` {
+			t.Errorf("request body = %s, %v", body, err)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+	})
+	c, err := enformion.NewClient(config("https://example.test"), &http.Client{Transport: transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.SearchPerson(context.Background(), enformion.PersonSearchRequest{LastName: "Example"})
+	if err != nil || string(out) != `{}` || count != 1 {
+		t.Errorf("search = %s, %v; attempts = %d", out, err, count)
+	}
+}
+
+func TestResponseUTF8(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		body  []byte
+		valid bool
+	}{
+		{"invalid", []byte{'"', 0xff, '"'}, false},
+		{"unicode", []byte(`{"name":"José ☃"}`), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(tc.body) }))
+			defer server.Close()
+			c, err := enformion.NewClient(config(server.URL), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := c.SearchPerson(context.Background(), enformion.PersonSearchRequest{LastName: "Example"})
+			if tc.valid {
+				if err != nil || string(out) != string(tc.body) {
+					t.Errorf("response = %q, %v; want original bytes %q", out, err, tc.body)
+				}
+			} else if err == nil || out != nil {
+				t.Errorf("invalid UTF-8 response = %q, %v", out, err)
+			}
+		})
+	}
+}
+
 func TestRejectEmptySearch(t *testing.T) {
 	var count atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { count.Add(1) }))

@@ -84,5 +84,5 @@ func (c Config) validate() error {
 
 func placeholder(v string) bool {
 	s := strings.ToLower(strings.TrimSpace(v))
-	return s == "" || s == "placeholder" || s == "changeme" || s == "your-ap-name" || s == "your-ap-password" || strings.Contains(s, "<") || strings.Contains(s, ">")
+	return s == "" || s == "dummy" || s == "placeholder" || s == "changeme" || s == "your-ap-name" || s == "your-ap-password" || (strings.HasPrefix(s, "<") && strings.HasSuffix(s, ">"))
 }

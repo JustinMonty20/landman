@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"unicode/utf8"
 )
 
 // Client makes one POST per explicit search. It never follows redirects or pages.
@@ -86,6 +87,8 @@ func (c *Client) search(ctx context.Context, path, searchType string, data any) 
 	if err != nil {
 		return nil, errors.New("invalid Enformion request URL")
 	}
+	// A search is billable. Do not let net/http replay its body on HTTP/2 errors.
+	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("galaxy-ap-name", c.config.APName)
@@ -114,7 +117,7 @@ func (c *Client) search(ctx context.Context, path, searchType string, data any) 
 	if int64(len(result)) > c.config.MaxResponseBytes {
 		return nil, errors.New("enformion response exceeds limit")
 	}
-	if len(bytes.TrimSpace(result)) == 0 || !json.Valid(result) {
+	if len(bytes.TrimSpace(result)) == 0 || !utf8.Valid(result) || !json.Valid(result) {
 		return nil, errors.New("invalid Enformion JSON response")
 	}
 	return json.RawMessage(result), nil
