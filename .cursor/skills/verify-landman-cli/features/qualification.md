@@ -40,7 +40,7 @@ DATABASE_URL="$VERIFY_DATABASE_URL" go test -race -tags postgres \
   -count=1 -v
 ```
 
-Require the captured full stored replay, group publication/retirement, failed repair, stored-topology, long-edge distance, failure-order, and all six named CLI host-lock tests to execute. The default CLI skill separately runs the full command-package unit suite and parcel fixtures; this selection keeps unrelated operator-file and performance gates separate. Save verbose output. Read `docs/union-qualification-verification.md` for the approximation limits; do not claim exact curved-edge measurements.
+Require the captured full stored replay, group publication/retirement, failed repair, stored-topology, long-edge distance, failure-order, and the six named CLI tests to execute. `TestPostgresConcurrentSourceRefreshes` and `TestPostgresRefreshWaitCancellation` take the soil refresh lock. The other four are county-host tests. The default CLI skill separately runs the full command-package unit suite and parcel fixtures; this selection keeps unrelated operator-file and performance gates separate. Save verbose output. Read `docs/union-qualification-verification.md` for the approximation limits; do not claim exact curved-edge measurements.
 
 - Check the real no-source path in a new setup database, not the fixture database:
 
