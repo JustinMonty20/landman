@@ -85,3 +85,11 @@ Did not run `./landman run union.gis.parcels` or `./landman run union.gis.soil`.
 ## Live proof
 
 On 2026-11-15 at 11:13:08Z, bare `./landman` against `landman-verify-postgis` fetched 118202 parcel records in 1m0s. Stdout was empty. `union.gis.parcels` and `union.gis.soil` recorded `full_scan` `success` with zero quarantine. `union.soil.screening` recorded `interrupted` at 11:23:08Z with `timeout: context deadline exceeded`. Probe pages were 510 ms and 969 ms. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. `./landman reprocess union.gis.parcels --limit 1` then exited 0 with empty output and no parcel fetch. Its parcel attempt was `reprocess` `success` with processed 0, and screening recorded `success`. Evidence is `artifacts/verify/20261115T111044-10364`, which is gitignored.
+
+## Out-of-scope decision
+
+`docs/union-jobs.md` says a manual roads command gets an automatic 60-minute qualification assessment, and that other imports run automatic qualification with a ten-minute limit. `afterSource` screens soil, and screens parcels only when stored screening is due. The roads path returns immediately. Product docs stay out of this pass. `docs/union-qualification-verification.md` still names zoning method `stored-overlay-measured/5`. The code constant is `stored-overlay-measured/4`.
+
+## Product gap
+
+On 2026-11-28, `./landman run union.gis.parcels` on `landman-verify-postgis` published 118206 parcels with no quarantine in 8m4.662s. Derived soil screening then stopped during assessments because the shared ten-minute deadline ended. `classify` printed `fail`. `seededSales` was `met`. `fullImport` was `missed`. The seed captured on 2026-11-14 still loaded after migration 51. This pass does not change product code. Evidence is `artifacts/verify/20261128T213934-5340`, which is gitignored. The parcel log in that directory is the source of the 8m4.662s figure.
