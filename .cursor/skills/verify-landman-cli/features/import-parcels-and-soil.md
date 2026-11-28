@@ -35,7 +35,7 @@ Preconditions:
 
 ## Gotchas
 
-- Soil runs before parcel fetch progress. `Fetch complete:` ends only parcel fetching, not derived refreshes. Quiet output is not proof of completion.
+- Soil runs before parcel fetch progress. Soil progress is `captured N/N records`. Parcel capture ends at `Parcel capture complete:`. Neither line is publication or screening. Quiet output is not proof of completion.
 - The runner's two commands each have a ten-minute outer deadline. The combined bare command has separate step deadlines; use the tax skill for that path.
 - Quarantined parcel records can leave prior parcel values unchanged. `success_with_quarantine` is non-clean and stops that source's derived work.
 - A parcel command without an active soil set can publish parcels and then fail with pending screening. The seed alone does not supply an active soil set.
