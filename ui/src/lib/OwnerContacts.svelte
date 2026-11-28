@@ -16,7 +16,7 @@ let contacts=$state<Contacts|null>(null), research=$state<Research|null>(null);
 let error=$state(''), personError=$state(''), researchError=$state('');
 let query=$state(''), results=$state<Result[]>([]), moreResults=$state(false), searched=$state(false);
 let ownerSlot=$state(1), first=$state(''), middle=$state(''), last=$state(''), line1=$state(''), line2=$state(''), city=$state(''), mailState=$state(''), postal=$state(''), page=$state(1), confirmUncertain=$state(false);
-let ambiguous=$state(false), suppressRestoredFocus=false;
+let ambiguous=$state(false), sourceChanged=$state(false), suppressRestoredFocus=false;
 let active=true, timer:ReturnType<typeof setTimeout>|undefined, hoverTimer:ReturnType<typeof setTimeout>|undefined, controller:AbortController|undefined;
 const base=$derived(`/api/me/favorites/${encodeURIComponent(parcel)}`);
 const source=$derived(contacts?.source);
@@ -44,10 +44,17 @@ async function load(more=false){
  try{
   const data=await request<Contacts>(`${base}/contacts${cursor?`?cursor=${encodeURIComponent(cursor)}`:''}`);
   if(!active)return;
-  if(more)contacts={...data,lookups:[...(contacts?.lookups??[]),...data.lookups]};
-  else {const previous=contacts?.source.fingerprint;contacts=data;if(!previous || previous!==data.source.fingerprint){fillMailing(data.source);ownerSlot=data.source.owner_1?1:2;query=`${data.source.owner_1 || data.source.owner_2} ${data.source.mailing.city} ${data.source.mailing.state} contact information`.trim()}const availability=await request<Research>(`${base}/research`);if(active)research=availability}
+  const previous=contacts?.source.fingerprint;
+  const changed=Boolean(previous && previous!==data.source.fingerprint);
+  contacts=more?{...data,lookups:[...(contacts?.lookups??[]),...data.lookups]}:data;
+  if(!previous || changed){
+   fillMailing(data.source);ownerSlot=data.source.owner_1?1:2;
+   query=`${data.source.owner_1 || data.source.owner_2} ${data.source.mailing.city} ${data.source.mailing.state} contact information`.trim();
+   if(changed){first='';middle='';last='';sourceChanged=true;results=[];moreResults=false;searched=false;research=null}
+  }
+  if(!more || changed){const availability=await request<Research>(`${base}/research`);if(active)research=availability}
   loaded=true;
- }catch(e){if(active)error=e instanceof Error && e.message.includes('404')?'This parcel is no longer a saved lead.':'Could not load saved contacts. Try reloading.'}
+ }catch(e){if(active){const removed=e instanceof Error && e.message.includes('404');if(removed){contacts=null;research=null;results=[];searched=false}error=removed?'This parcel is no longer a saved lead.':'Could not load saved contacts. Try reloading.'}}
  finally{if(active)loading=false}
 }
 async function runResearch(){
@@ -75,7 +82,16 @@ onMount(()=>()=>{active=false;cancelClose();cancelHover();controller?.abort();re
    {#if loading && !loaded}<p role="status">Loading saved contacts…</p>{/if}
    {#if error}<p role="alert">{error}</p><button class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()}>Reload saved history</button>{/if}
    {#if contacts && source}
-    <section class="source"><h3>County recorded owners and mailing address</h3><p>Owner 1: {source.owner_1 || 'Not recorded'} · Owner 2: {source.owner_2 || 'Not recorded'}</p><p>Owner mailing: {[source.mailing.line1,source.mailing.line2,source.mailing.city,source.mailing.state,source.mailing.postal_code].filter(Boolean).join(', ') || 'Not recorded'}</p><p>Recorded source: {source.provider}. Research matches may be tenants or other occupants. Review sources before choosing a person to search.</p></section>
+    <section aria-label="Stored person candidates"><h3>Stored person candidates</h3><p>Every candidate is unreviewed. A provider connected flag does not verify current ownership.</p>
+     {#if contacts.lookups.length===0}<p>No person searches stored yet.</p>{/if}
+     {#each contacts.lookups as lookup (lookup.id)}<article class="lookup"><h4>Owner {lookup.snapshot.owner_slot ?? '?'} · {lookup.snapshot.recorded_owner || 'Recorded owner unavailable'} · {new Date(lookup.created_at).toLocaleString()}</h4><p>Search page {lookup.snapshot.page ?? 1} · {lookup.status} · {lookup.snapshot.submitted_address ? [lookup.snapshot.submitted_address.line1,lookup.snapshot.submitted_address.line2,lookup.snapshot.submitted_address.city,lookup.snapshot.submitted_address.state,lookup.snapshot.submitted_address.postal_code].filter(Boolean).join(', ') : 'Submitted address unavailable'}</p>
+      {#if lookup.snapshot.fingerprint && lookup.snapshot.fingerprint!==source.fingerprint}<p class="hint">Owner or mailing address changed. Review this stored match.</p>{/if}
+      {#if lookup.status==='no_matches'}<p>No matching people returned for this search.</p>{:else if lookup.status==='failed' || lookup.status==='unknown' || lookup.status==='pending'}<p>Search {lookup.status}. Older stored results remain below. Do not assume no contacts.</p>{/if}
+      <div class="candidates">{#each lookup.candidates as candidate}<div class="candidate"><h5>{candidate.full_name || [candidate.name?.first_name,candidate.name?.middle_name,candidate.name?.last_name].filter(Boolean).join(' ') || 'Unnamed candidate'} · Unreviewed</h5><p>Names: {candidate.name_variants?.join(' · ') || 'None returned'}</p><p>Addresses: {candidate.addresses?.length ? '' : 'None returned'}</p><ul>{#each candidate.addresses ?? [] as address}<li>{address.full_address || [address.house_number,address.street_name,address.street_type,address.unit,address.city,address.state,address.zip].filter(Boolean).join(' ')}{address.last_reported_date?' · Last reported '+address.last_reported_date:''}</li>{/each}</ul><p>Phones: {candidate.phones?.length ? '' : 'None returned'}</p><ul>{#each candidate.phones ?? [] as phone}<li>{phone.number}{phone.type?' · '+phone.type:''}{phone.connected===true?' · Provider marked connected':phone.connected===false?' · Provider marked not connected':''}{phone.last_reported_date?' · Last reported '+phone.last_reported_date:''}</li>{/each}</ul><p>Emails: {candidate.emails?.join(' · ') || 'None returned'}</p></div>{/each}</div>
+     </article>{/each}
+     {#if contacts.next}<button class="btn btn-sm preset-outlined-surface-300-700" disabled={loading} onclick={()=>void load(true)}>Load older history</button>{/if}
+    </section>
+    <section class="source"><h3>County recorded owners and mailing address</h3>{#if sourceChanged}<p class="hint" role="status">Recorded owner or mailing address changed. Review the new source and enter the person's name again before searching.</p>{/if}<p>Owner 1: {source.owner_1 || 'Not recorded'} · Owner 2: {source.owner_2 || 'Not recorded'}</p><p>Owner mailing: {[source.mailing.line1,source.mailing.line2,source.mailing.city,source.mailing.state,source.mailing.postal_code].filter(Boolean).join(', ') || 'Not recorded'}</p><p>Person contact provider: {source.provider}. Research matches may be tenants or other occupants. Review sources before choosing a person to search.</p></section>
     <section aria-label="Business research"><h3>Business research</h3><p>Search links are not verified owner identities or contacts. Open and review a source yourself.</p>
      <div class="buttons"><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>preset('business')}>Use business name</button><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>preset('mailing')}>Use owner mailing address</button></div>
      <form onsubmit={(event)=>{event.preventDefault();void runResearch()}}><label>Research query<input class="input" bind:value={query} disabled={!research?.enabled} /></label>
@@ -100,15 +116,6 @@ onMount(()=>()=>{active=false;cancelClose();cancelHover();controller?.abort();re
      </form>
      {#if !contacts.enabled || contacts.excluded}<p role="status">{contacts.excluded?'This lead is excluded. Restore it before searching.':'Person search is unavailable.'}</p>{/if}
      {#if personError}<p role="alert">{personError}</p><button class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()}>Reload saved history</button>{/if}
-    </section>
-    <section aria-label="Stored person candidates"><h3>Stored person candidates</h3><p>Every candidate is unreviewed. A provider connected flag does not verify current ownership.</p>
-     {#if contacts.lookups.length===0}<p>No person searches stored yet.</p>{/if}
-     {#each contacts.lookups as lookup (lookup.id)}<article class="lookup"><h4>Owner {lookup.snapshot.owner_slot ?? '?'} · {lookup.snapshot.recorded_owner || 'Recorded owner unavailable'} · {new Date(lookup.created_at).toLocaleString()}</h4><p>Search page {lookup.snapshot.page ?? 1} · {lookup.status} · {lookup.snapshot.submitted_address ? [lookup.snapshot.submitted_address.line1,lookup.snapshot.submitted_address.line2,lookup.snapshot.submitted_address.city,lookup.snapshot.submitted_address.state,lookup.snapshot.submitted_address.postal_code].filter(Boolean).join(', ') : 'Submitted address unavailable'}</p>
-      {#if lookup.snapshot.fingerprint && lookup.snapshot.fingerprint!==source.fingerprint}<p class="hint">Owner or mailing address changed. Review this stored match.</p>{/if}
-      {#if lookup.status==='no_matches'}<p>No matching people returned for this search.</p>{:else if lookup.status==='failed' || lookup.status==='unknown' || lookup.status==='pending'}<p>Search {lookup.status}. Older stored results remain below. Do not assume no contacts.</p>{/if}
-      <div class="candidates">{#each lookup.candidates as candidate}<div class="candidate"><h5>{candidate.full_name || [candidate.name?.first_name,candidate.name?.middle_name,candidate.name?.last_name].filter(Boolean).join(' ') || 'Unnamed candidate'} · Unreviewed</h5><p>Names: {candidate.name_variants?.join(' · ') || 'None returned'}</p><p>Addresses: {candidate.addresses?.length ? '' : 'None returned'}</p><ul>{#each candidate.addresses ?? [] as address}<li>{address.full_address || [address.house_number,address.street_name,address.street_type,address.unit,address.city,address.state,address.zip].filter(Boolean).join(' ')}{address.last_reported_date?' · Last reported '+address.last_reported_date:''}</li>{/each}</ul><p>Phones: {candidate.phones?.length ? '' : 'None returned'}</p><ul>{#each candidate.phones ?? [] as phone}<li>{phone.number}{phone.type?' · '+phone.type:''}{phone.connected===true?' · Provider marked connected':phone.connected===false?' · Provider marked not connected':''}{phone.last_reported_date?' · Last reported '+phone.last_reported_date:''}</li>{/each}</ul><p>Emails: {candidate.emails?.join(' · ') || 'None returned'}</p></div>{/each}</div>
-     </article>{/each}
-     {#if contacts.next}<button class="btn btn-sm preset-outlined-surface-300-700" disabled={loading} onclick={()=>void load(true)}>Load older history</button>{/if}
     </section>
    {/if}
   </div>
