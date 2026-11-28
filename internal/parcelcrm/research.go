@@ -1,9 +1,7 @@
 package parcelcrm
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -42,15 +40,7 @@ func (c *Contacts) ServeResearch(w http.ResponseWriter, r *http.Request, user Ac
 	}
 	var req researchRequest
 	if r.Method == http.MethodPost {
-		r.Body = http.MaxBytesReader(w, r.Body, 512)
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&req) != nil {
-			failure(w, errInvalid)
-			return
-		}
-		var extra any
-		if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) || !bravesearch.ValidQuery(req.Query) || len(req.SourceFingerprint) != 64 {
+		if decodeContactJSON(w, r, 512, &req) != nil || !bravesearch.ValidQuery(req.Query) || len(req.SourceFingerprint) != 64 {
 			failure(w, errInvalid)
 			return
 		}

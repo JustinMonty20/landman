@@ -138,10 +138,20 @@ func NewClient(config Config, transport *http.Client) (*Client, error) {
 		client = *transport
 	}
 	if client.Transport == nil {
-		t := http.DefaultTransport.(*http.Transport).Clone()
+		client.Transport = http.DefaultTransport
+	}
+	if original, ok := client.Transport.(*http.Transport); ok {
+		t := original.Clone()
 		t.DisableKeepAlives = true
 		t.ForceAttemptHTTP2 = false
-		t.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+		protocols := new(http.Protocols)
+		protocols.SetHTTP1(true)
+		t.Protocols = protocols
+		t.TLSNextProto = nil
+		if t.TLSClientConfig == nil {
+			t.TLSClientConfig = &tls.Config{}
+		}
+		t.TLSClientConfig.NextProtos = []string{"http/1.1"}
 		client.Transport = t
 	}
 	client.Timeout = config.Timeout
@@ -191,7 +201,11 @@ func safeURL(raw string) string {
 	if err != nil || u.User != nil || u.Opaque != "" || u.Hostname() == "" || !validHost(u.Hostname()) || (u.Scheme != "http" && u.Scheme != "https") {
 		return ""
 	}
-	return u.String()
+	link := u.String()
+	if len(link) > 2048 {
+		return ""
+	}
+	return link
 }
 
 // Search makes exactly one request, without automatic pagination or application retries.

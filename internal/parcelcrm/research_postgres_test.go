@@ -60,6 +60,8 @@ func TestResearchPrivateTransientAction(t *testing.T) {
 		{"type", owner, body, contactsOrigin, "text/plain", 415},
 		{"unknown", owner, `{"query":"search","source_fingerprint":"` + source.Fingerprint + `","extra":true}`, contactsOrigin, "application/json", 400},
 		{"short", owner, `{"query":"a","source_fingerprint":"` + source.Fingerprint + `"}`, contactsOrigin, "application/json", 400},
+		{"malformed UTF-8", owner, `{"query":"search ` + string([]byte{0xff}) + `","source_fingerprint":"` + source.Fingerprint + `"}`, contactsOrigin, "application/json", 400},
+		{"oversized", owner, `{"query":"` + strings.Repeat("x", 513) + `","source_fingerprint":"` + source.Fingerprint + `"}`, contactsOrigin, "application/json", 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := request("POST", tc.user, tc.body, tc.origin, tc.contentType)

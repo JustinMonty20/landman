@@ -2,6 +2,8 @@ package bravesearch_test
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/http"
@@ -36,6 +38,103 @@ func TestWireAndDisplayBoundaries(t *testing.T) {
 		t.Fatalf("response %+v, err %v, calls %d", got, err, calls.Load())
 	}
 }
+func TestDefaultTransportTLSAfterHTTP2Initialization(t *testing.T) {
+	var braveCalls atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/res/v1/web/search" {
+			braveCalls.Add(1)
+			if r.ProtoMajor != 1 {
+				t.Errorf("Brave request used %s, want HTTP/1.1", r.Proto)
+			}
+			fmt.Fprint(w, `{"query":{"more_results_available":false},"web":{"results":[{"title":"Filing","url":"https://example.test/filing","description":"Synthetic"}]}}`)
+			return
+		}
+		fmt.Fprint(w, "warmup")
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	original := http.DefaultTransport
+	trusted := original.(*http.Transport).Clone()
+	trusted.TLSClientConfig = &tls.Config{RootCAs: roots}
+	trusted.ForceAttemptHTTP2 = true
+	http.DefaultTransport = trusted
+	t.Cleanup(func() {
+		http.DefaultTransport = original
+		trusted.CloseIdleConnections()
+	})
+
+	standard := &http.Client{Transport: trusted}
+	resp, err := standard.Get(server.URL + "/warmup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.ProtoMajor != 2 {
+		t.Fatalf("standard client: status=%d protocol=%s; expected initialized HTTP/2", resp.StatusCode, resp.Proto)
+	}
+
+	for name, injected := range map[string]*http.Client{"nil transport": nil, "injected HTTP/2 transport": {Transport: trusted}} {
+		t.Run(name, func(t *testing.T) {
+			client, err := bravesearch.NewClient(config(server.URL), injected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := client.Search(t.Context(), "filing")
+			if err != nil || len(out.Results) != 1 || out.Results[0].URL != "https://example.test/filing" {
+				t.Fatalf("HTTP/1.1 response: %+v, error: %v", out, err)
+			}
+		})
+	}
+	if braveCalls.Load() != 2 {
+		t.Fatalf("got %d Brave requests, want one per client", braveCalls.Load())
+	}
+	resp, err = standard.Get(server.URL + "/warmup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.ProtoMajor != 2 || trusted.TLSClientConfig.RootCAs != roots {
+		t.Fatal("Brave changed the shared HTTP/2 transport or its trust roots")
+	}
+}
+
+func TestDefaultTransportRejectsUntrustedTLS(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("untrusted request reached provider")
+	}))
+	defer server.Close()
+	client, err := bravesearch.NewClient(config(server.URL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.Search(t.Context(), "filing")
+	var unknownAuthority x509.UnknownAuthorityError
+	if !errors.As(err, &unknownAuthority) {
+		t.Fatalf("expected certificate verification failure, got %v", err)
+	}
+}
+
+func TestSerializedURLLimit(t *testing.T) {
+	unicodeURL := "https://example.test/" + strings.Repeat("界", 267)
+	borderline := "https://example.test/" + strings.Repeat("x", 2048-len("https://example.test/"))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"query":{"more_results_available":false},"web":{"results":[{"title":"Inflated","url":%q},{"title":"Borderline","url":%q},{"title":"Credentials","url":"https://user:pass@example.test/"},{"title":"Newline","url":"https://example.test/evil\npath"}]}}`, unicodeURL, borderline)
+	}))
+	defer server.Close()
+	client, err := bravesearch.NewClient(config(server.URL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := client.Search(t.Context(), "example")
+	if err != nil || len(out.Results) != 1 || out.Results[0].URL != borderline || len(out.Results[0].URL) != 2048 {
+		t.Fatalf("serialized URL bounds: %+v, err=%v", out, err)
+	}
+}
+
 func TestResultLimitAndExcerpt(t *testing.T) {
 	long := strings.Repeat("Detailed evidence. ", 120)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
