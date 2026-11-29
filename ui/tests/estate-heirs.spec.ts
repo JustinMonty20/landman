@@ -33,6 +33,7 @@ test('combined Owner filter, chip removal, and current-name evidence', async ({ 
     }
     if (ids.some(id => url.pathname === `/api/v1/parcels/${id}`)) {
       const index = ids.findIndex(id => url.pathname.endsWith(id));
+      if (index === 3) return route.fulfill({ status: 503 });
       return route.fulfill({ json: { parcel: { parcel_number: parcels[index].parcel_number, address: parcels[index].address, mapped_acres: '1', updated_at: '2026-01-01' }, location: null, source: 'synthetic fixture', source_parcel_id: `fixture-${index}`, owner_labels: { estate_heirs_name_indicator: 'matched', estate_heirs_matched_term: 'HEIRS', estate_heirs_owner_line: 1 }, sales: [] } });
     }
     return route.abort();
@@ -75,6 +76,11 @@ test('combined Owner filter, chip removal, and current-name evidence', async ({ 
   await expect(panel.getByRole('region', { name: 'Ownership and sales' })).not.toContainText('current owner line');
   await panel.getByRole('button', { name: 'Close parcel details' }).click();
   await page.getByRole('button', { name: /PIN-4 · Fixture Lane 4/ }).click();
-  await expect(panel.getByRole('region', { name: 'Ownership and sales' })).toContainText('not_detected');
-  await expect(panel.getByRole('region', { name: 'Ownership and sales' })).not.toContainText('current owner line');
+  await expect(panel.getByRole('region', { name: 'Parcel identity' })).toContainText('Evidence temporarily unavailable.');
+  const ownership = panel.getByRole('region', { name: 'Ownership and sales' });
+  await expect(ownership).toContainText('not_detected');
+  await expect(ownership).not.toContainText('current owner line');
+  await expect(ownership).not.toContainText('Evidence temporarily unavailable.');
+  await expect(ownership).not.toContainText('Loading evidence');
+  await page.screenshot({ path: testInfo.outputPath('03-owner-evidence-without-general-facts.png'), fullPage: true });
 });

@@ -78,7 +78,7 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
 <section class="evidence-group" aria-label="Ownership and sales">
   <h2>Ownership and sales</h2>
   {#if has('owner_name') || has('owner_mailing')}{@render status(owner)}{/if}
-  {#if has('owner_name') || has('entity_indicator') || has('sale_count')}{@render status(facts)}{/if}
+  {#if has('entity_indicator') || has('sale_count')}{@render status(facts)}{/if}
   <dl>
     {#if has('owner_name') && owner.status === 'ready'}<dt>Owner name</dt><dd>{[owner.data.current_name_1, owner.data.current_name_2].filter(Boolean).join(' · ') || 'Not recorded'}</dd>{/if}
     {#if has('owner_name') && owner.status === 'ready'}
