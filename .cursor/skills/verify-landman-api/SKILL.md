@@ -1,6 +1,6 @@
 ---
 name: verify-landman-api
-description: Verify the Landman Go API, sessions, and private parcel records. Use for cmd/api, internal/auth, internal/parcelapi, internal/parcelcrm, API migrations, routes, sessions, parcel notes, personal tasks, or stubbed SMS reminders.
+description: Verify the Landman Go API, sessions, and private parcel records. Use for cmd/api, internal/auth, internal/parcelapi, internal/parcelcrm, internal/enformion, internal/bravesearch, API migrations, routes, sessions, parcel notes, personal tasks, stubbed SMS reminders, owner contact lookups, or transient web research.
 ---
 # Verify Landman API
 
@@ -15,7 +15,7 @@ export AUTH_TEST_DATABASE_URL="$VERIFY_DATABASE_URL"
 go test -race -tags postgres ./internal/auth -count=1 -v
 ```
 
-Require tests to run, not skip. The database name must start with `landman_auth_test_`. Tests use a local signed-token provider. They check identity, session rotation, hashing, expiry, revocation, allowed accounts, callback replay, rejected claims, origin checks, migration rollback, saved detail fields, private owner information, and the authenticated parcel task route. Exit the lane shell to remove its container.
+Require tests to run, not skip. The database name must start with `landman_auth_test_`. Tests use a local signed-token provider. They check identity, session rotation, hashing, expiry, revocation, allowed accounts, callback replay, rejected claims, origin checks, migration rollback, saved detail fields, private owner information, and the authenticated parcel task route. The same command runs `TestContactRouteSessionHostAndOrigin` and `TestResearchAuthenticatedRoute`. The contact route uses a nil Enformion client. The research route points Brave at `httptest` and expects no provider call on the availability GET. Exit the lane shell to remove its container.
 
 ## Private favorites and lead-state database lane
 
@@ -24,11 +24,11 @@ Use a new setup shell with `VERIFY_DB_NAME=landman_auth_test_verify`. Run this p
 ```sh
 CRM_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" \
   go test -race -tags postgres ./internal/parcelcrm \
-  -run '^(TestFocusedStateRead|TestBoardIsolationAndRevision|TestReplayAfterRemovalRequiresRevision|TestConcurrentDeleteAndMoveHistory|TestBoundedPagesAndOrigin|TestScratchpadIsolationRetryAndRefresh|TestScratchpadPageAndAccountCascade|TestScratchpadHTTPBoundary|TestTasksOwnershipRetriesAndStub|TestMissedRemovalAndDatabaseOwnership|TestTaskHTTPBoundary|TestConcurrentStubClaimsOnce|TestNonfavoriteTasksAndScopedClear|TestTaskThenFavoritePublicRevision|TestClearLogsOnlyCommittedQueuedReminders|TestClearSerializesWithCreation|TestClearRejectsSameCountChangedTasks)$' \
+  -run '^(TestFocusedStateRead|TestBoardIsolationAndRevision|TestReplayAfterRemovalRequiresRevision|TestConcurrentDeleteAndMoveHistory|TestBoundedPagesAndOrigin|TestScratchpadIsolationRetryAndRefresh|TestScratchpadPageAndAccountCascade|TestScratchpadHTTPBoundary|TestTasksOwnershipRetriesAndStub|TestMissedRemovalAndDatabaseOwnership|TestTaskHTTPBoundary|TestConcurrentStubClaimsOnce|TestNonfavoriteTasksAndScopedClear|TestTaskThenFavoritePublicRevision|TestClearLogsOnlyCommittedQueuedReminders|TestClearSerializesWithCreation|TestClearRejectsSameCountChangedTasks|TestContactLookupHistoryIsolationAndFailure|TestContactClaimGuardsAndConcurrentRequests|TestContactReservationOrderIgnoresDisplayTimestamps|TestContactRejectsMalformedRawUTF8BeforeProvider|TestContactsHistoryCursorAndDisabled|TestContactTransportUncertaintyRequiresNewConfirmedAction|TestContactInterruptedClaimRequiresConfirmation|TestContactClaimWaitsForInFlightCompletion|TestContactStorageFailureLogSanitized|TestResearchPrivateTransientAction)$' \
   -count=1 -v
 ```
 
-Require the database tests to execute. Check account isolation, board and card pages, state creation and changes, default states, exclusions, favorite removal, revision conflicts, retries, and exact-origin checks. Also check parcel notes and personal tasks. Task coverage includes creation without a favorite, ownership, revision conflicts, exclusion canceling queued reminders, scoped clear, and the explicit SMS stub. The stub records a simulated reminder. It does not send SMS. Routes are `GET /api/me/crm/tasks`, `/api/me/parcels/{id}/tasks`, and `/api/me/favorites/{id}/notes`. These tests exercise stored private records. They do not prove browser behavior or SMS delivery. `TestBoardFixtureMeasurement` uses 1,000 favorites and 50 states; run it only as an explicitly selected local performance check. Do not make it a default pass requirement. Exit this shell to remove its container.
+Require the database tests to execute. Check account isolation, board and card pages, state creation and changes, default states, exclusions, favorite removal, revision conflicts, retries, and exact-origin checks. Also check parcel notes and personal tasks. Task coverage includes creation without a favorite, ownership, revision conflicts, exclusion canceling queued reminders, scoped clear, and the explicit SMS stub. The stub records a simulated reminder. It does not send SMS. Routes are `GET /api/me/crm/tasks`, `/api/me/parcels/{id}/tasks`, and `/api/me/favorites/{id}/notes`. The contact tests cover `GET` and `POST /api/me/favorites/{id}/contacts`. The research test covers `GET` and `POST /api/me/favorites/{id}/research`. Provider calls in these tests go to `httptest`. Do not call Enformion or Brave. `POST` with `kind` `business` returns HTTP 409 and does not search. These tests exercise stored private records. They do not prove browser behavior or SMS delivery. `TestBoardFixtureMeasurement` uses 1,000 favorites and 50 states; run it only as an explicitly selected local performance check. Do not make it a default pass requirement. Exit this shell to remove its container.
 
 ## Parcel API database lane
 
@@ -86,10 +86,16 @@ Require HTTP 401 without a session and a clean process exit. Database fixtures v
 
 ```sh
 env -u DATABASE_URL -u AUTH_TEST_DATABASE_URL -u API_TEST_DATABASE_URL \
-  -u CRM_TEST_DATABASE_URL \
-  go test -race ./internal/auth ./internal/parcelapi ./internal/parcelcrm -count=1
-go vet ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm
-go build ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm
+  -u CRM_TEST_DATABASE_URL -u ENFORMION_AP_NAME -u ENFORMION_AP_PASSWORD \
+  -u ENFORMION_CLIENT_SESSION_ID -u BRAVE_SEARCH_API_KEY -u BRAVE_API_KEY \
+  go test -race ./internal/auth ./internal/parcelapi ./internal/parcelcrm \
+  ./internal/enformion ./internal/bravesearch -count=1
+go vet ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm \
+  ./internal/enformion ./internal/bravesearch
+go build ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm \
+  ./internal/enformion ./internal/bravesearch
 ```
+
+Empty `ENFORMION_AP_NAME` and `ENFORMION_AP_PASSWORD` disable person search and leave `cmd/api` listening. Partial or placeholder Enformion credentials stop `cmd/api` before listen. A blank `BRAVE_SEARCH_API_KEY` leaves research `enabled` false. An invalid Brave key stops `cmd/api` before listen. `GET /api/me/favorites/{id}/contacts` and `GET /api/me/favorites/{id}/research` still respond when that client is nil. Do not send a paid search.
 
 Record commands, exits, test execution or skips, and process evidence under ignored `artifacts/verify/`. Use `verify-landman-ui` for proxy or browser changes. Never substitute browser fixture success for API database evidence. Keep secrets and session tokens out of logs.

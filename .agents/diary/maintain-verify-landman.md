@@ -117,3 +117,11 @@ On 2026-11-29, a second `run-gis.sh` on a reset `landman-verify-postgis` migrate
 ## Out-of-scope decision
 
 `features/import-parcels-and-soil.md` says a pass requires empty stdout. `classify` uses stdout only when it looks for deadline text. A non-empty stdout can still be `pass` when the runner exit is 0 and the stored counts match. `live-gis.md` already says quiet output is not a success condition. This pass does not edit the CLI map. After `migrate-up`, `goose version` and `goose status` read `goose_db_version`. They create that table only when it is missing.
+
+## Out-of-scope decision
+
+`auth.CheckSchema` checks `app_users`, `auth_sessions`, `auth_login_attempts`, `parcel_detail_fields`, and `profile_image_url`. It does not require `user_parcel_contact_lookups` or `user_parcel_contact_candidates`. `cmd/api` can listen on a database stopped at migration `000051` and then fail contact queries. This pass edits verification skills only, so the schema check stays in product code.
+
+## Product gap
+
+On 2026-11-29 a third `run-gis.sh` on `landman-verify-postgis` published 11250 soil polygons and 118206 parcels. Derived screening inside the parcel command then stopped during map unit areas with `context deadline exceeded`. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. Evidence is `artifacts/verify/20261129T013810Z-maintain`, which is gitignored.

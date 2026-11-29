@@ -159,6 +159,9 @@ func TestSaleQueryRejectsUnsafeParcelID(t *testing.T) {
 	if strings.Contains(postImportSQL, "parcel_sales") {
 		t.Fatal("post-import SQL counts parcel_sales")
 	}
+	if !strings.Contains(postImportSQL, "JOIN soil_screening_heads") || !strings.Contains(postImportSQL, "h.county_id = 'union'") || !strings.Contains(postImportSQL, "h.source_name = 'union_county_gis'") {
+		t.Fatal("post-import SQL counts soil assessments outside the current Union head")
+	}
 }
 
 func TestProbeWritesTimingsAndAcceptsSlowPage(t *testing.T) {

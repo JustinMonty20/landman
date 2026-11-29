@@ -27,7 +27,7 @@ Preconditions:
 - Ensure no other verification import runs. Preserve source request budgets.
 
 - Follow the exact runner command in `live-gis.md`. It invokes soil, then parcels. It stops on the first failure and captures each command's stdout, stderr, and exit status. Do not run additional bare imports.
-- Run `classify` even after a failed runner. A pass requires empty stdout, published parcel and soil full scans, successful screening, a screening head, and one assessment per county parcel. Soil and overlap counts must exceed the seed. Seeded sale slots must match current county evidence. Do not query a county-wide sale total.
+- Run `classify` even after a failed runner. A pass requires published parcel and soil full scans, successful screening, a screening head, and one current-head assessment per county parcel. The GIS commands write logs on stderr, so stdout is empty. Soil and overlap counts must exceed the seed. Seeded sale slots must match current county evidence. Do not query a county-wide sale total.
 - Keep source-specific logs, combined `import.*` logs, `page-timings.json`, and `drive-outcome.json` under `artifacts/verify/$RUN_ID/`. Require `import.exit.txt` to match the runner exit.
 - Run `env -u DATABASE_URL ./landman import`. Require exit 1 and usage text containing `run <job ID>`.
 - Run `env -u DATABASE_URL ./landman reprocess union.gis.parcels --limit 0`. Require exit 1 and `reprocess limit must be between 1 and 100`.
@@ -35,7 +35,7 @@ Preconditions:
 
 ## Gotchas
 
-- Soil runs before parcel fetch progress. Soil progress is `captured N/N records`. Parcel capture ends at `Parcel capture complete:`. Neither line is publication or screening. Quiet output is not proof of completion.
+- Soil runs before parcel fetch progress. Soil progress is `captured <so-far>/<count> records`. The last page has equal counts. Parcel capture ends at `Parcel capture complete:`. Neither line is publication or screening. Quiet output is not proof of completion.
 - The runner's two commands each have a ten-minute outer deadline. The combined bare command has separate step deadlines; use the tax skill for that path.
 - Quarantined parcel records can leave prior parcel values unchanged. `success_with_quarantine` is non-clean and stops that source's derived work.
 - A parcel command without an active soil set can publish parcels and then fail with pending screening. The seed alone does not supply an active soil set.
