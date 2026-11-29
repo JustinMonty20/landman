@@ -6,7 +6,7 @@ type Phone = {number:string;type?:string;connected?:boolean;last_reported_date?:
 type Address = {full_address?:string;house_number?:string;street_pre_direction?:string;street_name?:string;street_type?:string;street_post_direction?:string;unit_type?:string;unit?:string;city?:string;state?:string;zip?:string;zip4?:string;first_reported_date?:string;last_reported_date?:string};
 type Candidate = {source_id:string;full_name:string;name:{first_name?:string;middle_name?:string;last_name?:string};name_variants:string[];addresses:Address[];phones:Phone[];emails:string[];review_status:'Unreviewed'};
 type Lookup = {id:string;request_id:string;status:'pending'|'success'|'no_matches'|'failed'|'unknown';snapshot:{fingerprint?:string;recorded_owner?:string;owner_slot?:number;submitted_address?:Source['mailing'];first_name?:string;middle_name?:string;last_name?:string;page?:number;provider?:string};created_at:string;finished_at?:string;error_code?:string;candidates:Candidate[]};
-type Source = {owner_1:string;owner_2:string;mailing:{line1:string;line2:string;city:string;state:string;postal_code:string};provider:string;fingerprint:string};
+type Source = {entity_owner?:boolean;owner_1:string;owner_2:string;mailing:{line1:string;line2:string;city:string;state:string;postal_code:string};provider:string;fingerprint:string};
 type Contacts = {enabled:boolean;business_enabled:false;business_reason:string;source:Source;excluded:boolean;lookups:Lookup[];next:string};
 type Research = {enabled:boolean;reason:string};
 type Result = {title:string;url:string;description:string};
@@ -94,13 +94,13 @@ async function load(more=false){
   contacts=more?{...data,lookups:[...(contacts?.lookups??[]),...data.lookups]}:data;
   const resolved=contacts.lookups.find(item=>item.request_id===uncertainAttempt?.requestId);
   if(Boolean(scope && uncertainAttempt?.scope.epoch===scope.epoch) && resolved && !['pending','unknown'].includes(resolved.status))uncertainAttempt=null;
-  if(!more || changed){const bound=scope;const availability=await request<Research>(`${base}/research`);if(!ownsRead(read))return;if(scope?.epoch===bound?.epoch && !cardExcluded)research=availability}
+  if(source?.entity_owner && (!more || changed)){const bound=scope;const availability=await request<Research>(`${base}/research`);if(!ownsRead(read))return;if(scope?.epoch===bound?.epoch && !cardExcluded)research=availability}
   if(ownsRead(read))loaded=true;
  }catch(e){if(ownsRead(read)){const removed=e instanceof RequestError && e.status===404;if(removed){invalidateScope();contacts=null}error=removed?'This parcel is no longer a saved lead.':'Could not load saved contacts. Try reloading.'}}
  finally{if(ownsRead(read)){loading=false;currentRead=null}}
 }
 async function runResearch(){
- if(!source || !scope || !validForm || !research?.enabled || !queryValid || posting)return;
+ if(!source?.entity_owner || !scope || !validForm || !research?.enabled || !queryValid || posting)return;
  const attempt:Attempt={kind:'research',scope,controller:new AbortController(),requestId:crypto.randomUUID()};posting=attempt;researchError='';
  try{const data=await request<{results:Result[];more_results_available:boolean}>(`${base}/research`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,source_fingerprint:attempt.scope.fingerprint}),signal:attempt.controller.signal});if(owns(attempt)){results=data.results;moreResults=data.more_results_available;searched=true}}
  catch(e){if(owns(attempt) && !attempt.controller.signal.aborted){
@@ -110,7 +110,7 @@ async function runResearch(){
  finally{if(active && posting?.requestId===attempt.requestId)posting=null}
 }
 async function runPerson(){
- if(!source || !scope || !validForm || !contacts?.enabled || contacts.excluded || !selectedOwner || !nameValid || !addressValid || posting || (recentUncertain && !acknowledgedUncertainty))return;
+ if(!source || source.entity_owner || !scope || !validForm || !contacts?.enabled || contacts.excluded || !selectedOwner || !nameValid || !addressValid || posting || (recentUncertain && !acknowledgedUncertainty))return;
  const attempt:Attempt={kind:'person',scope,controller:new AbortController(),requestId:crypto.randomUUID()};
  const duplicatePermission=recentUncertain && acknowledgedUncertainty;
  posting=attempt;personError='';acknowledged=null;
@@ -137,6 +137,7 @@ onMount(()=>()=>{active=false;cancelClose();cancelHover();posting?.controller.ab
    {#if loading && !loaded}<p role="status">Loading saved contacts…</p>{/if}
    {#if error}<p role="alert">{error}</p><button class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()}>Reload saved history</button>{/if}
    {#if contacts && source}
+    {#if !source.entity_owner}
     <section aria-label="Stored person candidates"><h3>Stored person candidates</h3><p>Every candidate is unreviewed. A provider connected flag does not verify current ownership.</p>
      {#if contacts.lookups.length===0}<p>No person searches stored yet.</p>{/if}
      {#each contacts.lookups as lookup (lookup.id)}<article class="lookup"><h4>Owner {lookup.snapshot.owner_slot ?? '?'} · {lookup.snapshot.recorded_owner || 'Recorded owner unavailable'} · {new Date(lookup.created_at).toLocaleString()}</h4><p>Search page {lookup.snapshot.page ?? 1} · {lookup.status} · {lookup.snapshot.submitted_address ? [lookup.snapshot.submitted_address.line1,lookup.snapshot.submitted_address.line2,lookup.snapshot.submitted_address.city,lookup.snapshot.submitted_address.state,lookup.snapshot.submitted_address.postal_code].filter(Boolean).join(', ') : 'Submitted address unavailable'}</p>
@@ -146,7 +147,9 @@ onMount(()=>()=>{active=false;cancelClose();cancelHover();posting?.controller.ab
      </article>{/each}
      {#if contacts.next}<button class="btn btn-sm preset-outlined-surface-300-700" disabled={loading} onclick={()=>void load(true)}>Load older history</button>{/if}
     </section>
-    <section class="source"><h3>County recorded owners and mailing address</h3>{#if sourceChanged}<p class="hint" role="status">Recorded owner or mailing address changed. Review the new source and enter the person's name again before searching.</p>{/if}<p>Owner 1: {source.owner_1 || 'Not recorded'} · Owner 2: {source.owner_2 || 'Not recorded'}</p><p>Owner mailing: {[source.mailing.line1,source.mailing.line2,source.mailing.city,source.mailing.state,source.mailing.postal_code].filter(Boolean).join(', ') || 'Not recorded'}</p><p>Person contact provider: {source.provider}. Research matches may be tenants or other occupants. Review sources before choosing a person to search.</p></section>
+    {/if}
+    <section class="source"><h3>County recorded owners and mailing address</h3>{#if sourceChanged}<p class="hint" role="status">Recorded owner or mailing address changed. {source.entity_owner?'Review the new source before searching.':"Review the new source and enter the person's name again before searching."}</p>{/if}<p>Owner 1: {source.owner_1 || 'Not recorded'} · Owner 2: {source.owner_2 || 'Not recorded'}</p><p>Owner mailing: {[source.mailing.line1,source.mailing.line2,source.mailing.city,source.mailing.state,source.mailing.postal_code].filter(Boolean).join(', ') || 'Not recorded'}</p>{#if !source.entity_owner}<p>Person contact provider: {source.provider}. Results do not verify parcel ownership.</p>{/if}</section>
+    {#if source.entity_owner}
     <section aria-label="Business research"><h3>Business research</h3><p>Search links are not verified owner identities or contacts. Open and review a source yourself.</p>
      <div class="buttons"><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>preset('business')}>Use business name</button><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>preset('mailing')}>Use owner mailing address</button></div>
      <form onsubmit={(event)=>{event.preventDefault();void runResearch()}}><label>Research query<input class="input" bind:value={query} disabled={!research?.enabled || !validForm} /></label>
@@ -158,7 +161,8 @@ onMount(()=>()=>{active=false;cancelClose();cancelHover();posting?.controller.ab
       {#if results.length===0}<p>No web results returned.</p>{/if}
       <ul class="research-links">{#each results as result}<li>{#if safeURL(result.url)}<a href={safeURL(result.url) ?? undefined} target="_blank" rel="noopener noreferrer">{result.title}</a>{:else}<strong>{result.title}</strong><span> · Link unavailable</span>{/if}<p class="url">{safeURL(result.url) || 'Unsafe link omitted'}</p><p>{result.description}</p></li>{/each}</ul>{/if}
     </section>
-    <section aria-label="Person search"><h3>Separate person search</h3><p>Review a recorded owner and county mailing address. Searching a person associated with a company does not establish parcel ownership. An explicit search may use an allowance or incur a charge.</p>
+    {:else}
+    <section aria-label="Person search"><h3>Person search</h3><p>Review the recorded owner and mailing address. Each search may incur a charge.</p>
      <form onsubmit={(event)=>{event.preventDefault();void runPerson()}}>
       <label>Recorded owner<select class="select" bind:value={ownerSlot} onchange={selectOwner}><option value={1} disabled={!source.owner_1}>Owner 1: {source.owner_1 || 'Not recorded'}</option><option value={2} disabled={!source.owner_2}>Owner 2: {source.owner_2 || 'Not recorded'}</option></select></label>
       <div class="fields"><label>First name<input class="input" bind:value={first} /></label><label>Middle name<input class="input" bind:value={middle} /></label><label>Last name<input class="input" bind:value={last} /></label></div>
@@ -174,6 +178,7 @@ onMount(()=>()=>{active=false;cancelClose();cancelHover();posting?.controller.ab
      {#if personError}<p role="alert">{personError}</p>{/if}
      {#if scope && (personError || sourceChanged)}<button class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()}>Reload saved history</button>{/if}
     </section>
+    {/if}
    {/if}
   </div>
  </Popover.Content></Popover.Positioner></Portal>

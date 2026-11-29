@@ -41,6 +41,7 @@ type ContactSource struct {
 	Owner2      string  `json:"owner_2"`
 	Mailing     Mailing `json:"mailing"`
 	Provider    string  `json:"provider"`
+	EntityOwner bool    `json:"entity_owner"`
 	Fingerprint string  `json:"fingerprint"`
 }
 type ContactSnapshot struct {
@@ -94,16 +95,21 @@ func (c *Contacts) source(ctx context.Context, q interface {
 }, user AccountID, parcel string, lock bool) (ContactSource, bool, bool, error) {
 	var s ContactSource
 	var favorite, excluded bool
-	stmt := `SELECT coalesce(p.current_name_1,''),coalesce(p.current_name_2,''),coalesce(p.mailing_line_1,''),coalesce(p.mailing_line_2,''),coalesce(p.mailing_city,''),coalesce(p.mailing_state,''),coalesce(p.mailing_postal_code,''),up.favorite,up.excluded FROM user_parcels up JOIN parcels p ON p.id=up.parcel_id WHERE up.user_id=$1 AND up.parcel_id=$2 AND p.county_id='union' AND p.source_name='union_county_gis'`
+	stmt := `SELECT coalesce(p.current_name_1,''),coalesce(p.current_name_2,''),coalesce(p.mailing_line_1,''),coalesce(p.mailing_line_2,''),coalesce(p.mailing_city,''),coalesce(p.mailing_state,''),coalesce(p.mailing_postal_code,''),up.favorite,up.excluded,EXISTS(SELECT 1 FROM parcel_owner_labels l WHERE l.parcel_id=p.id AND l.entity_name_indicator='matched') FROM user_parcels up JOIN parcels p ON p.id=up.parcel_id WHERE up.user_id=$1 AND up.parcel_id=$2 AND p.county_id='union' AND p.source_name='union_county_gis'`
 	if lock {
 		stmt += ` FOR UPDATE OF up`
 	}
-	err := q.QueryRow(ctx, stmt, string(user), parcel).Scan(&s.Owner1, &s.Owner2, &s.Mailing.Line1, &s.Mailing.Line2, &s.Mailing.City, &s.Mailing.State, &s.Mailing.PostalCode, &favorite, &excluded)
+	err := q.QueryRow(ctx, stmt, string(user), parcel).Scan(&s.Owner1, &s.Owner2, &s.Mailing.Line1, &s.Mailing.Line2, &s.Mailing.City, &s.Mailing.State, &s.Mailing.PostalCode, &favorite, &excluded, &s.EntityOwner)
 	if err != nil {
 		return s, false, false, err
 	}
 	s.Provider = "enformion"
-	fingerprint, _ := json.Marshal([]any{s.Owner1, s.Owner2, s.Mailing})
+	// Preserve fingerprints for saved person-search history.
+	identity := []any{s.Owner1, s.Owner2, s.Mailing}
+	if s.EntityOwner {
+		identity = append(identity, true)
+	}
+	fingerprint, _ := json.Marshal(identity)
 	hash := sha256.Sum256(fingerprint)
 	s.Fingerprint = hex.EncodeToString(hash[:])
 	return s, favorite, excluded, nil
