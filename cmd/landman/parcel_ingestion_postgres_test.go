@@ -80,16 +80,18 @@ func parcelFixtureDB(t *testing.T) (context.Context, string, *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	migration, err := os.ReadFile("db/migrations/000037_parcel_owner_labels.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	up, _, ok := strings.Cut(string(migration), "-- +goose Down")
-	if !ok {
-		t.Fatal("owner label migration has no down section")
-	}
-	if _, err := pool.Exec(ctx, up); err != nil {
-		t.Fatal(err)
+	for _, path := range []string{"db/migrations/000037_parcel_owner_labels.sql", "db/migrations/000073_estate_heirs_owner_name.sql"} {
+		migration, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		up, _, ok := strings.Cut(string(migration), "-- +goose Down")
+		if !ok {
+			t.Fatalf("%s has no down section", path)
+		}
+		if _, err := pool.Exec(ctx, up); err != nil {
+			t.Fatalf("apply %s: %v", path, err)
+		}
 	}
 	return ctx, dsn, pool
 }
