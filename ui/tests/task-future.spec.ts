@@ -90,10 +90,14 @@ test('future payload is exact and save checks the instant again without waiting 
  await page.route(`**/api/me/parcels/${parcel}/tasks*`,route=>{if(route.request().method()==='POST'){payload=route.request().postDataJSON();return route.fulfill({json:{...payload,status:'open'}})}return route.fulfill({json:{items:[],next:''}})});
  await pane.getByRole('textbox',{name:'Follow-up message'}).fill('Future follow up');await pane.getByRole('textbox',{name:'Due date'}).fill('2030-12-08');
  let popup=await choose(page,'10','32','AM');await popup.getByRole('button',{name:'Set time'}).click();await pane.getByLabel(/Time zone offset/).selectOption('2030-12-08T10:32:00-05:00');await expect(pane.getByRole('button',{name:'Create task'})).toBeEnabled();
+ await page.clock.pauseAt('2030-12-08T15:31:50Z');
  await page.clock.setFixedTime(new Date('2030-12-08T15:32:01Z'));
- await pane.getByRole('button',{name:'Create task'}).click();await expect(pane.getByRole('alert')).toContainText('Choose a future date and time');expect(payload).toBeNull();
+ await pane.getByRole('button',{name:'Create task'}).click();
+ await expect(pane.getByRole('alert').filter({hasText:'Choose a future date and time before saving.'})).toBeVisible();
+ expect(payload).toBeNull();
+ await page.clock.resume();
  await pane.getByRole('textbox',{name:'Due date'}).fill('2030-12-09');popup=await choose(page,'1','05','AM');await popup.getByRole('button',{name:'Set time'}).click();await pane.getByLabel(/Time zone offset/).selectOption('2030-12-09T01:05:00-05:00');await pane.getByRole('button',{name:'Create task'}).click();
- expect(payload).toMatchObject({message:'Future follow up',due_at:'2030-12-09T01:05:00-05:00',timezone:'America/New_York'});
+ await expect.poll(()=>payload).toMatchObject({message:'Future follow up',due_at:'2030-12-09T01:05:00-05:00',timezone:'America/New_York'});
 });
 test('fold keeps future offset and rejects past offset; skipped local time cannot be set',async({page})=>{
  await fixture(page,false,'2030-11-03T05:45:00Z');const pane=page.getByRole('region',{name:'Parcel follow-up tasks'});
