@@ -88,7 +88,7 @@ On 2026-11-15 at 11:13:08Z, bare `./landman` against `landman-verify-postgis` fe
 
 ## Out-of-scope decision
 
-Did not edit `verify-landman-api` or `verify-landman-ui`. This pass is confined to `verify-landman`. The router now names the contact, recovery, research, Enformion, and Brave checks those files omit.
+Did not edit `.cursor/skills/verify-landman-api` or `.cursor/skills/verify-landman-ui`. Their test lists omit the research and contact tests. This pass may edit `.cursor/skills/verify-landman/` only. The router now names the routes, the blank-key behavior, the extra test commands, and `ui/tests/owner-contacts.spec.ts`.
 
 ## Out-of-scope decision
 
@@ -100,12 +100,20 @@ Did not refresh `seed.sql`. After migrate to version 52, `check-schema` printed 
 
 ## Out-of-scope decision
 
-The live drive is `run-gis.sh`, soil then parcels, on `landman-verify-postgis`. This pass does not also run bare `./landman`.
+Left the CLI journey wording from the earlier pass. `live-gis.md` builds during setup, and one doctor block reads the goose version with the binary check. This pass does not reopen that map.
 
-## Out-of-scope decision
+## Skipped refactor
 
-`cursor-team-kit` `deslop` is not installed here. The router edit is the check.
+Did not add a feature file under `verify-landman/`. The router already selects by package and path. A second feature map would repeat the API skill.
 
 ## Live proof
 
-On 2026-11-29, `landman-verify-postgis` migrated to goose version 52. `check-schema` printed `schema: ok` and `check-loaded` printed `loaded: ok` for the 2026-11-14 seed. `run-gis.sh` published soil, 11250 records, with zero quarantine. Parcel capture completed 118206 records and the parcel command recorded `success` in 8m12s with zero quarantine. Derived screening then recorded `interrupted` at assessments with `timeout: context deadline exceeded`. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. Evidence is `artifacts/verify/20261129T013517Z-maintain`, which is gitignored.
+On 2026-11-29 at 01:34:28Z, `run-gis.sh` on `landman-verify-postgis` published soil (`11250` records, `success`) and parcels (`118206` records, `Parcel capture complete:`, `success`). The parcel command then interrupted `union.soil.screening` at 01:48:12Z during assessments with `timeout: context deadline exceeded`. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. Evidence is `artifacts/verify/20261129T013221Z-maintain`, which is gitignored.
+
+## Live proof
+
+On 2026-11-29, a second `run-gis.sh` on a reset `landman-verify-postgis` migrated to goose version 52. `check-schema` printed `schema: ok` and `check-loaded` printed `loaded: ok` for the 2026-11-14 seed. Soil published 11250 records with zero quarantine. Parcel capture completed 118206 records and the parcel command recorded `success` in 8m12s with zero quarantine. Derived screening then recorded `interrupted` at assessments with `timeout: context deadline exceeded`. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. Evidence is `artifacts/verify/20261129T013517Z-maintain`, which is gitignored.
+
+## Out-of-scope decision
+
+`features/import-parcels-and-soil.md` says a pass requires empty stdout. `classify` uses stdout only when it looks for deadline text. A non-empty stdout can still be `pass` when the runner exit is 0 and the stored counts match. `live-gis.md` already says quiet output is not a success condition. This pass does not edit the CLI map. After `migrate-up`, `goose version` and `goose status` read `goose_db_version`. They create that table only when it is missing.
