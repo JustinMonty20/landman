@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/JustinMonty20/landman/internal/parcelcrm"
+	"github.com/JustinMonty20/landman/internal/parcelrecords"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,10 +45,11 @@ type server struct {
 	sessionCookie string
 	mux           *http.ServeMux
 	contacts      *parcelcrm.Contacts
+	records       *parcelrecords.Service
 }
 
 // New establishes Google's identity contract. It does not request calendar access.
-func New(ctx context.Context, pool *pgxpool.Pool, c Config, data http.Handler, contacts *parcelcrm.Contacts) (http.Handler, error) {
+func New(ctx context.Context, pool *pgxpool.Pool, c Config, data http.Handler, contacts *parcelcrm.Contacts, records *parcelrecords.Service) (http.Handler, error) {
 	s, err := newServer(ctx, pool, c, googleIssuer)
 	if err != nil {
 		return nil, err
@@ -56,6 +58,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, c Config, data http.Handler, c
 		s.mountData(data)
 	}
 	s.contacts = contacts
+	s.records = records
 	return s, nil
 }
 
@@ -106,6 +109,10 @@ func newServer(ctx context.Context, pool *pgxpool.Pool, c Config, issuer string)
 	s.mux.HandleFunc("GET /api/me", s.me)
 	s.mux.HandleFunc("/api/me/crm/", s.crm)
 	s.mux.HandleFunc("/api/me/favorites/", s.crm)
+	s.mux.HandleFunc("GET /api/me/records/checks", s.recordChecksHandler)
+	s.mux.HandleFunc("/api/me/favorites/{id}/records", s.recordsHandler)
+	s.mux.HandleFunc("/api/me/favorites/{id}/records/settings", s.recordsHandler)
+	s.mux.HandleFunc("/api/me/favorites/{id}/records/changes/review", s.recordsHandler)
 	s.mux.HandleFunc("/api/me/parcels/", s.crm)
 	s.mux.HandleFunc("GET /api/me/parcel-detail-fields", s.getParcelDetailFields)
 	s.mux.HandleFunc("PUT /api/me/parcel-detail-fields", s.putParcelDetailFields)

@@ -80,6 +80,7 @@ Name the file after the task (e.g., `auth-refactor.md`).
 - Before adding an abstraction layer, imagine deleting it. If complexity vanishes rather than relocating, fold it away.
 - Require two implementations before introducing a swappable interface (e.g., production + test double). One implementation is indirection without flexibility.
 - Describe one configured storage interface with alternative backends as one store, not as multiple active stores. Select one backend at composition time.
+- For Spatialest and DevNet website collection, keep private parsed observations and per-favorite refresh settings separate from the four county tax-file imports and their artifact storage. Do not extend the county-file pipeline to implement this feature.
 - Before retaining a replaced ingestion path or adding a data conversion tool, confirm that the operator needs to use data from the old path. For a forward-only cutover, remove the replaced runtime path and preserve existing data and saved verification inputs.
 - When an existing verification skill no longer covers a changed product path, preserve complete coverage. Update the skill for every current path or split it into a router and dedicated skills. Do not narrow the skill scope without operator approval.
 - For verification recipes, capture the failed command status before later shell statements can replace it. Test failure paths in verification runners. Use explicit disposable database settings for every process; do not let Make load operator settings into verification commands.
