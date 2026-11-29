@@ -885,8 +885,8 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, id string) {
 	var p Parcel
 	var sourceID string
 	var valuationLand, valuationImprovement, valuationTotal, valuationAssessed *string
-	var location []byte
-	e = tx.QueryRow(r.Context(), `SELECT `+parcelColumns+`,p.source_parcel_id,p.valuation_land::text,p.valuation_improvement::text,p.valuation_total::text,p.valuation_assessed::text,CASE WHEN parcel_boundary_usable(p.shape) THEN ST_AsGeoJSON(ST_Transform(ST_PointOnSurface(p.shape),4326))::jsonb END FROM parcels p WHERE p.id=$1 AND p.county_id=$2 AND p.source_name=$3`, id, countyID, parcelSource).Scan(&p.ID, &p.ParcelNumber, &p.Address, &p.MappedAcres, &p.LikelyVacant, &p.UpdatedAt, &sourceID, &valuationLand, &valuationImprovement, &valuationTotal, &valuationAssessed, &location)
+	var location, siteAddress []byte
+	e = tx.QueryRow(r.Context(), `SELECT `+parcelColumns+`,jsonb_build_object('line_1',p.situs_line_1,'line_2',p.situs_line_2,'city',p.situs_city,'state',p.situs_state,'postal_code',p.situs_postal_code),p.source_parcel_id,p.valuation_land::text,p.valuation_improvement::text,p.valuation_total::text,p.valuation_assessed::text,CASE WHEN parcel_boundary_usable(p.shape) THEN ST_AsGeoJSON(ST_Transform(ST_PointOnSurface(p.shape),4326))::jsonb END FROM parcels p WHERE p.id=$1 AND p.county_id=$2 AND p.source_name=$3`, id, countyID, parcelSource).Scan(&p.ID, &p.ParcelNumber, &p.Address, &p.MappedAcres, &p.LikelyVacant, &p.UpdatedAt, &siteAddress, &sourceID, &valuationLand, &valuationImprovement, &valuationTotal, &valuationAssessed, &location)
 	if errors.Is(e, pgx.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -918,7 +918,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, id string) {
 		unavailable(w)
 		return
 	}
-	respond(w, map[string]any{"parcel": p, "county": countyID, "source": parcelSource, "source_parcel_id": sourceID, "valuation": map[string]any{"land": valuationLand, "improvement": valuationImprovement, "total": valuationTotal, "assessed": valuationAssessed}, "geometry_available": location != nil, "location": json.RawMessage(location), "sales": json.RawMessage(sales), "owner_labels": json.RawMessage(labels), "source_stamp": s})
+	respond(w, map[string]any{"parcel": p, "site_address": json.RawMessage(siteAddress), "county": countyID, "source": parcelSource, "source_parcel_id": sourceID, "valuation": map[string]any{"land": valuationLand, "improvement": valuationImprovement, "total": valuationTotal, "assessed": valuationAssessed}, "geometry_available": location != nil, "location": json.RawMessage(location), "sales": json.RawMessage(sales), "owner_labels": json.RawMessage(labels), "source_stamp": s})
 }
 func (h *Handler) soil(w http.ResponseWriter, r *http.Request, id string) {
 	// CurrentAssessment owns its own read-only snapshot and freshness logic.

@@ -51,12 +51,16 @@ func TestHTTPPostGIS(t *testing.T) {
 		}
 		return w.Code, body
 	}
-	if _, err := pool.Exec(ctx, `UPDATE parcels SET valuation_land=123000,valuation_improvement=0,valuation_total=123000,valuation_assessed=NULL WHERE id=$1`, ids[0]); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE parcels SET valuation_land=123000,valuation_improvement=0,valuation_total=123000,valuation_assessed=NULL,situs_line_2='Unit 2',situs_city='Monroe',situs_state='NC',situs_postal_code='28112',mailing_city='Different city' WHERE id=$1`, ids[0]); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := request("/api/v1/parcels/" + ids[0]); code != 200 {
 		t.Fatalf("parcel detail status %d", code)
 	} else {
+		address := body["site_address"].(map[string]any)
+		if address["line_1"] != "API TEST ROAD" || address["line_2"] != "Unit 2" || address["city"] != "Monroe" || address["state"] != "NC" || address["postal_code"] != "28112" {
+			t.Fatalf("physical address: %v", address)
+		}
 		values := body["valuation"].(map[string]any)
 		if values["land"] != "123000.00" || values["improvement"] != "0.00" || values["total"] != "123000.00" || values["assessed"] != nil {
 			t.Fatalf("parcel valuations (null and zero distinct): %v", values)
