@@ -13,15 +13,15 @@ import (
 )
 
 func TestOversizedQuarantinedPIDNeverRequiresBtreeKey(t *testing.T) {
-	dsn := os.Getenv("API_TEST_DATABASE_URL")
+	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		t.Skip("disposable API_TEST_DATABASE_URL required")
+		t.Skip("disposable DATABASE_URL required")
 	}
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(cfg.ConnConfig.Database, "landman_api_test_") {
+	if cfg.ConnConfig.Database != "landman_parcelstore_test_ci" && !strings.HasPrefix(cfg.ConnConfig.Database, "landman_owner_test_") {
 		t.Fatal("refusing non-disposable database")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
