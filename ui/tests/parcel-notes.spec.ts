@@ -19,6 +19,7 @@ async function fixture(page:import('@playwright/test').Page){
  await page.route('**/api/me',route=>route.fulfill({json:{id:'fixture',email:'buyer@example.test',name:'Buyer'}}));
  await page.route('**/api/coverage*',route=>route.fulfill({json:{counties:[]}}));
  await page.route('**/api/me/favorites/*',route=>route.fulfill({status:404}));
+ await page.route(/\/api\/v1\/parcels\/[a-f0-9-]+$/,route=>route.fulfill({json:{location:null,parcel:{parcel_number:'00123450',address:'10 Fixture Lane',mapped_acres:null,updated_at:'2026-01-01'},source:'union_county_gis',owner_labels:null,sales:[]}}));
 }
 test('bounded preview and chronological timeline, inline older-note deletion and keyboard controls',async ({page},info)=>{
  await fixture(page);
@@ -53,7 +54,10 @@ test('bounded preview and chronological timeline, inline older-note deletion and
  await scratch.getByRole('textbox',{name:'Note text'}).fill('Draft survives navigation');
  await scratch.getByRole('link',{name:'Notes'}).click();
  await expect(page).toHaveURL(new RegExp(`/notes\\?parcel=${a}`));
- await expect(page.getByText(`Parcel ${a}`)).toBeVisible();
+ await expect(page.getByText('Parcel 00123450',{exact:true})).toBeVisible();
+ await expect(page.getByText('Site address: 10 Fixture Lane',{exact:true})).toBeVisible();
+ await expect(page.locator('body')).not.toContainText(a);
+ await expect(page.getByRole('link',{name:'Return to parcel'})).toHaveAttribute('href',`/?parcel=${a}`);
  const timeline=page.getByRole('region',{name:'Private parcel scratchpad'});
  await expect(timeline.getByRole('textbox',{name:'Note text'})).toHaveValue('Draft survives navigation');
  await expect(timeline.getByRole('listitem')).toHaveCount(2);
