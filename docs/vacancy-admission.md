@@ -1,5 +1,13 @@
 # Vacancy assessment admission
 
+## Database upgrade
+
+The vacancy migrations use versions 55–72. Versions 48–54 remain the migrations from `main` for favorites, profile photos, notes, tasks, owner contacts, and private property records. Apply the vacancy migrations after the current `main` schema. They do not delete private parcel work.
+
+Earlier PR-only fixtures used different vacancy migration numbers. The historical replay test maps those numbers only in its disposable database. Do not use that test procedure to change an operator database.
+
+## Source admission
+
 The parcel vacancy tier is `unknown` until both current live generations have independently reviewed source evidence. A bounded county capture or a fixture is **not** a coverage validation. No countywide capture or admission is performed by this change.
 
 The operator must first review the saved `ingest_captures` manifest, every HTTP receipt and source identity, source terms, county coverage, repeat-scan count and snapshot stability, observed structure statuses and their current meanings, and the official effective `AV` appraisal year. Resolve unsafe PIN and geometry linkage before asserting coverage. Record the public source URL and source-as-of date. Do not approve a provisional or future assessment year. The fixture generation table cannot be admitted.
