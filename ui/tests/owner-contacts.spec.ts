@@ -69,7 +69,7 @@ test('keyboard opens card menu and navigates to owner without a provider charge'
  test.skip(info.project.name==='tablet','Keyboard navigation uses the desktop project; tablet checks touch navigation.');
  const api=await fixture(page);const trigger=page.getByRole('button',{name:'Actions for parcel 009845'});
  await trigger.focus();await page.keyboard.press('Enter');
- await page.getByRole('menuitem',{name:'Owner details'}).press('Enter');
+ const item=page.getByRole('menuitem',{name:'Owner details'});await expect(item).toBeVisible();await expect(item).toHaveAttribute('data-highlighted','');await expect(page.getByRole('menu')).toBeFocused();await page.keyboard.press('Enter');
  await expect(page).toHaveURL(`/leads/owner?parcel=${parcel}`);await expect(page.getByRole('heading',{name:'Owner details'})).toBeVisible();expect(api.calls.every(call=>call.method==='GET')).toBe(true);
 });
 test('hover opens by click or tap, stays in viewport and closes on Escape under both palettes',async ({page},info)=>{
@@ -370,11 +370,72 @@ test('hover bounds saved candidates and reports omitted count',async ({page})=>{
  await expect(popup.locator('.candidate')).toHaveCount(3);await expect(popup.getByText('1 more saved candidate omitted.')).toBeVisible();await expect(popup.getByRole('button',{name:'Load older history'})).toHaveCount(0);
 });
 
+test('saved hover revalidates source on each open and clears contacts after removal',async ({page},info)=>{
+ const api=await fixture(page,{history:[lookup('matching','success',[candidate('alpha')])]});
+ const trigger=page.getByRole('button',{name:'Owner contacts'}).first();
+ const popup=page.locator('.owner-popup').first();
+ await trigger.click();await expect(popup.getByText('alpha@example.test')).toBeVisible();
+ await popup.getByRole('button',{name:'Close owner contacts'}).click();await expect(popup).toBeHidden();
+ const reads=api.reads;
+ api.setSource({...source,owner_1:'Fresh County Owner',mailing:{...source.mailing,line1:'90 New County Mail Road'},fingerprint:'b'.repeat(64)});
+ await trigger.click();await expect.poll(()=>api.reads).toBe(reads+1);
+ await expect(popup.getByText('Owner or mailing address changed. Review stored matches.')).toBeVisible();
+ await page.screenshot({path:info.outputPath('revalidated-source.png')});
+ await popup.getByRole('button',{name:'Close owner contacts'}).click();await expect(popup).toBeHidden();
+ api.setRemoved(true);await trigger.click();await expect.poll(()=>api.calls.filter(call=>call.url.includes('/contacts') && call.method==='GET').length).toBe(reads+2);
+ await expect(popup.getByRole('alert')).toContainText('no longer a saved lead');
+ await expect(popup.locator('.candidate')).toHaveCount(0);
+ await expect(popup.getByText('alpha@example.test')).toHaveCount(0);
+ await expect(popup.getByText('555-0001')).toHaveCount(0);
+ await page.screenshot({path:info.outputPath('removed-contacts.png')});
+ expect(api.calls.every(call=>call.method==='GET')).toBe(true);
+});
+
+test('hover does not move focus and a late closed-open read cannot overwrite a fresh source',async ({page})=>{
+ const api=await fixture(page,{history:[lookup('matching','success',[candidate('alpha')])]});
+ const trigger=page.getByRole('button',{name:'Owner contacts'}).first();const popup=page.locator('.owner-popup').first();
+ const otherCard=page.getByRole('button',{name:'Actions for parcel 009846'});
+ await otherCard.focus();await trigger.hover();await expect(popup).toBeVisible();await expect(otherCard).toBeFocused();
+ await popup.getByRole('button',{name:'Close owner contacts'}).click();await expect(popup).toBeHidden();
+ let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);
+ let started!:()=>void;const oldStarted=new Promise<void>(resolve=>started=resolve);
+ let intercepted=false;
+ await page.route(`**/api/me/favorites/${parcel}/contacts*`,async route=>{
+  if(intercepted)return route.fallback();intercepted=true;started();await gate;
+  return route.fulfill({json:{enabled:true,business_enabled:false,business_reason:'',source,excluded:false,lookups:[lookup('old','success',[candidate('beta')])],next:''}});
+ });
+ await trigger.click();await oldStarted;await popup.getByRole('button',{name:'Close owner contacts'}).click();await expect(popup).toBeHidden();
+ api.setSource({...source,owner_1:'Latest County Owner',fingerprint:'b'.repeat(64)});
+ await trigger.click();await expect(popup.getByText('Owner or mailing address changed. Review stored matches.')).toBeVisible();
+ const oldResponse=page.waitForResponse(response=>response.url().includes(`/favorites/${parcel}/contacts`) && response.request().method()==='GET');
+ release();await oldResponse;
+ await expect(popup.getByText('beta@example.test')).toHaveCount(0);
+ await expect(popup.getByText('Owner or mailing address changed. Review stored matches.')).toBeVisible();
+ expect(api.calls.every(call=>call.method==='GET')).toBe(true);
+});
+
+test('keyboard dismissal restores trigger without reopening and Tab advances',async ({page},info)=>{
+ test.skip(info.project.name==='tablet','Keyboard tab order is verified on desktop; tablet verifies pointer and touch.');
+ const api=await fixture(page);const trigger=page.getByRole('button',{name:'Owner contacts'}).first();const popup=page.locator('.owner-popup').first();
+ const actions=page.getByRole('button',{name:'Actions for parcel 009845'});
+ const next=page.getByRole('link',{name:/View parcel/}).first();
+ for(const dismissal of ['Escape','Enter'] as const){
+  await actions.focus();await page.keyboard.press('Tab');
+  await expect(popup).toBeVisible();const close=popup.getByRole('button',{name:'Close owner contacts'});await expect(close).toBeFocused();
+  await page.keyboard.press(dismissal);
+  await expect(popup).toBeHidden();await expect(trigger).toBeFocused();
+  await page.keyboard.press('Tab');await expect(next).toBeFocused();await expect(popup).toBeHidden();
+ }
+ await page.screenshot({path:info.outputPath('keyboard-dismissed.png')});
+ expect(api.calls.every(call=>call.method==='GET')).toBe(true);
+});
+
 test('hover pointer transfer and keyboard focus retain saved popup',async ({page})=>{
  await fixture(page);await page.clock.install();const trigger=page.getByRole('button',{name:'Owner contacts'}).first();const popup=page.locator('.owner-popup:visible');
  await trigger.hover();await page.clock.fastForward(200);await expect(popup).toBeVisible();
  await popup.getByText('Saved contacts',{exact:true}).hover();await page.clock.fastForward(500);await expect(popup).toBeVisible();
  await popup.getByRole('button',{name:'Close owner contacts'}).click();await expect(popup).toBeHidden();
+ await page.clock.runFor(32);await expect(trigger).toBeFocused();
  await page.getByRole('button',{name:'Actions for parcel 009845'}).first().focus();await page.keyboard.press('Tab');
  await expect(popup).toBeVisible();await expect(popup.getByRole('button',{name:'Close owner contacts'})).toBeFocused();await expect(popup.getByRole('link')).toHaveCount(0);
 });

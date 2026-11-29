@@ -4,6 +4,7 @@ import { Popover, Portal } from '@skeletonlabs/skeleton-svelte';
 import type { Contacts } from './ownerContacts';
 let {parcel,parcelAddress,cardExcluded=false}: {parcel:string;parcelAddress:string|null;cardExcluded?:boolean}=$props();
 let open=$state(false), loading=$state(false), contacts=$state<Contacts|null>(null), error=$state('');
+let keyboardEntry=$state(false), restoringFocus=false;
 let lifetime=0, active=true, closeTimer:ReturnType<typeof setTimeout>|undefined, hoverTimer:ReturnType<typeof setTimeout>|undefined;
 const saved=$derived((contacts?.lookups ?? []).flatMap(lookup=>lookup.candidates ?? []));
 const shown=$derived(saved.slice(0,3));
@@ -13,15 +14,23 @@ $effect(()=>{parcel;cardExcluded;untrack(()=>{lifetime++;contacts=null;error='';
 async function load(){if(loading)return;const current=lifetime;loading=true;error='';try{const response=await fetch(`/api/me/favorites/${encodeURIComponent(parcel)}/contacts`,{cache:'no-store'});if(!response.ok)throw new Error(response.status===404?'This parcel is no longer a saved lead.':'Could not load saved contacts.');const data:Contacts=await response.json();if(active && current===lifetime)contacts=data}catch(e){if(active && current===lifetime)error=e instanceof Error?e.message:'Could not load saved contacts.'}finally{if(active && current===lifetime)loading=false}}
 function stopClose(){if(closeTimer)clearTimeout(closeTimer);closeTimer=undefined}
 function stopHover(){if(hoverTimer)clearTimeout(hoverTimer);hoverTimer=undefined}
-function closeSoon(){stopClose();closeTimer=setTimeout(()=>{if(!document.activeElement?.closest('.owner-popup'))open=false},350)}
-function opened(value:boolean){open=value;if(value){stopClose();if(!contacts && !loading)void load()}else stopClose()}
-function focusClose(attempt=0){const button=document.querySelector<HTMLButtonElement>('.owner-popup:not([hidden]) .close');if(button)button.focus();else if(attempt<5)requestAnimationFrame(()=>focusClose(attempt+1))}
+function closeSoon(){stopClose();closeTimer=setTimeout(()=>{if(!document.activeElement?.closest('.owner-popup'))opened(false)},350)}
+function opened(value:boolean){
+ if(open===value)return;
+ open=value;stopClose();lifetime++;
+ if(value){contacts=null;error='';loading=false;void load()}
+ else{restoringFocus=Boolean(document.activeElement?.closest('.owner-popup'));keyboardEntry=false;loading=false}
+}
+function focusEntered(event:FocusEvent){
+ if(restoringFocus){restoringFocus=false;return}
+ if(!open && (event.currentTarget as HTMLElement).matches(':focus-visible')){keyboardEntry=true;opened(true)}
+}
 onMount(()=>()=>{active=false;lifetime++;stopClose();stopHover()});
 </script>
-<Popover {open} onOpenChange={({open:value})=>opened(value)} autoFocus={false} positioning={{placement:'bottom-start',offset:{mainAxis:5},flip:true,slide:true,fitViewport:true,overflowPadding:10,strategy:'fixed'}}>
- <Popover.Trigger type="button" class="btn btn-sm preset-outlined-surface-300-700 owner-trigger" onpointerenter={()=>{stopClose();stopHover();hoverTimer=setTimeout(()=>opened(true),120)}} onpointerleave={()=>{stopHover();closeSoon()}} onpointerdown={stopHover} onfocusin={(event)=>{if(!open && (event.relatedTarget instanceof Element || event.currentTarget.matches(':focus-visible'))){opened(true);requestAnimationFrame(()=>focusClose())}}}>Owner contacts</Popover.Trigger>
+<Popover {open} onOpenChange={({open:value})=>opened(value)} autoFocus={keyboardEntry} positioning={{placement:'bottom-start',offset:{mainAxis:5},flip:true,slide:true,fitViewport:true,overflowPadding:10,strategy:'fixed'}}>
+ <Popover.Trigger type="button" class="btn btn-sm preset-outlined-surface-300-700 owner-trigger" onpointerenter={()=>{stopClose();stopHover();hoverTimer=setTimeout(()=>opened(true),120)}} onpointerleave={()=>{stopHover();closeSoon()}} onpointerdown={stopHover} onfocusin={focusEntered} onfocusout={()=>{restoringFocus=false}}>Owner contacts</Popover.Trigger>
  <Portal><Popover.Positioner class="owner-positioner"><Popover.Content class="owner-popup" onpointerenter={stopClose} onpointerleave={closeSoon} aria-label="Owner contacts">
-  <header><Popover.Title>Saved contacts</Popover.Title><Popover.CloseTrigger type="button" class="btn btn-sm preset-outlined-surface-300-700 close" aria-label="Close owner contacts">×</Popover.CloseTrigger></header>
+  <header><Popover.Title>Saved contacts</Popover.Title><Popover.CloseTrigger type="button" class="btn btn-sm preset-outlined-surface-300-700 close" data-autofocus aria-label="Close owner contacts">×</Popover.CloseTrigger></header>
   <div class="popup-body"><p>Saved parcel · {parcelAddress || 'Address unavailable'}</p>
   {#if loading}<p role="status">Loading saved contacts…</p>{/if}
   {#if error}<p role="alert">{error}</p><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()}>Reload saved contacts</button>{/if}
