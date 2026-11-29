@@ -1,0 +1,5 @@
+# Parcel owner contacts
+
+- [Out-of-scope decision] Retain only phone numbers, email addresses, and the names and addresses needed to review each candidate match. Do not retain birth dates, family or associate records, financial indicators, or marketing data. Owner contact remains an external manual action.
+- [Unrelated bug] The parent reports a PR136 Browser UI test failure in unchanged `ui/tests/task-future.spec.ts:68` at 768x1024. The Set time button remains disabled after date and time selection. This storage task does not change the UI; the parent will check the failure separately.
+- [Out-of-scope decision] Two user-authorized BusinessV2 diagnostics returned an empty result and then one new business filing with company and address fields but no phones or emails. Business contact coverage and its product role remain under review. The contacts route rejects business before provider invocation. The existing BusinessV2 HTTP client remains available. No real provider response is in tracked fixtures. No Domain Search or associated-person lookup is added.

@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import { Dialog, Menu } from '@skeletonlabs/skeleton-svelte';
+import OwnerContacts from '../../lib/OwnerContacts.svelte';
 import '../../style.css';
 type State = { id:string; name:string; position:number; revision:number; count:number };
 type Card = { favorite?:boolean; parcel_id:string; parcel_number:string|null; address:string|null; state_id:string; revision:number; excluded:boolean; exclusion_reason:string; favorited_at:string };
@@ -183,6 +184,7 @@ onMount(()=>{void load()});
 <article class="card" draggable="true" ondragstart={(e)=>{dragged=card.parcel_id;e.dataTransfer?.setData('text/plain',card.parcel_id)}} ondragend={()=>{dragged='';dropTarget=''}}>
 <div class="card-top"><span class="parcel-label">PARCEL</span><Menu><Menu.Trigger class="icon-button" aria-label={`Actions for parcel ${card.parcel_number || card.parcel_id}`} disabled={busy}>···</Menu.Trigger><Menu.Positioner><Menu.Content class="action-menu"><Menu.Item value="add-task" onclick={() => window.location.assign(`/?parcel=${card.parcel_id}&tab=tasks`)}>Add task</Menu.Item><Menu.Separator/><Menu.Item value="exclude" onclick={() => openAction({kind:card.excluded?'restore':'exclude',card})}>{card.excluded?'Restore lead':'Exclude lead…'}</Menu.Item><Menu.Separator/><Menu.Item value="remove" onclick={() => openAction({kind:'remove',card})}>Remove favorite…</Menu.Item></Menu.Content></Menu.Positioner></Menu></div>
 <strong class="parcel-id">{card.parcel_number || card.parcel_id}</strong><p class="address">{card.address || 'Address unavailable'}</p>
+<OwnerContacts parcel={card.parcel_id} parcelAddress={card.address} cardExcluded={card.excluded} />
 {#if card.excluded}<p class="exclusion"><span>Excluded</span> · {card.exclusion_reason}</p>{/if}
 <p class="task-link"><a href={`/?parcel=${card.parcel_id}&tab=tasks`}>Follow-up tasks →</a></p>
 <div class="card-footer"><a href={`/?parcel=${card.parcel_id}`}>View parcel <span aria-hidden="true">↗</span></a><label class="state-select"><select aria-label={`Change state for ${card.parcel_number || card.parcel_id}`} value={card.state_id} onchange={(e)=>move(card,e.currentTarget.value)} disabled={busy}>{#each board.states as target}<option value={target.id}>{target.name}</option>{/each}</select></label></div>

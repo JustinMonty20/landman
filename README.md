@@ -2,6 +2,12 @@
 
 Data gathering and sanitization aspect of NC county GIS data.
 
+## Enformion client
+
+`internal/enformion.LoadConfig(os.Getenv)` reads the server-only settings in `.env.example`. Supply both `ENFORMION_AP_NAME` and `ENFORMION_AP_PASSWORD` to enable searches. Missing credentials disable `NewClient`. Partial or placeholder credentials fail configuration. Keep credentials out of the UI.
+
+Construct `enformion.NewClient(config, nil)` when the Go server needs a search. `SearchPerson` sends one POST to `/PersonSearch`. `SearchBusiness` sends one POST to `/BusinessV2Search`. Pass the parcel owner's mailing address, not the parcel situs. Set `Page` and `ResultsPerPage` when needed. The client does not search at startup, retry, follow redirects, or fetch more pages. Each call may incur a provider charge. Responses are bounded, valid, opaque JSON. Do not treat them as normalized contacts until the provider response envelopes are verified.
+
 ## Go heap profiling
 
 Use the [Landman heap profile skill](.agents/skills/landman-heap-profile/SKILL.md) to capture and compare API and ingestion heap profiles. The skill also describes when to use Delve for local stack inspection.
