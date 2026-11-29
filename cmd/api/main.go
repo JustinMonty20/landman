@@ -11,8 +11,11 @@ import (
 	"time"
 
 	"github.com/JustinMonty20/landman/internal/auth"
+	"github.com/JustinMonty20/landman/internal/bravesearch"
+	"github.com/JustinMonty20/landman/internal/enformion"
 	"github.com/JustinMonty20/landman/internal/heapprof"
 	"github.com/JustinMonty20/landman/internal/parcelapi"
+	"github.com/JustinMonty20/landman/internal/parcelcrm"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -20,6 +23,28 @@ func run() error {
 	config, err := auth.LoadConfig(os.Getenv)
 	if err != nil {
 		return err
+	}
+	providerConfig, err := enformion.LoadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+	provider, err := enformion.NewClient(providerConfig, nil)
+	if err != nil && !errors.Is(err, enformion.ErrDisabled) {
+		return err
+	}
+	if errors.Is(err, enformion.ErrDisabled) {
+		provider = nil
+	}
+	braveConfig, err := bravesearch.LoadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+	brave, err := bravesearch.NewClient(braveConfig, nil)
+	if err != nil && !errors.Is(err, bravesearch.ErrDisabled) {
+		return err
+	}
+	if errors.Is(err, bravesearch.ErrDisabled) {
+		brave = nil
 	}
 	if os.Getenv("DATABASE_URL") == "" {
 		return errors.New("DATABASE_URL is required")
@@ -42,7 +67,7 @@ func run() error {
 	if err := auth.CheckSchema(startup, pool); err != nil {
 		return err
 	}
-	handler, err := auth.New(startup, pool, config, parcelapi.New(pool))
+	handler, err := auth.New(startup, pool, config, parcelapi.New(pool), &parcelcrm.Contacts{DB: pool, Client: provider, Brave: brave})
 	if err != nil {
 		return err
 	}
