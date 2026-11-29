@@ -13,7 +13,7 @@ ondisabled();
 }catch{error='Could not turn off the schedule. Try again.'}finally{busy=false}}
 </script>
 <div class="schedule">
-<p><strong>Parcel {check.parcel_number||'number unavailable'}</strong> · {check.address||'Address unavailable'} · Every {check.interval_minutes?check.interval_minutes/1440:'?'} days</p>
+<p><strong>Parcel {check.parcel_number||'number unavailable'}</strong>{#if check.address} · {check.address}{/if} · Every {check.interval_minutes?check.interval_minutes/1440:'?'} days</p>
 {#if check.excluded}<p>Favorite excluded; scheduled checks wait until restored.</p>{/if}
 {#if check.spatialest_paused||check.devnet_paused}<p>Source paused; resume from Research.</p>{/if}
 <p>Next check: {date(check.next_due)}. Last request: {date(check.latest_at)}{check.latest_status?` · ${check.latest_status}`:''}.</p>

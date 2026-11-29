@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick } from 'svelte';
+import { page } from '$app/state';
 import { Tabs, Toast, createToaster } from '@skeletonlabs/skeleton-svelte';
 import ParcelEvidence from '../lib/ParcelEvidence.svelte';
 import ParcelNotes from '../lib/ParcelNotes.svelte';
@@ -45,6 +46,11 @@ let panelOpen = $state(true);
 let mapPanelOpen = $state(true);
 let mapTab = $state('filters');
 let evidenceTab = $state('evidence');
+$effect(() => {
+  const linkedParcel = page.url.searchParams.get('parcel');
+  const tab = page.url.searchParams.get('tab');
+  if (linkedParcel === parcelID && (tab === 'tasks' || tab === 'research')) evidenceTab = tab;
+});
 $effect(() => {
   const id=parcelID, tab=evidenceTab;
   if (!id || tab!=='research') return;
@@ -407,8 +413,6 @@ onMount(() => {
   const linkedParcel = new URL(window.location.href).searchParams.get('parcel');
   if (linkedParcel && /^[0-9a-f-]{36}$/i.test(linkedParcel)) {
     selectCounty('37179'); inspectParcel(linkedParcel, true);
-    const tab = new URL(window.location.href).searchParams.get('tab');
-    if (tab === 'tasks' || tab === 'research') evidenceTab = tab;
   }
 return () => task.abort();
 });
@@ -574,7 +578,7 @@ return () => task.abort();
                 </ul>
                 <p>County parcel number: {currentResearch ? currentResearch.parcelNumber || 'Not recorded' : 'Loading…'}. Both county links open this parcel directly. The tax link opens the 2026 record. An unavailable lookup does not mean the county has no record.</p>
                 {#key parcelID}
-                  {#if favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceAvailable={!!currentResearch?.parcelNumber}/>{/if}
+                  {#if evidenceTab==='research' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceAvailable={!!currentResearch?.parcelNumber}/>{/if}
                 {/key}
               </div>
               </Tabs.Content>
@@ -585,7 +589,7 @@ return () => task.abort();
               </Tabs.Content>
               <Tabs.Content class="parcel-tab-content" value="tasks">
                 {#key parcelID}
-                  {#if favoriteRead==='ready' && favorite?.favorite}<ParcelRecordSchedule parcel={parcelID} parcelNumber={currentResearch?.parcelNumber??null} excluded={favorite.excluded}/>{/if}
+                  {#if evidenceTab==='tasks' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecordSchedule parcel={parcelID} parcelNumber={currentResearch?.parcelNumber??null} excluded={favorite.excluded}/>{/if}
                   <ParcelTasks parcel={parcelID} editable={favoriteRead==='ready' && !favorite?.excluded} oncreated={taskCreated}/>
                 {/key}
               </Tabs.Content>

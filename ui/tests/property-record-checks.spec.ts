@@ -51,3 +51,29 @@ await base(page);let pages=0,attempts=0;await page.route('**/api/me/records/chec
 await page.route(`**/api/me/favorites/${parcel}/records/settings`,r=>{attempts++;return r.fulfill({status:409,json:{error:'conflict'}})});
 await page.goto('/tasks');const tasks=page.getByRole('region',{name:'Property record checks'});await expect(tasks.getByRole('button',{name:'Fetch property records'})).toHaveCount(0);await tasks.getByRole('button',{name:'More property record checks'}).click();await expect(tasks.getByText('Parcel 00099999')).toBeVisible();expect(pages).toBe(2);await tasks.screenshot({path:info.outputPath('04-scheduled-pages.png')});await tasks.getByRole('button',{name:'Turn off schedule'}).first().click();await expect(tasks.getByText('Schedule changed in another tab.',{exact:false})).toBeVisible();await expect(tasks.getByText('Parcel 00012345')).toBeVisible();expect(attempts).toBe(1);
 });
+
+test('parcel tab switches re-read only saved schedule state and keep observations',async({page},info)=>{
+await base(page);let current={...settings()},posts=0,reads=0,puts=0;
+await page.route(`**/api/me/favorites/${parcel}/records/settings`,r=>{const body=r.request().postDataJSON();expect(r.request().method()).toBe('PUT');expect(body.revision).toBe(current.revision);puts++;current={...current,enabled:body.enabled,interval_minutes:body.enabled?body.interval_minutes:null,next_due:body.enabled?stamp:null,revision:current.revision+1};return r.fulfill({json:current})});
+await page.route(`**/api/me/favorites/${parcel}/records*`,r=>{if(r.request().method()!=='GET'){posts++;return r.abort()}reads++;return r.fulfill({json:{settings:current,operation:null,attempts:[],snapshots:[{id:1,source:'spatialest',year:null,source_date:'',observed_at:stamp,facts:spatial}],changes:[],next_change:0,next_snapshot:0,unreviewed_changes:0,latest_change_id:0}})});
+await page.goto(`/?parcel=${parcel}&tab=research`);
+const tabs=page.getByRole('tablist',{name:'Parcel evidence views'}),panel=page.getByRole('region',{name:'Private property records'}),row=page.getByRole('region',{name:'Parcel property record schedule'});
+await expect(panel.getByRole('button',{name:'Enable or update'})).toBeVisible();await panel.getByText(/Spatialest · Saved/).click();await expect(panel.getByText('Fixture Owner')).toBeVisible();
+await panel.getByRole('button',{name:'Enable or update'}).click();await expect(panel.getByText(/^Next check:/)).toBeVisible();
+await tabs.getByRole('tab',{name:'Tasks'}).click();await expect(row).toBeVisible();await expect(row.getByText('Every 1 days',{exact:false})).toBeVisible();await expect(row.getByText('Address unavailable')).toHaveCount(0);await row.screenshot({path:info.outputPath('05-enabled-after-research.png')});
+await row.getByRole('button',{name:'Turn off schedule'}).click();await expect(row).toHaveCount(0);
+await tabs.getByRole('tab',{name:'Research'}).click();await expect(panel.getByText(/^Automatic checks are off/)).toBeVisible();await expect(panel.getByText(/^Next check:/)).toHaveCount(0);await panel.getByText(/Spatialest · Saved/).click();await expect(panel.getByText('Fixture Owner')).toBeVisible();await panel.screenshot({path:info.outputPath('06-off-with-saved-facts.png')});await panel.getByText('Fixture Owner').scrollIntoViewIfNeeded();await panel.locator('details').first().screenshot({path:info.outputPath('07-saved-owner-after-off.png')});
+await panel.getByRole('button',{name:'Enable or update'}).click();await expect(panel.getByText(/^Next check:/)).toBeVisible();await tabs.getByRole('tab',{name:'Tasks'}).click();await expect(row).toBeVisible();expect(puts).toBe(3);expect(posts).toBe(0);expect(reads).toBeGreaterThanOrEqual(4);
+});
+
+test('parcel Research row link activates same-route tab by keyboard, click and history; resume uses current revision',async({page})=>{
+await base(page);let current={...settings(),enabled:true,interval_minutes:1440,next_due:stamp,revision:4},posts=0,puts=0;
+await page.route(`**/api/me/favorites/${parcel}/records/settings`,r=>{expect(r.request().method()).toBe('PUT');expect(r.request().postDataJSON()).toEqual({enabled:true,interval_minutes:1440,revision:4,resume_spatialest:false,resume_devnet:true});puts++;current={...current,revision:5,devnet_paused:false};return r.fulfill({json:current})});
+await page.route(`**/api/me/favorites/${parcel}/records*`,r=>{if(r.request().method()!=='GET'){posts++;return r.abort()}return r.fulfill({json:{settings:current,operation:null,attempts:[],snapshots:[{id:1,source:'spatialest',year:null,source_date:'',observed_at:stamp,facts:spatial}],changes:[],next_change:0,next_snapshot:0,unreviewed_changes:0,latest_change_id:0}})});
+await page.goto(`/?parcel=${parcel}&tab=tasks`);
+const tabs=page.getByRole('tablist',{name:'Parcel evidence views'}),row=page.getByRole('region',{name:'Parcel property record schedule'}),link=row.getByRole('link',{name:'Open parcel Research'});
+await expect(row).toBeVisible();await link.focus();await page.keyboard.press('Enter');await expect(tabs.getByRole('tab',{name:'Research'})).toHaveAttribute('aria-selected','true');await expect(page.getByRole('region',{name:'Private property records'}).getByRole('button',{name:'Resume paused sources'})).toBeVisible();
+await page.goBack();await expect(tabs.getByRole('tab',{name:'Tasks'})).toHaveAttribute('aria-selected','true');await expect(row).toBeVisible();await link.click();await expect(tabs.getByRole('tab',{name:'Research'})).toHaveAttribute('aria-selected','true');
+await page.getByRole('region',{name:'Private property records'}).getByRole('button',{name:'Resume paused sources'}).click();await expect(page.getByRole('region',{name:'Private property records'}).getByRole('button',{name:'Resume paused sources'})).toHaveCount(0);
+await tabs.getByRole('tab',{name:'Tasks'}).click();await expect(row.getByText('Source paused',{exact:false})).toHaveCount(0);expect(puts).toBe(1);expect(posts).toBe(0);
+});
