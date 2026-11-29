@@ -4,7 +4,7 @@ Signed-in buyers can manage optional checks for active Union County favorites fr
 
 ## Deployment and lifecycle
 
-Apply migration `000052_private_property_records.sql` before starting the API. Account-owned settings, operations, attempts, bounded response evidence, immutable observations, and reviewed changes reside in PostgreSQL, not S3. Protect database backups accordingly. Account or tracking-row deletion cascades the private data. Removing a favorite invalidates scheduled or in-flight work but retains saved observations; re-favoriting does not re-enable its schedule.
+Apply `000053_private_property_records.sql` and `000054_record_operation_history.sql` after the owner-contact migration before starting the API. Account-owned settings, operations, attempts, bounded response evidence, immutable observations, and reviewed changes reside in PostgreSQL, not S3. Protect database backups accordingly. Account or tracking-row deletion cascades the private data. Removing a favorite invalidates scheduled or in-flight work but retains saved observations; re-favoriting does not re-enable its schedule.
 
 Set `PROPERTY_RECORDS_CHROMIUM` to an executable Chromium binary accessible to the API's unprivileged process. Without it, collection is unavailable (503). Validate and pin the Chromium/chromedp combination on the target runtime. The browser uses a temporary profile per read, does not disable its sandbox, and removes the profile after closing. Provision browser libraries, writable private temp storage, and database capacity. No production runtime or cloud capacity has been established by local verification.
 

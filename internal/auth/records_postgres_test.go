@@ -6,12 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/JustinMonty20/landman/internal/parcelrecords"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/JustinMonty20/landman/internal/parcelcrm"
+	"github.com/JustinMonty20/landman/internal/parcelrecords"
 )
 
 func TestPrivateRecordsHTTPAuthOriginAndIsolation(t *testing.T) {
@@ -41,6 +43,7 @@ func TestPrivateRecordsHTTPAuthOriginAndIsolation(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	f.handler.contacts = &parcelcrm.Contacts{DB: f.pool}
 	f.handler.records = &parcelrecords.Service{DB: f.pool}
 	endpoint := "/api/me/favorites/" + p + "/records"
 	request := func(method, path, body, origin string, cookie *http.Cookie) *httptest.ResponseRecorder {
@@ -58,6 +61,9 @@ func TestPrivateRecordsHTTPAuthOriginAndIsolation(t *testing.T) {
 	}
 	if r := request("GET", endpoint, "", "", nil); r.Code != 401 {
 		t.Fatalf("anonymous read %d", r.Code)
+	}
+	if r := request("GET", "/api/me/favorites/"+p+"/contacts", "", "", first); r.Code != 200 {
+		t.Fatalf("contact route with records mounted %d %s", r.Code, r.Body.String())
 	}
 	for _, method := range []string{"POST", "PUT"} {
 		path := endpoint
