@@ -250,3 +250,81 @@ test('changing recorded owner requires new person entry even when mailing is unc
  await expect(popup.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();
  expect(api.calls.every(call=>call.method==='GET')).toBe(true);
 });
+
+test('a paid request consumes the prior acknowledgement; its uncertain outcome requires a new check',async ({page},info)=>{
+ const api=await fixture(page,{history:[lookup('old-unknown','unknown'),current]});const {popup}=await openPopup(page);
+ let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);
+ const posts:Record<string,unknown>[]=[];
+ await page.route(`**/api/me/favorites/${parcel}/contacts`,async route=>{
+  if(route.request().method()!=='POST')return route.fallback();
+  posts.push(route.request().postDataJSON());
+  if(posts.length===1){await gate;return route.fulfill({status:503})}
+  return route.fulfill({json:{...lookup('second-success','success',[candidate('alpha')]),request_id:posts[1].request_id}});
+ });
+ const submit=popup.getByRole('button',{name:'Search person (paid)'}),ack=popup.getByRole('checkbox',{name:/previous search is pending or uncertain/});
+ await popup.getByRole('textbox',{name:'First name'}).fill('Ada');await popup.getByRole('textbox',{name:'Last name'}).fill('Fixture');
+ await ack.check();await submit.click();await expect.poll(()=>posts.length).toBe(1);
+ await expect(ack).toBeDisabled();await bounds(page);await page.screenshot({path:info.outputPath('01-paid-pending.png')});
+ await ack.evaluate(el=>{(el as HTMLInputElement).checked=true;el.dispatchEvent(new Event('change',{bubbles:true}))});
+ release();await expect(popup.getByRole('alert')).toContainText('Search outcome uncertain');
+ await expect(ack).not.toBeChecked();await expect(submit).toBeDisabled();await bounds(page);await page.screenshot({path:info.outputPath('02-fresh-ack-required.png')});
+ expect(posts).toHaveLength(1);
+ await ack.check();await submit.click();await expect(popup.getByText('30 alpha Road').first()).toBeVisible();
+ expect(posts).toHaveLength(2);expect(posts.map(body=>body.confirm_uncertain)).toEqual([true,true]);
+ expect(posts[1].request_id).not.toBe(posts[0].request_id);
+ expect(api.calls.filter(call=>call.method==='POST')).toHaveLength(0);
+});
+
+test('a history GET begun before research 404 cannot resurrect removed lead; fresh read adopts new source',async ({page},info)=>{
+ const api=await fixture(page);const {popup}=await openPopup(page);
+ let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);
+ let oldReadStarted!:()=>void;const oldRead=new Promise<void>(resolve=>oldReadStarted=resolve);
+ await page.route(`**/api/me/favorites/${parcel}/contacts?cursor=*`,async route=>{
+  oldReadStarted();await gate;return route.fulfill({json:{enabled:true,business_enabled:false,business_reason:'',source,excluded:false,lookups:[lookup('older','no_matches')],next:''}});
+ });
+ await page.route(`**/api/me/favorites/${parcel}/research`,route=>route.request().method()==='POST'?route.fulfill({status:404}):route.fallback());
+ await popup.getByRole('textbox',{name:'First name'}).fill('Old');await popup.getByRole('textbox',{name:'Last name'}).fill('Person');
+ await popup.getByRole('button',{name:'Load older history'}).click();await oldRead;
+ const postStarted=page.waitForRequest(request=>request.method()==='POST' && request.url().endsWith(`/favorites/${parcel}/research`));
+ await popup.getByRole('button',{name:'Search business web'}).click();await postStarted;
+ const removed=page.locator('.owner-popup:visible');await expect(removed.getByRole('alert')).toContainText('no longer a saved lead');
+ const oldCompleted=page.waitForResponse(response=>response.url().includes('cursor=') && response.url().includes(`/favorites/${parcel}/contacts`));
+ release();await oldCompleted;
+ await expect(removed.getByRole('button',{name:'Search person (paid)'})).toHaveCount(0);
+ await expect(removed.getByRole('button',{name:'Search business web'})).toHaveCount(0);
+ await bounds(page);await page.screenshot({path:info.outputPath('01-removed-after-old-get.png')});
+ api.setSource({...source,owner_1:'New County Owner',mailing:{...source.mailing,line1:'91 Fresh Mail Road'},fingerprint:'c'.repeat(64)});
+ await removed.getByRole('button',{name:'Reload saved history'}).click();
+ await expect(popup.locator('section.source [role="status"]')).toContainText('Recorded owner or mailing address changed');
+ await expect(popup.getByRole('textbox',{name:'First name'})).toBeEmpty();
+ await expect(popup.getByRole('textbox',{name:'Last name'})).toBeEmpty();
+ await expect(popup.getByRole('textbox',{name:'Owner mailing line 1'})).toHaveValue('91 Fresh Mail Road');
+ await expect(popup.getByRole('textbox',{name:'Research query'})).toHaveValue(/New County Owner/);
+ await expect(popup.getByRole('button',{name:'Search business web'})).toBeEnabled();
+ await expect(popup.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();
+ await bounds(page);await page.screenshot({path:info.outputPath('02-fresh-blank-review.png')});
+ expect(api.calls.filter(call=>call.method==='POST')).toHaveLength(0);
+});
+
+test('excluded card restored in the same component fetches fresh metadata and permits research',async ({page},info)=>{
+ const api=await fixture(page);const {popup}=await openPopup(page);
+ await popup.getByRole('textbox',{name:'First name'}).fill('Old');await popup.getByRole('textbox',{name:'Last name'}).fill('Person');
+ const initialReads=api.reads;
+ api.setBoardExcluded(true);await page.getByRole('button',{name:/Reload board/}).click();
+ await expect(page.getByText('Excluded · Not a fit').first()).toBeVisible();
+ const excluded=(await openPopup(page)).popup;
+ await expect(excluded.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();
+ await excluded.getByRole('button',{name:'Close owner contacts'}).click();
+ api.setSource({...source,owner_1:'Restored County Owner',mailing:{...source.mailing,line1:'92 Restored Mail Road'},fingerprint:'e'.repeat(64)});
+ api.setBoardExcluded(false);await page.getByRole('button',{name:/Reload board/}).click();
+ const restored=(await openPopup(page)).popup;
+ if(await restored.getByRole('button',{name:'Reload saved history'}).count())await restored.getByRole('button',{name:'Reload saved history'}).click();
+ await expect.poll(()=>api.reads).toBeGreaterThan(initialReads);
+ await expect(restored.getByRole('textbox',{name:'Owner mailing line 1'})).toHaveValue('92 Restored Mail Road');
+ await expect(restored.getByRole('textbox',{name:'First name'})).toBeEmpty();
+ await expect(restored.getByRole('textbox',{name:'Last name'})).toBeEmpty();
+ await expect(restored.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();
+ await expect(restored.getByRole('button',{name:'Search business web'})).toBeEnabled();
+ await bounds(page);await page.screenshot({path:info.outputPath('01-restored-blank-review.png')});
+ expect(api.calls.every(call=>call.method==='GET')).toBe(true);
+});

@@ -13,22 +13,32 @@ type Result = {title:string;url:string;description:string};
 type Scope = {parcel:string;fingerprint:string;epoch:number};
 type Attempt = {kind:'person'|'research';scope:Scope;controller:AbortController;requestId:string};
 type UncertainAttempt = {scope:Scope;requestId:string};
+type MetadataRead = {lifetime:number;token:number;parcel:string};
 let {parcel,parcelAddress,cardExcluded=false}: {parcel:string;parcelAddress:string|null;cardExcluded?:boolean} = $props();
 let open=$state(false), loaded=$state(false), loading=$state(false), posting=$state<Attempt|null>(null);
 let contacts=$state<Contacts|null>(null), research=$state<Research|null>(null);
 let error=$state(''), personError=$state(''), researchError=$state('');
 let query=$state(''), results=$state<Result[]>([]), moreResults=$state(false), searched=$state(false);
-let ownerSlot=$state(1), first=$state(''), middle=$state(''), last=$state(''), line1=$state(''), line2=$state(''), city=$state(''), mailState=$state(''), postal=$state(''), page=$state(1), confirmUncertain=$state(false);
+let ownerSlot=$state(1), first=$state(''), middle=$state(''), last=$state(''), line1=$state(''), line2=$state(''), city=$state(''), mailState=$state(''), postal=$state(''), page=$state(1);
+let acknowledged=$state<UncertainAttempt|null>(null);
 let scope=$state<Scope|null>(null), formBinding=$state<{scope:Scope;ownerSlot:number}|null>(null);
 let uncertainAttempt=$state<UncertainAttempt|null>(null), sourceChanged=$state(false), suppressRestoredFocus=false;
 let epoch=0, lastKnownFingerprint:string|null=null, active=true, timer:ReturnType<typeof setTimeout>|undefined, hoverTimer:ReturnType<typeof setTimeout>|undefined;
+let readLifetime=0, readToken=0, currentRead:MetadataRead|null=null;
 let observedExcluded:boolean|undefined;
 $effect(()=>{if(observedExcluded!==undefined && cardExcluded!==observedExcluded)invalidateScope();observedExcluded=cardExcluded});
 const base=$derived(`/api/me/favorites/${encodeURIComponent(parcel)}`);
 const source=$derived(contacts?.source);
 const selectedOwner=$derived(ownerSlot===1?source?.owner_1:source?.owner_2);
 const validForm=$derived(Boolean(scope && formBinding?.scope.epoch===scope.epoch && formBinding.ownerSlot===ownerSlot && scope.parcel===parcel && scope.fingerprint===source?.fingerprint && !cardExcluded));
-const recentUncertain=$derived(contacts?.lookups[0]?.status==='unknown' || contacts?.lookups[0]?.status==='pending' || Boolean(scope && uncertainAttempt?.scope.epoch===scope.epoch));
+const uncertainty:UncertainAttempt|null=$derived.by(()=>{
+ if(!scope)return null;
+ if(uncertainAttempt?.scope.epoch===scope.epoch)return uncertainAttempt;
+ const latest=contacts?.lookups[0];
+ return latest?.status==='unknown' || latest?.status==='pending' ? {scope,requestId:latest.request_id} : null;
+});
+const recentUncertain=$derived(Boolean(uncertainty));
+const acknowledgedUncertainty=$derived(Boolean(uncertainty && acknowledged?.scope.epoch===uncertainty.scope.epoch && acknowledged.requestId===uncertainty.requestId));
 const nameValid=$derived(Boolean((first.trim() || middle.trim()) && last.trim()));
 const addressValid=$derived(Boolean(line1.trim() && city.trim() && mailState.trim()));
 function owns(attempt:Attempt){return active && scope?.epoch===attempt.scope.epoch && scope.parcel===attempt.scope.parcel && scope.parcel===parcel && scope.fingerprint===attempt.scope.fingerprint && posting?.requestId===attempt.requestId && !cardExcluded}
@@ -47,12 +57,17 @@ function safeURL(value:string){try{const url=new URL(value);return (url.protocol
 class RequestError extends Error {status:number;constructor(status:number){super(`Request failed (${status}).`);this.status=status}}
 async function request<T>(url:string,options?:RequestInit):Promise<T>{const response=await fetch(url,{cache:'no-store',...options});if(!response.ok)throw new RequestError(response.status);return response.json()}
 function fillMailing(next:Source){line1=next.mailing.line1??'';line2=next.mailing.line2??'';city=next.mailing.city??'';mailState=next.mailing.state??'';postal=next.mailing.postal_code??''}
-function invalidateScope(){
+function clearScopedState(){
  posting?.kind==='research' && posting.controller.abort();posting=null;
- scope=null;formBinding=null;uncertainAttempt=null;first='';middle='';last='';confirmUncertain=false;
+ scope=null;formBinding=null;uncertainAttempt=null;first='';middle='';last='';acknowledged=null;
  results=[];moreResults=false;searched=false;research=null;researchError='';personError='';
 }
-function selectOwner(){first='';middle='';last='';confirmUncertain=false;formBinding=scope?{scope,ownerSlot}:null}
+function invalidateScope(){
+ readLifetime++;currentRead=null;loading=false;loaded=false;
+ clearScopedState();
+}
+function ownsRead(read:MetadataRead){return active && currentRead?.token===read.token && read.lifetime===readLifetime && read.parcel===parcel}
+function selectOwner(){first='';middle='';last='';acknowledged=null;formBinding=scope?{scope,ownerSlot}:null}
 function formatAddress(address:Address){
  if(address.full_address)return address.full_address;
  const street=[address.house_number,address.street_pre_direction,address.street_name,address.street_type,address.street_post_direction].filter(Boolean).join(' ');
@@ -62,14 +77,15 @@ function formatAddress(address:Address){
 }
 async function load(more=false){
  if(loading || (more && !contacts?.next))return;
+ const read:MetadataRead={lifetime:readLifetime,token:++readToken,parcel};currentRead=read;
  loading=true;error='';const cursor=more?contacts?.next:'';
  try{
   const data=await request<Contacts>(`${base}/contacts${cursor?`?cursor=${encodeURIComponent(cursor)}`:''}`);
-  if(!active)return;
+  if(!ownsRead(read))return;
   const previous=scope?.fingerprint ?? lastKnownFingerprint;
   const changed=Boolean(previous && previous!==data.source.fingerprint);
   if(!scope || scope.parcel!==parcel || changed){
-   invalidateScope();scope={parcel,fingerprint:data.source.fingerprint,epoch:++epoch};
+   clearScopedState();scope={parcel,fingerprint:data.source.fingerprint,epoch:++epoch};
    fillMailing(data.source);ownerSlot=data.source.owner_1?1:2;formBinding={scope,ownerSlot};
    query=`${data.source.owner_1 || data.source.owner_2} ${data.source.mailing.city} ${data.source.mailing.state} contact information`.trim();
    if(changed)sourceChanged=true;
@@ -78,10 +94,10 @@ async function load(more=false){
   contacts=more?{...data,lookups:[...(contacts?.lookups??[]),...data.lookups]}:data;
   const resolved=contacts.lookups.find(item=>item.request_id===uncertainAttempt?.requestId);
   if(Boolean(scope && uncertainAttempt?.scope.epoch===scope.epoch) && resolved && !['pending','unknown'].includes(resolved.status))uncertainAttempt=null;
-  if(!more || changed){const bound=scope;const availability=await request<Research>(`${base}/research`);if(active && scope?.epoch===bound?.epoch && !cardExcluded)research=availability}
-  loaded=true;
- }catch(e){if(active){const removed=e instanceof RequestError && e.status===404;if(removed){invalidateScope();contacts=null}error=removed?'This parcel is no longer a saved lead.':'Could not load saved contacts. Try reloading.'}}
- finally{if(active)loading=false}
+  if(!more || changed){const bound=scope;const availability=await request<Research>(`${base}/research`);if(!ownsRead(read))return;if(scope?.epoch===bound?.epoch && !cardExcluded)research=availability}
+  if(ownsRead(read))loaded=true;
+ }catch(e){if(ownsRead(read)){const removed=e instanceof RequestError && e.status===404;if(removed){invalidateScope();contacts=null}error=removed?'This parcel is no longer a saved lead.':'Could not load saved contacts. Try reloading.'}}
+ finally{if(ownsRead(read)){loading=false;currentRead=null}}
 }
 async function runResearch(){
  if(!source || !scope || !validForm || !research?.enabled || !queryValid || posting)return;
@@ -94,10 +110,10 @@ async function runResearch(){
  finally{if(active && posting?.requestId===attempt.requestId)posting=null}
 }
 async function runPerson(){
- if(!source || !scope || !validForm || !contacts?.enabled || contacts.excluded || !selectedOwner || !nameValid || !addressValid || posting || (recentUncertain && !confirmUncertain))return;
+ if(!source || !scope || !validForm || !contacts?.enabled || contacts.excluded || !selectedOwner || !nameValid || !addressValid || posting || (recentUncertain && !acknowledgedUncertainty))return;
  const attempt:Attempt={kind:'person',scope,controller:new AbortController(),requestId:crypto.randomUUID()};
- const duplicatePermission=recentUncertain && confirmUncertain;
- posting=attempt;personError='';confirmUncertain=false;
+ const duplicatePermission=recentUncertain && acknowledgedUncertainty;
+ posting=attempt;personError='';acknowledged=null;
  try{const lookup=await request<Lookup>(`${base}/contacts`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:attempt.requestId,source_fingerprint:attempt.scope.fingerprint,kind:'person',owner_slot:ownerSlot,first_name:first.trim(),middle_name:middle.trim(),last_name:last.trim(),address_line1:line1.trim(),address_line2:line2.trim(),city:city.trim(),state:mailState.trim(),postal_code:postal.trim(),page:Number(page),confirm_uncertain:duplicatePermission}),signal:attempt.controller.signal});if(owns(attempt) && contacts){
   contacts={...contacts,lookups:[lookup,...contacts.lookups.filter(item=>item.id!==lookup.id)]};
   if(lookup.request_id===attempt.requestId && !['pending','unknown'].includes(lookup.status))uncertainAttempt=null;
@@ -150,8 +166,8 @@ onMount(()=>()=>{active=false;cancelClose();cancelHover();posting?.controller.ab
       <label>Owner mailing line 1<input class="input" bind:value={line1} /></label><label>Owner mailing line 2<input class="input" bind:value={line2} /></label>
       <div class="fields"><label>City<input class="input" bind:value={city} /></label><label>State<input class="input" bind:value={mailState} /></label><label>Postal code<input class="input" bind:value={postal} /></label></div>
       <label>Results page (each page is a new search)<select class="select" bind:value={page}>{#each Array.from({length:10},(_,index)=>index+1) as number}<option value={number}>{number}</option>{/each}</select></label>
-      {#if recentUncertain}<label class="warning"><input type="checkbox" bind:checked={confirmUncertain} /> A previous search is pending or uncertain. I reviewed saved history and accept that another search may incur a duplicate charge.</label>{/if}
-      <button type="submit" class="btn btn-sm preset-filled-primary-500" disabled={!contacts.enabled || contacts.excluded || !validForm || !selectedOwner || !nameValid || !addressValid || Boolean(posting) || (recentUncertain && !confirmUncertain)}>Search person (paid)</button>
+      {#if uncertainty}{#key `${uncertainty.scope.epoch}:${uncertainty.requestId}`}<label class="warning"><input type="checkbox" checked={acknowledgedUncertainty} disabled={Boolean(posting)} onchange={(event)=>{if(!posting && uncertainty && !cardExcluded)acknowledged=event.currentTarget.checked?uncertainty:null}} /> A previous search is pending or uncertain. I reviewed saved history and accept that another search may incur a duplicate charge.</label>{/key}{/if}
+      <button type="submit" class="btn btn-sm preset-filled-primary-500" disabled={!contacts.enabled || contacts.excluded || !validForm || !selectedOwner || !nameValid || !addressValid || Boolean(posting) || (recentUncertain && !acknowledgedUncertainty)}>Search person (paid)</button>
      </form>
      {#if !contacts.enabled || contacts.excluded || cardExcluded || !scope}<p role="status">{contacts.excluded || cardExcluded?'This lead is excluded. Restore it before searching.':!scope?'Reload saved history to review this lead before searching.':'Person search is unavailable.'}</p>{/if}
      {#if !scope}<button class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()}>Reload saved history</button>{/if}
