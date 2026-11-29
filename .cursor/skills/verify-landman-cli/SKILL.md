@@ -95,6 +95,7 @@ python3 .cursor/skills/verify-landman-cli/verify-harness.py
 - [Qualification checks](features/qualification.md): extended local spatial cases and a separately approved live-source path.
 - County-sized synthetic performance and retained live-capture replay: use `docs/ingestion-gaps-verification.md` only when explicitly selected.
 - Manual tax files and the combined bare command: use `verify-landman-tax` only when that opt-in drive is requested.
+- Private property record checks are not a `landman` command. Migrations `000053` and `000054` add account-owned tables. The GIS seed does not insert them, and `check-schema` still compares seed columns. Do not collect Spatialest or DevNet during a GIS drive. Use `verify-landman-api` for those records.
 
 ## Completion
 
