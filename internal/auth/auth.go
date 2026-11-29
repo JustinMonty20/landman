@@ -43,20 +43,19 @@ type server struct {
 	secure        bool
 	sessionCookie string
 	mux           *http.ServeMux
+	contacts      *parcelcrm.Contacts
 }
 
 // New establishes Google's identity contract. It does not request calendar access.
-func New(ctx context.Context, pool *pgxpool.Pool, c Config, data ...http.Handler) (http.Handler, error) {
+func New(ctx context.Context, pool *pgxpool.Pool, c Config, data http.Handler, contacts *parcelcrm.Contacts) (http.Handler, error) {
 	s, err := newServer(ctx, pool, c, googleIssuer)
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > 1 {
-		return nil, errors.New("at most one data handler")
+	if data != nil {
+		s.mountData(data)
 	}
-	if len(data) == 1 && data[0] != nil {
-		s.mountData(data[0])
-	}
+	s.contacts = contacts
 	return s, nil
 }
 
@@ -469,6 +468,22 @@ func CheckSchema(ctx context.Context, pool *pgxpool.Pool) error {
 func (s *server) crm(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.detailUser(w, r)
 	if !ok {
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/research") {
+		if s.contacts == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s.contacts.ServeResearch(w, r, parcelcrm.AccountID(user.ID), s.origin)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/contacts") {
+		if s.contacts == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s.contacts.Serve(w, r, parcelcrm.AccountID(user.ID), s.origin)
 		return
 	}
 	(parcelcrm.Store{DB: s.pool}).Serve(w, r, parcelcrm.AccountID(user.ID), s.origin)
