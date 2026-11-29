@@ -3,24 +3,25 @@ const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const parcel='33333333-3333-4333-8333-333333333333';
 const state='11111111-1111-4111-8111-111111111111';
 const source={owner_1:'Fixture Holdings LLC',owner_2:'Second Recorded Owner',mailing:{line1:'4 County Mail Road',line2:'Suite 7',city:'Monroe',state:'NC',postal_code:'28112'},provider:'enformion',fingerprint:'a'.repeat(64)};
-const candidate=(id:string)=>({source_id:id,full_name:id==='alpha'?'Ada Fixture':'Sam Fixture',name:{first_name:'Ada',last_name:'Fixture'},name_variants:[`Alias ${id}`,`Other name ${id}`],addresses:[{full_address:`30 ${id} Road`,last_reported_date:'2025-01-01'}],phones:[{number:`555-00${id==='alpha'?'01':'02'}`,type:'mobile',connected:true,last_reported_date:'2025-01-01'}],emails:[`${id}@example.test`],review_status:'Unreviewed'});
+type AddressFixture={full_address?:string;last_reported_date?:string;house_number?:string;street_pre_direction?:string;street_name?:string;street_type?:string;street_post_direction?:string;unit_type?:string;unit?:string;city?:string;state?:string;zip?:string;zip4?:string};
+const candidate=(id:string)=>({source_id:id,full_name:id==='alpha'?'Ada Fixture':'Sam Fixture',name:{first_name:'Ada',last_name:'Fixture'},name_variants:[`Alias ${id}`,`Other name ${id}`],addresses:[{full_address:`30 ${id} Road`,last_reported_date:'2025-01-01'} as AddressFixture],phones:[{number:`555-00${id==='alpha'?'01':'02'}`,type:'mobile',connected:true,last_reported_date:'2025-01-01'}],emails:[`${id}@example.test`],review_status:'Unreviewed'});
 const lookup=(id:string,status:string,candidates:ReturnType<typeof candidate>[]=[],fingerprint='a'.repeat(64))=>({id,request_id:id,status,snapshot:{...source,fingerprint,recorded_owner:'Fixture Holdings LLC',owner_slot:1,submitted_address:source.mailing,page:1,provider:'enformion'},created_at:'2025-01-01T12:00:00Z',finished_at:'2025-01-01T12:00:01Z',candidates});
 const current=lookup('stored','success',[candidate('alpha'),candidate('beta')],'b'.repeat(64));
 test.use({video:'on'});
 async function fixture(page:Page,opts:{enabled?:boolean;excluded?:boolean;removed?:boolean;history?:ReturnType<typeof lookup>[];research?:boolean}={}){
  const calls:{method:string;url:string;body?:Record<string,unknown>}[]=[];
- let removed=opts.removed??false,readSource=source;
+ let removed=opts.removed??false,readSource=source,boardExcluded=opts.excluded??false;
  await page.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin || /^\/(api|auth)(\/|$)/.test(url.pathname))return route.abort();return route.continue()});
  await page.route('**/api/me',route=>route.fulfill({json:{id:'fixture',email:'buyer@example.test',name:'Buyer'}}));
  const states=[{id:state,name:'New',position:0,revision:1,count:1},{id:'22222222-2222-4222-8222-222222222222',name:'Reviewed',position:1,revision:1,count:1}];
  await page.route('**/api/me/crm/board',route=>route.fulfill({json:{states,default_state_id:state,revision:1,next:''}}));
- await page.route('**/api/me/crm/board/*',route=>route.fulfill({json:{items:[{parcel_id:route.request().url().includes(state)?parcel:'44444444-4444-4444-8444-444444444444',parcel_number:route.request().url().includes(state)?'009845':'009846',address:'10 Fixture Situs Lane',state_id:route.request().url().includes(state)?state:states[1].id,revision:1,excluded:opts.excluded??false,exclusion_reason:opts.excluded?'Not a fit':'',favorited_at:'2025-01-01'}],next:''}}));
+ await page.route('**/api/me/crm/board/*',route=>route.fulfill({json:{items:[{parcel_id:route.request().url().includes(state)?parcel:'44444444-4444-4444-8444-444444444444',parcel_number:route.request().url().includes(state)?'009845':'009846',address:'10 Fixture Situs Lane',state_id:route.request().url().includes(state)?state:states[1].id,revision:1,excluded:boardExcluded,exclusion_reason:boardExcluded?'Not a fit':'',favorited_at:'2025-01-01'}],next:''}}));
  await page.route('**/api/me/crm/tasks*',route=>route.fulfill({json:{items:[],next:''}}));
  let reads=0;
  await page.route(`**/api/me/favorites/${parcel}/contacts*`,route=>{
   const request=route.request();calls.push({method:request.method(),url:request.url(),body:request.method()==='POST'?request.postDataJSON():undefined});
   if(removed)return route.fulfill({status:404});
-  if(request.method()==='POST')return route.fulfill({json:lookup(`new-${calls.length}`,'success',[candidate('alpha')])});
+  if(request.method()==='POST')return route.fulfill({json:{...lookup(`new-${calls.length}`,'success',[candidate('alpha')]),request_id:request.postDataJSON().request_id}});
   reads++;
   return route.fulfill({json:{enabled:opts.enabled??true,business_enabled:false,business_reason:'Not available',source:readSource,excluded:opts.excluded??false,lookups:new URL(request.url()).searchParams.has('cursor')?[lookup('older','no_matches')]:opts.history??[current],next:new URL(request.url()).searchParams.has('cursor')?'':'older-cursor'}});
  });
@@ -31,7 +32,7 @@ async function fixture(page:Page,opts:{enabled?:boolean;excluded?:boolean;remove
   return route.fulfill({json:{enabled:opts.research??true,reason:opts.research===false?'Research unavailable.':''}});
  });
  await page.goto('/leads');await expect(page.getByText('009845').first()).toBeVisible();
- return {calls,get reads(){return reads},setSource(value:typeof source){readSource=value},setRemoved(value:boolean){removed=value}};
+ return {calls,get reads(){return reads},setSource(value:typeof source){readSource=value},setRemoved(value:boolean){removed=value},setBoardExcluded(value:boolean){boardExcluded=value}};
 }
 async function openPopup(page:Page){const trigger=page.getByRole('button',{name:'Owner contacts'}).first();await trigger.hover();const popup=page.locator('.owner-popup').filter({has:page.getByText('Separate person search')});await expect(popup).toBeVisible();return {trigger,popup}}
 async function bounds(page:Page){await expect.poll(()=>page.locator('.owner-popup:visible').evaluate(el=>{const r=el.getBoundingClientRect();return r.x>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth&&Array.from(el.querySelectorAll('.popup-heading > *, .popup-body button, .popup-body input, .popup-body select, .candidate')).every(child=>{const c=child.getBoundingClientRect();return c.width===0||c.left>=r.left+9&&c.right<=r.right-9})})).toBe(true)}
@@ -104,7 +105,7 @@ test('changed source on older history clears old person review and transient res
  await popup.getByRole('button',{name:'Search business web'}).click();await expect(popup.getByRole('link',{name:'<b>Fixture filing</b>'})).toBeVisible();
  api.setSource({...source,owner_1:'New County Owner',mailing:{...source.mailing,line1:'90 New County Mail Road'},fingerprint:'b'.repeat(64)});
  await popup.getByRole('button',{name:'Load older history'}).click();
- await expect(popup.getByRole('status')).toContainText('Recorded owner or mailing address changed');
+ await expect(popup.locator('section.source [role="status"]')).toContainText('Recorded owner or mailing address changed');
  await expect(popup.getByRole('textbox',{name:'First name'})).toBeEmpty();await expect(popup.getByRole('textbox',{name:'Last name'})).toBeEmpty();
  await expect(popup.getByRole('textbox',{name:'Owner mailing line 1'})).toHaveValue('90 New County Mail Road');
  await expect(popup.getByRole('combobox',{name:'Recorded owner'}).locator('option:checked')).toHaveText('Owner 1: New County Owner');
@@ -139,4 +140,113 @@ test('empty saved history precedes the retained owner context and research forms
 test('excluded/disabled source cannot initiate actions',async ({page})=>{
  const api=await fixture(page,{excluded:true,enabled:false,research:false});const {popup}=await openPopup(page);await expect(popup.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();await expect(popup.getByRole('button',{name:'Search business web'})).toBeDisabled();expect(api.calls.every(c=>c.method==='GET')).toBe(true);
  await page.reload();await expect(page.locator('.owner-popup').first()).toBeHidden();
+});
+
+test('removed lead then re-saved under new owner never pairs old name with new source',async ({page},info)=>{
+ const api=await fixture(page);const {popup}=await openPopup(page);
+ await popup.getByRole('textbox',{name:'First name'}).fill('Old');await popup.getByRole('textbox',{name:'Last name'}).fill('Person');
+ await page.route(`**/api/me/favorites/${parcel}/contacts?cursor=*`,route=>route.fulfill({status:404}));
+ await popup.getByRole('button',{name:'Load older history'}).click();
+ const removedPopup=page.locator('.owner-popup:visible');await expect(removedPopup.getByRole('alert')).toContainText('no longer a saved lead');
+ api.setSource({...source,owner_1:'New County Owner',mailing:{...source.mailing,line1:'91 Fresh Mail Road'},fingerprint:'c'.repeat(64)});
+ await removedPopup.getByRole('button',{name:'Reload saved history'}).click();
+ await expect(popup.locator('section.source [role="status"]')).toContainText('Recorded owner or mailing address changed');
+ await expect(popup.getByRole('textbox',{name:'Owner mailing line 1'})).toHaveValue('91 Fresh Mail Road');
+ await expect(popup.getByRole('textbox',{name:'First name'})).toBeEmpty();await expect(popup.getByRole('textbox',{name:'Last name'})).toBeEmpty();
+ await expect(popup.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();
+ await popup.locator('section.source').scrollIntoViewIfNeeded();
+ await page.screenshot({path:info.outputPath('04-rebound-source.png')});
+ await popup.getByRole('textbox',{name:'First name'}).fill('New');await popup.getByRole('textbox',{name:'Last name'}).fill('Owner');
+ await popup.getByRole('button',{name:'Search person (paid)'}).click();
+ expect(api.calls.filter(call=>call.method==='POST').map(call=>call.body)).toEqual([expect.objectContaining({first_name:'New',last_name:'Owner',address_line1:'91 Fresh Mail Road',source_fingerprint:'c'.repeat(64)})]);
+});
+
+test('each uncertain paid attempt requires a new acknowledgement after a lost response',async ({page})=>{
+ const api=await fixture(page,{history:[lookup('old-unknown','unknown'),current]});const {popup}=await openPopup(page);
+ let fail=true;const lostBodies:Record<string,unknown>[]=[];
+ await page.route(`**/api/me/favorites/${parcel}/contacts`,route=>{
+  if(route.request().method()==='POST' && fail){fail=false;lostBodies.push(route.request().postDataJSON());return route.fulfill({status:503})}return route.fallback();
+ });
+ await popup.getByRole('textbox',{name:'First name'}).fill('Ada');await popup.getByRole('textbox',{name:'Last name'}).fill('Fixture');
+ const ack=popup.getByRole('checkbox',{name:/previous search is pending or uncertain/}),submit=popup.getByRole('button',{name:'Search person (paid)'});
+ await ack.check();await submit.click();await expect(popup.getByRole('alert')).toContainText('Search outcome uncertain');
+ await expect(ack).not.toBeChecked();await expect(submit).toBeDisabled();
+ await popup.getByRole('button',{name:'Reload saved history'}).click();await expect(ack).not.toBeChecked();
+ expect(lostBodies).toHaveLength(1);expect(api.calls.filter(call=>call.method==='POST')).toHaveLength(0);
+ await ack.check();await submit.click();await expect(popup.getByText('30 alpha Road').first()).toBeVisible();
+ const posts=api.calls.filter(call=>call.method==='POST');expect(posts).toHaveLength(1);
+ expect([lostBodies[0].confirm_uncertain,posts[0].body?.confirm_uncertain]).toEqual([true,true]);expect(posts[0].body?.request_id).not.toBe(lostBodies[0].request_id);
+});
+
+test('late research from old source cannot replace current-source results',async ({page})=>{
+ const api=await fixture(page);const {popup}=await openPopup(page);
+ let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);
+ await page.route(`**/api/me/favorites/${parcel}/research`,async route=>{
+  if(route.request().method()!=='POST')return route.fallback();
+  await gate;return route.fulfill({json:{results:[{title:'Source A only',url:'https://example.test/a',description:'Old tenant'}],more_results_available:false}});
+ });
+ const started=page.waitForRequest(request=>request.url().endsWith(`/favorites/${parcel}/research`) && request.method()==='POST');
+ await popup.getByRole('button',{name:'Search business web'}).click();await started;
+ api.setSource({...source,owner_1:'Source B Owner',fingerprint:'d'.repeat(64)});
+ await popup.getByRole('button',{name:'Load older history'}).click();await expect(popup.locator('section.source [role="status"]')).toContainText('Recorded owner or mailing address changed');
+ release();await expect(popup.getByRole('button',{name:'Search business web'})).toBeEnabled();
+ await expect(popup.getByRole('link',{name:'Source A only'})).toHaveCount(0);
+ await expect(popup.getByRole('textbox',{name:'Research query'})).toHaveValue(/Source B Owner/);
+ expect(api.calls.filter(call=>call.method==='POST')).toHaveLength(0);
+});
+
+test('board exclusion gates cached actions and research 404 removes active lead',async ({page})=>{
+ const api=await fixture(page);const {popup}=await openPopup(page);
+ await popup.getByRole('textbox',{name:'First name'}).fill('Ada');await popup.getByRole('textbox',{name:'Last name'}).fill('Fixture');
+ api.setBoardExcluded(true);await page.getByRole('button',{name:/Reload board/}).click();
+ await expect(page.getByText('Excluded · Not a fit').first()).toBeVisible();
+ const excluded=(await openPopup(page)).popup;
+ await expect(excluded.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();await expect(excluded.getByRole('button',{name:'Search business web'})).toBeDisabled();
+ await expect(excluded.getByText('30 alpha Road')).toBeVisible();expect(api.calls.every(call=>call.method==='GET')).toBe(true);
+ api.setBoardExcluded(false);await page.getByRole('button',{name:/Reload board/}).click();
+ const restored=(await openPopup(page)).popup;
+ if(await restored.getByRole('button',{name:'Reload saved history'}).count())await restored.getByRole('button',{name:'Reload saved history'}).click();
+ await page.route(`**/api/me/favorites/${parcel}/research`,route=>route.request().method()==='POST'?route.fulfill({status:404}):route.fallback());
+ await restored.getByRole('button',{name:'Search business web'}).click();
+ const removed=page.locator('.owner-popup:visible');await expect(removed.getByRole('alert')).toContainText('no longer a saved lead');
+ await expect(removed.getByRole('button',{name:'Search business web'})).toHaveCount(0);
+ await expect(removed.getByRole('button',{name:'Search person (paid)'})).toHaveCount(0);
+ expect(api.calls.filter(call=>call.method==='POST')).toHaveLength(0);
+});
+
+test('structured-only normalized address retains directions unit type and ZIP+4',async ({page})=>{
+ await fixture(page,{history:[lookup('structured','success',[{...candidate('alpha'),addresses:[{house_number:'12',street_pre_direction:'N',street_name:'Fixture',street_type:'Rd',street_post_direction:'SW',unit_type:'Suite',unit:'7',city:'Monroe',state:'NC',zip:'28112',zip4:'1234'}]}])]});
+ const {popup}=await openPopup(page);
+ await expect(popup.getByText('12 N Fixture Rd SW, Suite 7, Monroe NC 28112-1234')).toBeVisible();
+ await expect(popup.getByText('Ada Fixture · Unreviewed')).toBeVisible();
+});
+
+test('history read of in-flight paid attempt is replaced by its completion, not duplicated',async ({page})=>{
+ await fixture(page);const {popup}=await openPopup(page);
+ let requestId='',release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve);
+ await page.route(`**/api/me/favorites/${parcel}/contacts*`,async route=>{
+  if(route.request().method()==='POST'){
+   requestId=route.request().postDataJSON().request_id;await gate;
+   return route.fulfill({json:{...lookup('same-attempt','success',[candidate('alpha')]),request_id:requestId}});
+  }
+  if(new URL(route.request().url()).searchParams.has('cursor'))return route.fulfill({json:{enabled:true,business_enabled:false,business_reason:'',source,excluded:false,lookups:[{...lookup('same-attempt','pending'),request_id:requestId}],next:''}});
+  return route.fallback();
+ });
+ await popup.getByRole('textbox',{name:'First name'}).fill('Ada');await popup.getByRole('textbox',{name:'Last name'}).fill('Fixture');
+ const started=page.waitForRequest(request=>request.method()==='POST' && request.url().endsWith(`/favorites/${parcel}/contacts`));
+ await popup.getByRole('button',{name:'Search person (paid)'}).click();await started;
+ await popup.getByRole('button',{name:'Load older history'}).click();
+ await expect(popup.getByText('Search pending. Older stored results remain below. Do not assume no contacts.')).toBeVisible();
+ release();await expect(popup.getByText('Search pending. Older stored results remain below. Do not assume no contacts.')).toHaveCount(0);
+ await expect(popup.locator('.lookup')).toHaveCount(2);
+ await expect(popup.getByText('30 alpha Road')).toHaveCount(2);
+});
+
+test('changing recorded owner requires new person entry even when mailing is unchanged',async ({page})=>{
+ const api=await fixture(page);const {popup}=await openPopup(page);
+ await popup.getByRole('textbox',{name:'First name'}).fill('Ada');await popup.getByRole('textbox',{name:'Last name'}).fill('Fixture');
+ await popup.getByRole('combobox',{name:'Recorded owner'}).selectOption('2');
+ await expect(popup.getByRole('textbox',{name:'First name'})).toBeEmpty();await expect(popup.getByRole('textbox',{name:'Last name'})).toBeEmpty();
+ await expect(popup.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();
+ expect(api.calls.every(call=>call.method==='GET')).toBe(true);
 });
