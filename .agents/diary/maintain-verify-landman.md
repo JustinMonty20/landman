@@ -85,3 +85,27 @@ Did not run `./landman run union.gis.parcels` or `./landman run union.gis.soil`.
 ## Live proof
 
 On 2026-11-15 at 11:13:08Z, bare `./landman` against `landman-verify-postgis` fetched 118202 parcel records in 1m0s. Stdout was empty. `union.gis.parcels` and `union.gis.soil` recorded `full_scan` `success` with zero quarantine. `union.soil.screening` recorded `interrupted` at 11:23:08Z with `timeout: context deadline exceeded`. Probe pages were 510 ms and 969 ms. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. `./landman reprocess union.gis.parcels --limit 1` then exited 0 with empty output and no parcel fetch. Its parcel attempt was `reprocess` `success` with processed 0, and screening recorded `success`. Evidence is `artifacts/verify/20261115T111044-10364`, which is gitignored.
+
+## Out-of-scope decision
+
+Did not edit `verify-landman-api` or `verify-landman-ui`. This pass is confined to `verify-landman`. The router now names the contact, recovery, research, Enformion, and Brave checks those files omit.
+
+## Out-of-scope decision
+
+Did not add `user_parcel_contact_lookups` or `user_parcel_contact_candidates` to the CLI bootstrap table list. `check-schema` does not read that list, and the list file is outside this pass.
+
+## Out-of-scope decision
+
+Did not refresh `seed.sql`. After migrate to version 52, `check-schema` printed `schema: ok` and `check-loaded` printed `loaded: ok`. Migration `000052` only creates the two contact tables. The capture header is still 2026-11-14T23:06:21Z.
+
+## Out-of-scope decision
+
+The live drive is `run-gis.sh`, soil then parcels, on `landman-verify-postgis`. This pass does not also run bare `./landman`.
+
+## Out-of-scope decision
+
+`cursor-team-kit` `deslop` is not installed here. The router edit is the check.
+
+## Live proof
+
+On 2026-11-29, `landman-verify-postgis` migrated to goose version 52. `check-schema` printed `schema: ok` and `check-loaded` printed `loaded: ok` for the 2026-11-14 seed. `run-gis.sh` published soil, 11250 records, with zero quarantine. Parcel capture completed 118206 records and the parcel command recorded `success` in 8m12s with zero quarantine. Derived screening then recorded `interrupted` at assessments with `timeout: context deadline exceeded`. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. Evidence is `artifacts/verify/20261129T013517Z-maintain`, which is gitignored.
