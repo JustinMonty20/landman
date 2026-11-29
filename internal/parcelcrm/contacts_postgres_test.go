@@ -365,3 +365,42 @@ func TestContactsHistoryCursorAndDisabled(t *testing.T) {
 		t.Fatalf("disabled write: %d", got.Code)
 	}
 }
+
+func TestContactEntityLabelGuardsPaidClaims(t *testing.T) {
+	c, owner, _, parcel, calls := contactFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[]`) }))
+	fingerprint := getFingerprint(t, c, owner, parcel)
+	for index, label := range []string{"absent", "unknown", "not_detected", "matched", "not_detected"} {
+		if label != "absent" {
+			_, err := c.DB.Exec(t.Context(), `INSERT INTO parcel_owner_labels(parcel_id,out_of_state_mailing,entity_name_indicator,corporate_name_indicator,matched_suffix,matched_owner_line,classified_at) VALUES($1,'unknown',$2,'not_detected',CASE WHEN $2='matched' THEN 'LLC' END,CASE WHEN $2='matched' THEN 1 END,now()) ON CONFLICT(parcel_id) DO UPDATE SET entity_name_indicator=excluded.entity_name_indicator,matched_suffix=excluded.matched_suffix,matched_owner_line=excluded.matched_owner_line,classified_at=now()`, parcel, label)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		response := contactsHTTP(c, owner, parcel, "GET", nil)
+		var metadata struct {
+			Source  ContactSource   `json:"source"`
+			Enabled bool            `json:"enabled"`
+			Lookups []ContactLookup `json:"lookups"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &metadata); err != nil || response.Code != 200 || metadata.Source.EntityOwner != (label == "matched") || metadata.Enabled == (label == "matched") || metadata.Source.Fingerprint != fingerprint {
+			t.Fatalf("label=%s metadata=%+v status=%d err=%v", label, metadata, response.Code, err)
+		}
+		req := lookupRequest(fingerprint, fmt.Sprintf("a1111111-1111-4111-8111-%012d", index+1))
+		before := calls.Load()
+		result := contactsHTTP(c, owner, parcel, "POST", req)
+		if label == "matched" {
+			if result.Code != 409 || calls.Load() != before {
+				t.Fatalf("entity paid claim status=%d provider calls=%d", result.Code, calls.Load())
+			}
+			replay := lookupRequest(fingerprint, "a1111111-1111-4111-8111-000000000003")
+			if got := contactsHTTP(c, owner, parcel, "POST", replay); got.Code != 200 || calls.Load() != before {
+				t.Fatalf("existing request replay status=%d provider calls=%d", got.Code, calls.Load())
+			}
+			if len(metadata.Lookups) == 0 {
+				t.Fatal("entity history not readable")
+			}
+		} else if result.Code != 200 || calls.Load() != before+1 {
+			t.Fatalf("nonentity paid claim label=%s status=%d calls=%d", label, result.Code, calls.Load())
+		}
+	}
+}
