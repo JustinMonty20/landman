@@ -1,0 +1,1 @@
+- **Out-of-scope decision.** A linked-year menu that differs from validated discovery now leaves the operation incomplete instead of expanding into newly observed links. This avoids extra source requests and preserves successful verified years; processing the newly introduced year belongs to a later explicit check, not this correctness round.

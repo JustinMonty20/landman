@@ -74,6 +74,8 @@ jobs:
       - name: Apply migrations
         run: |
           "$(go env GOPATH)/bin/goose" -dir db/migrations postgres "$DATABASE_URL" up
+      - name: Check packaged Chrome sandbox for local source fixtures
+        run: bash .github/scripts/setup-records-browser.sh
       - name: Create isolated PostGIS package databases
         run: |
           for name in landman_parceljob_test_ci landman_parcelstore_test_ci landman_taxstore_test_ci landman_qualification_test_ci landman_soil_test_ci soil_test_ci taxworker_ci; do
@@ -94,6 +96,16 @@ jobs:
           done
           SOIL_TEST_DATABASE_URL="${DATABASE_URL/landman_test/soil_test_ci}" go test -race -tags postgres ./internal/connector/union/soiljob/ -count=1
           TAX_SHARED_TEST_DSN="${DATABASE_URL/landman_test/taxworker_ci}" TAX_SHARED_TEST_DISPOSABLE=1 go test -race -tags postgres ./internal/connector/union/taxjob/ -count=1
+      - name: Create and migrate private records test database
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE landman_records_test_ci'
+          "$(go env GOPATH)/bin/goose" -dir db/migrations postgres "${DATABASE_URL/landman_test/landman_records_test_ci}" up
+      - name: Private records source and PostgreSQL tests
+        env:
+          RECORDS_TEST_DATABASE_URL: postgres://postgres:disposable@localhost:5432/landman_records_test_ci?sslmode=disable
+        run: |
+          test -x "$TEST_CHROMIUM"
+          go test -race -tags postgres ./internal/parcelrecords -count=1
       - name: Create and migrate authentication test database
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE landman_auth_test_ci'
