@@ -1,0 +1,1 @@
+- **Out-of-scope decision:** Did not run the `-tags postgres` private-records suite against an operator database after its first local run failed fast for missing `RECORDS_TEST_DATABASE_URL`. The CI PostGIS job provisions and migrates its own disposable database; local source browser fixtures passed with explicit `/usr/bin/chromium` and no database tag.

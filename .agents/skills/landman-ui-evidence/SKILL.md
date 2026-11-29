@@ -65,4 +65,8 @@ Use `--project=tablet` for a tablet check. Add `--trace=on` only when a failed c
 3. State the limit of the evidence. Fixture captures do not verify live Go API data. Software-rendered maps do not verify hardware GPU behavior. A screenshot does not verify hidden state or accessibility beyond its assertions.
 4. Keep capture files private. Do not put source records, cookies, headers, request bodies, or personal browser data in screenshots, video, traces, or reports. Delete evidence after review unless the operator requests retention.
 
+## Private property record checks
+
+For Tasks changes run `ui/tests/property-record-checks.spec.ts` on desktop and tablet with private fixtures. Assert the global `/tasks` page includes active favorite checks that have never been enabled and turned-off checks, account-owned pagination, a keyboard-opened parcel, manual queue action, interval on/off, next due, source pause/resume, failed-year status, saved Spatialest/DevNet facts and one shared payment history, old/new changes and explicit review. Assert parcel Tasks tab has the controls in view and personal follow-up Clear all leaves them intact. Capture a visible panel crop after scrolling to the controls on desktop and tablet; a full-page map screenshot cannot prove that an overflowing panel's controls are visible. Keep existing follow-up browser checks; record checks do not turn into SMS tasks. Fixtures must abort live API/source requests and preserve the source-data privacy boundary.
+
 Use `landman-ui-cdp` for browser errors, stale Svelte state, and action profiling. Use this skill for normal UI QA evidence.

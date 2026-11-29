@@ -309,3 +309,43 @@ func TestBoundedPagesAndOrigin(t *testing.T) {
 		t.Fatalf("idempotency %+v %v", other, e)
 	}
 }
+
+func TestFavoriteRemovalStopsPropertyCheckAndKeepsObservations(t *testing.T) {
+	s, a, _, id := fixture(t)
+	ctx := context.Background()
+	card, e := s.favorite(ctx, a, id, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.DB.Exec(ctx, `INSERT INTO user_parcel_record_settings(user_id,parcel_id,enabled,interval_minutes,next_due_at) VALUES($1,$2,true,1440,now())`, string(a), id); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.DB.Exec(ctx, `INSERT INTO user_parcel_record_operations(user_id,parcel_id,favorite_revision,trigger) VALUES($1,$2,$3,'schedule')`, string(a), id, card.Revision); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.DB.Exec(ctx, `INSERT INTO user_parcel_record_snapshots(user_id,parcel_id,source,source_date,parser_version,fingerprint,facts,evidence,evidence_sha256) VALUES($1,$2,'spatialest','',1,decode(repeat('01',32),'hex'),'{}'::jsonb,decode('7b7d','hex'),decode(repeat('02',32),'hex'))`, string(a), id); e != nil {
+		t.Fatal(e)
+	}
+	removed, e := s.mutate(ctx, a, id, "remove", "", "", card.Revision)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var enabled bool
+	var status string
+	var observations int
+	if e = s.DB.QueryRow(ctx, `SELECT enabled FROM user_parcel_record_settings WHERE user_id=$1 AND parcel_id=$2`, string(a), id).Scan(&enabled); e != nil || enabled {
+		t.Fatalf("schedule kept %v %v", enabled, e)
+	}
+	if e = s.DB.QueryRow(ctx, `SELECT status FROM user_parcel_record_operations WHERE user_id=$1 AND parcel_id=$2`, string(a), id).Scan(&status); e != nil || status != "stale" {
+		t.Fatalf("queued work not invalidated %s %v", status, e)
+	}
+	if e = s.DB.QueryRow(ctx, `SELECT count(*) FROM user_parcel_record_snapshots WHERE user_id=$1 AND parcel_id=$2`, string(a), id).Scan(&observations); e != nil || observations != 1 {
+		t.Fatalf("saved private history lost %d %v", observations, e)
+	}
+	if _, e = s.favorite(ctx, a, id, &removed.Revision); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.DB.QueryRow(ctx, `SELECT enabled FROM user_parcel_record_settings WHERE user_id=$1 AND parcel_id=$2`, string(a), id).Scan(&enabled); e != nil || enabled {
+		t.Fatalf("re-favorite silently restored schedule %v %v", enabled, e)
+	}
+}

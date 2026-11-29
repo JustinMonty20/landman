@@ -14,8 +14,10 @@ import (
 	"github.com/JustinMonty20/landman/internal/bravesearch"
 	"github.com/JustinMonty20/landman/internal/enformion"
 	"github.com/JustinMonty20/landman/internal/heapprof"
+	"github.com/JustinMonty20/landman/internal/jobs"
 	"github.com/JustinMonty20/landman/internal/parcelapi"
 	"github.com/JustinMonty20/landman/internal/parcelcrm"
+	"github.com/JustinMonty20/landman/internal/parcelrecords"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -67,11 +69,30 @@ func run() error {
 	if err := auth.CheckSchema(startup, pool); err != nil {
 		return err
 	}
-	handler, err := auth.New(startup, pool, config, parcelapi.New(pool), &parcelcrm.Contacts{DB: pool, Client: provider, Brave: brave})
+	var records *parcelrecords.Service
+	if executable := os.Getenv("PROPERTY_RECORDS_CHROMIUM"); executable != "" {
+		if info, e := os.Stat(executable); e != nil || info.IsDir() || info.Mode()&0111 == 0 {
+			return errors.New("PROPERTY_RECORDS_CHROMIUM must name an executable browser")
+		}
+		runner, e := jobs.NewRunner(pool)
+		if e != nil {
+			return e
+		}
+		if e = runner.RecoverInterrupted(startup); e != nil {
+			return e
+		}
+		records = &parcelrecords.Service{DB: pool, Runner: runner, Spatialest: parcelrecords.SpatialestReader{Executable: executable}}
+	}
+	handler, err := auth.New(startup, pool, config, parcelapi.New(pool), &parcelcrm.Contacts{DB: pool, Client: provider, Brave: brave}, records)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{Addr: "127.0.0.1:8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
+	var recordsDone chan struct{}
+	if records != nil {
+		recordsDone = make(chan struct{})
+		go func() { defer close(recordsDone); records.Run(ctx) }()
+	}
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
@@ -84,6 +105,13 @@ func run() error {
 	err = server.ListenAndServe()
 	stop()
 	<-shutdownDone
+	if recordsDone != nil {
+		select {
+		case <-recordsDone:
+		case <-time.After(15 * time.Second):
+			log.Print("private records worker did not stop before deadline")
+		}
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

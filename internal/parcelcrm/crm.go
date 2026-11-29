@@ -263,6 +263,12 @@ func (s Store) mutate(ctx context.Context, user AccountID, id, action, target, r
 		}
 	case "remove":
 		tag, e = tx.Exec(ctx, `UPDATE user_parcels SET favorite=false,revision=revision+1 WHERE user_id=$1 AND parcel_id=$2 AND revision=$3 AND favorite`, string(user), id, revision)
+		if e == nil && tag.RowsAffected() == 1 {
+			_, e = tx.Exec(ctx, `UPDATE user_parcel_record_settings SET enabled=false,interval_minutes=NULL,next_due_at=NULL,revision=revision+1 WHERE user_id=$1 AND parcel_id=$2`, string(user), id)
+			if e == nil {
+				_, e = tx.Exec(ctx, `UPDATE user_parcel_record_operations SET status='stale',finished_at=now(),lease_token=NULL,lease_until=NULL WHERE user_id=$1 AND parcel_id=$2 AND status IN ('queued','running')`, string(user), id)
+			}
+		}
 	case "exclude":
 		if len(strings.TrimSpace(reason)) < 1 || len(reason) > 500 {
 			return Card{}, errInvalid
