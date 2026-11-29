@@ -366,30 +366,110 @@ func (s Service) publish(ctx context.Context, c claim, source string, year *int,
 	}
 	return tx.Commit(ctx)
 }
-func (s Service) attempt(ctx context.Context, c claim, source string, year *int, status, stage string, e error) {
+func (s Service) attempt(ctx context.Context, c claim, source string, year *int, status, stage string, e error) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin record attempt: %w", err)
+	}
+	defer tx.Rollback(ctx)
 	safe := ""
 	if e != nil {
 		safe = status + " at " + stage
 	}
-	_, err := s.DB.Exec(ctx, `INSERT INTO user_parcel_record_attempts(operation_id,user_id,parcel_id,source,source_year,claim_version,status,stage,safe_error) SELECT $1,$2,$3,$4,$5,$10,$6,$7,$8 WHERE EXISTS (SELECT 1 FROM user_parcel_record_operations WHERE id=$1 AND lease_token=$9 AND status='running' AND lease_until>now() FOR UPDATE) ON CONFLICT (operation_id,source,source_year) DO UPDATE SET claim_version=$10,status=$6,stage=$7,safe_error=$8,attempted_at=now()`, c.id, c.user, c.parcel, source, year, status, stage, safe, c.token, c.leaseVersion)
+	_, err = tx.Exec(ctx, `INSERT INTO user_parcel_record_attempts(operation_id,user_id,parcel_id,source,source_year,claim_version,status,stage,safe_error) SELECT $1,$2,$3,$4,$5,$10,$6,$7,$8 WHERE EXISTS (SELECT 1 FROM user_parcel_record_operations WHERE id=$1 AND lease_token=$9 AND status='running' AND lease_until>now() FOR UPDATE) ON CONFLICT (operation_id,source,source_year) DO UPDATE SET claim_version=$10,status=$6,stage=$7,safe_error=$8,attempted_at=now()`, c.id, c.user, c.parcel, source, year, status, stage, safe, c.token, c.leaseVersion)
 	if err != nil {
-		log.Printf("private records: operation=%s source=%s stage=record-attempt error=%v", c.id, source, err)
+		return fmt.Errorf("record source attempt: %w", err)
 	}
 	if status == "success" && source == "devnet" && year == nil {
-		_, _ = s.DB.Exec(ctx, `UPDATE user_parcel_record_settings SET devnet_last_success_at=now() WHERE user_id=$1 AND parcel_id=$2 AND EXISTS(SELECT 1 FROM user_parcel_record_operations WHERE id=$3 AND lease_token=$4 AND status='running' AND lease_until>now())`, c.user, c.parcel, c.id, c.token)
+		return errors.New("all-year success requires verified year set")
 	}
 	if errors.Is(e, ErrDenied) {
 		col := "spatialest_paused"
 		if source == "devnet" {
 			col = "devnet_paused"
 		}
-		_, _ = s.DB.Exec(ctx, `UPDATE user_parcel_record_settings SET `+col+`=true WHERE user_id=$1 AND parcel_id=$2 AND EXISTS (SELECT 1 FROM user_parcel_record_operations WHERE id=$3 AND lease_token=$4 AND status='running' AND lease_until>now())`, c.user, c.parcel, c.id, c.token)
+		tag, updateErr := tx.Exec(ctx, `UPDATE user_parcel_record_settings SET `+col+`=true WHERE user_id=$1 AND parcel_id=$2 AND EXISTS (SELECT 1 FROM user_parcel_record_operations WHERE id=$3 AND lease_token=$4 AND status='running' AND lease_until>now())`, c.user, c.parcel, c.id, c.token)
+		if updateErr != nil {
+			return fmt.Errorf("pause denied source: %w", updateErr)
+		}
+		if tag.RowsAffected() != 1 {
+			return errors.New("denied source pause not persisted under current lease")
+		}
 	}
+	return tx.Commit(ctx)
 }
-func (s Service) completed(ctx context.Context, c claim, source string, year *int) bool {
+
+// rememberDevnetYears records the bounded discovery set before linked-year work.
+// A reclaimed operation cannot silently forget a verified year if the source menu changes.
+func (s Service) rememberDevnetYears(ctx context.Context, c claim, years []int) error {
+	tx, e := s.DB.Begin(ctx)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback(ctx)
+	var active bool
+	e = tx.QueryRow(ctx, `SELECT status='running' AND lease_token=$2 AND lease_until>now() FROM user_parcel_record_operations WHERE id=$1 FOR UPDATE`, c.id, c.token).Scan(&active)
+	if e != nil {
+		return e
+	}
+	if !active {
+		return errors.New("DevNet discovery lease lost")
+	}
+	for _, year := range years {
+		_, e = tx.Exec(ctx, `INSERT INTO user_parcel_record_attempts(operation_id,user_id,parcel_id,source,source_year,claim_version,status,stage) VALUES($1,$2,$3,'devnet',$4,$5,'incomplete','discovered') ON CONFLICT (operation_id,source,source_year) DO NOTHING`, c.id, c.user, c.parcel, year, c.leaseVersion)
+		if e != nil {
+			return fmt.Errorf("record verified DevNet year: %w", e)
+		}
+	}
+	return tx.Commit(ctx)
+}
+func (s Service) completed(ctx context.Context, c claim, source string, year *int) (bool, error) {
 	var found bool
-	_ = s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_parcel_record_attempts WHERE operation_id=$1 AND source=$2 AND source_year IS NOT DISTINCT FROM $3 AND status IN ('success','failed','denied','incomplete'))`, c.id, source, year).Scan(&found)
-	return found
+	e := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_parcel_record_attempts WHERE operation_id=$1 AND source=$2 AND source_year IS NOT DISTINCT FROM $3 AND (status IN ('success','failed','denied') OR (status='incomplete' AND stage<>'discovered')))`, c.id, source, year).Scan(&found)
+	return found, e
+}
+func samePaymentHistory(a, b []DevPayment) bool {
+	left, e := json.Marshal(a)
+	if e != nil {
+		return false
+	}
+	right, e := json.Marshal(b)
+	return e == nil && bytes.Equal(left, right)
+}
+func (s Service) completeDevnet(ctx context.Context, c claim, years []int) error {
+	tx, e := s.DB.Begin(ctx)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback(ctx)
+	var active bool
+	e = tx.QueryRow(ctx, `SELECT status='running' AND lease_token=$2 AND lease_until>now() FROM user_parcel_record_operations WHERE id=$1 FOR UPDATE`, c.id, c.token).Scan(&active)
+	if e != nil {
+		return e
+	}
+	if !active {
+		return errors.New("DevNet operation lease lost")
+	}
+	var successful, failures int
+	e = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='success' AND source_year=ANY($2::int[]) AND EXISTS (SELECT 1 FROM user_parcel_record_snapshots x WHERE x.user_id=$3 AND x.parcel_id=$4 AND x.source='devnet' AND x.source_year=a.source_year)),count(*) FILTER (WHERE status<>'success' OR source_year<>ALL($2::int[]) OR NOT EXISTS (SELECT 1 FROM user_parcel_record_snapshots x WHERE x.user_id=$3 AND x.parcel_id=$4 AND x.source='devnet' AND x.source_year=a.source_year)) FROM user_parcel_record_attempts a WHERE operation_id=$1 AND source='devnet' AND source_year IS NOT NULL`, c.id, years, c.user, c.parcel).Scan(&successful, &failures)
+	if e != nil {
+		return e
+	}
+	if successful != len(years) || failures != 0 {
+		return errors.New("verified DevNet years have failed or missing publications")
+	}
+	_, e = tx.Exec(ctx, `INSERT INTO user_parcel_record_attempts(operation_id,user_id,parcel_id,source,claim_version,status,stage) VALUES($1,$2,$3,'devnet',$4,'success','all-years') ON CONFLICT (operation_id,source,source_year) DO UPDATE SET claim_version=$4,status='success',stage='all-years',safe_error=''`, c.id, c.user, c.parcel, c.leaseVersion)
+	if e != nil {
+		return e
+	}
+	tag, e := tx.Exec(ctx, `UPDATE user_parcel_record_settings SET devnet_last_success_at=now() WHERE user_id=$1 AND parcel_id=$2`, c.user, c.parcel)
+	if e != nil {
+		return e
+	}
+	if tag.RowsAffected() != 1 {
+		return errors.New("DevNet settings missing")
+	}
+	return tx.Commit(ctx)
 }
 func (s Service) runSource(ctx context.Context, c claim, source string, work func(context.Context) error) error {
 	if s.Runner == nil {
@@ -402,7 +482,7 @@ func (s Service) runSource(ctx context.Context, c claim, source string, work fun
 		runErr := work(ctx)
 		if runErr != nil {
 			log.Printf("private records: job=%s attempt=%s operation=%s source=%s stage=failed status=%s", jobID, id, c.id, source, statusFor(runErr))
-			return jobs.Result{}, fmt.Errorf("private source %s incomplete: %s", source, statusFor(runErr))
+			return jobs.Result{}, fmt.Errorf("private source %s incomplete: %w", source, runErr)
 		}
 		log.Printf("private records: job=%s attempt=%s operation=%s source=%s stage=complete", jobID, id, c.id, source)
 		return jobs.Result{Processed: 1}, nil
@@ -417,9 +497,27 @@ var errSourceBusy = errors.New("source busy")
 
 func (s Service) process(ctx context.Context, c claim) error {
 	var spatialPaused, devPaused bool
-	_ = s.DB.QueryRow(ctx, `SELECT spatialest_paused,devnet_paused FROM user_parcel_record_settings WHERE user_id=$1 AND parcel_id=$2`, c.user, c.parcel).Scan(&spatialPaused, &devPaused)
+	if e := s.DB.QueryRow(ctx, `SELECT spatialest_paused,devnet_paused FROM user_parcel_record_settings WHERE user_id=$1 AND parcel_id=$2`, c.user, c.parcel).Scan(&spatialPaused, &devPaused); e != nil {
+		return fmt.Errorf("read source pause state: %w", e)
+	}
+	spatialDone, e := s.completed(ctx, c, "spatialest", nil)
+	if e != nil {
+		return fmt.Errorf("read spatialest attempt: %w", e)
+	}
+	devDone, e := s.completed(ctx, c, "devnet", nil)
+	if e != nil {
+		return fmt.Errorf("read DevNet attempt: %w", e)
+	}
 	failed, busy := false, false
-	if !spatialPaused && !s.completed(ctx, c, "spatialest", nil) {
+	var persistenceErr error
+	recordFailure := func(source string, year *int, status, stage string, cause error) error {
+		recordErr := s.attempt(context.WithoutCancel(ctx), c, source, year, status, stage, cause)
+		if recordErr != nil {
+			persistenceErr = recordErr
+		}
+		return errors.Join(cause, recordErr)
+	}
+	if !spatialPaused && !spatialDone {
 		e := s.runSource(ctx, c, "spatialest", func(ctx context.Context) error {
 			sourceCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 			defer cancel()
@@ -428,39 +526,55 @@ func (s Service) process(ctx context.Context, c claim) error {
 				e = s.publish(sourceCtx, c, "spatialest", nil, raw, facts, "")
 			}
 			if e != nil {
-				s.attempt(context.WithoutCancel(ctx), c, "spatialest", nil, statusFor(e), "collection", e)
+				return recordFailure("spatialest", nil, statusFor(e), "collection", e)
 			}
-			return e
+			return nil
 		})
+		if persistenceErr != nil {
+			return fmt.Errorf("record Spatialest attempt and pause: %w", persistenceErr)
+		}
 		if errors.Is(e, errSourceBusy) {
 			busy = true
 		} else if e != nil {
 			failed = true
 		}
 	}
-	if !devPaused && !s.completed(ctx, c, "devnet", nil) {
+	if !devPaused && !devDone {
 		e := s.runSource(ctx, c, "devnet", func(ctx context.Context) error {
 			sourceCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 			defer cancel()
-			if s.completed(sourceCtx, c, "devnet", nil) {
+			if done, checkErr := s.completed(sourceCtx, c, "devnet", nil); checkErr != nil {
+				return checkErr
+			} else if done {
 				return nil
 			}
 			reader := s.Devnet
 			reader.budget = &atomic.Int32{}
 			first, firstYear, years, e := reader.Discover(sourceCtx, c.pid)
 			if e != nil {
-				s.attempt(context.WithoutCancel(ctx), c, "devnet", nil, statusFor(e), "discovery", e)
-				return e
+				return recordFailure("devnet", nil, statusFor(e), "discovery", e)
+			}
+			if e = s.rememberDevnetYears(sourceCtx, c, years); e != nil {
+				return recordFailure("devnet", nil, statusFor(e), "discovery", e)
 			}
 			initial, _, e := parseYearPage(first, c.pid, firstYear)
 			if e != nil {
-				s.attempt(context.WithoutCancel(ctx), c, "devnet", nil, statusFor(e), "history", e)
-				return e
+				return recordFailure("devnet", nil, statusFor(e), "history", e)
 			}
 			if e = s.publish(sourceCtx, c, "devnet_history", nil, first, initial.PaymentHistory, ""); e != nil {
-				s.attempt(context.WithoutCancel(ctx), c, "devnet", nil, statusFor(e), "history", e)
-				return e
+				return recordFailure("devnet", nil, statusFor(e), "history", e)
 			}
+			// Discovery already validated this year's evidence. Retain it before another request.
+			history := initial.PaymentHistory
+			initial.PaymentHistory = nil
+			if done, checkErr := s.completed(sourceCtx, c, "devnet", &firstYear); checkErr != nil {
+				return checkErr
+			} else if !done {
+				if e = s.publish(sourceCtx, c, "devnet", &firstYear, first, initial, fmt.Sprint(firstYear)); e != nil {
+					return recordFailure("devnet", &firstYear, statusFor(e), "year", e)
+				}
+			}
+			reader.expectedYears = years
 			anyFailed := false
 			for index, year := range years {
 				log.Printf("private records: operation=%s source=devnet stage=year year=%d progress=%d/%d", c.id, year, index+1, len(years))
@@ -468,7 +582,9 @@ func (s Service) process(ctx context.Context, c claim) error {
 					anyFailed = true
 					break
 				}
-				if s.completed(sourceCtx, c, "devnet", &year) {
+				if done, checkErr := s.completed(sourceCtx, c, "devnet", &year); checkErr != nil {
+					return checkErr
+				} else if done {
 					continue
 				}
 				var body []byte
@@ -484,13 +600,19 @@ func (s Service) process(ctx context.Context, c claim) error {
 					}
 					body, facts, e = reader.ReadYear(sourceCtx, c.pid, year)
 				}
+				if e == nil && !samePaymentHistory(history, facts.PaymentHistory) {
+					e = errors.New("DevNet payment histories disagree across years")
+				}
 				if e == nil {
 					facts.PaymentHistory = nil // The same source history is stored once, not once per year.
 					e = s.publish(sourceCtx, c, "devnet", &year, body, facts, fmt.Sprint(year))
 				}
 				if e != nil {
 					anyFailed = true
-					s.attempt(context.WithoutCancel(ctx), c, "devnet", &year, statusFor(e), "year", e)
+					if recordErr := s.attempt(context.WithoutCancel(ctx), c, "devnet", &year, statusFor(e), "year", e); recordErr != nil {
+						persistenceErr = recordErr
+						return errors.Join(e, recordErr)
+					}
 					if errors.Is(e, ErrDenied) {
 						break
 					}
@@ -498,12 +620,16 @@ func (s Service) process(ctx context.Context, c claim) error {
 			}
 			if anyFailed {
 				e = errors.New("one or more source-linked years incomplete")
-				s.attempt(context.WithoutCancel(ctx), c, "devnet", nil, "incomplete", "years", e)
-				return e
+				return recordFailure("devnet", nil, "incomplete", "years", e)
 			}
-			s.attempt(context.WithoutCancel(ctx), c, "devnet", nil, "success", "all-years", nil)
+			if e = s.completeDevnet(context.WithoutCancel(ctx), c, years); e != nil {
+				return recordFailure("devnet", nil, "incomplete", "years", e)
+			}
 			return nil
 		})
+		if persistenceErr != nil {
+			return fmt.Errorf("record DevNet attempt and pause: %w", persistenceErr)
+		}
 		if errors.Is(e, errSourceBusy) {
 			busy = true
 		} else if e != nil {
@@ -525,7 +651,7 @@ func (s Service) process(ctx context.Context, c claim) error {
 	if failed {
 		status = "partial"
 	}
-	_, e := s.DB.Exec(context.WithoutCancel(ctx), `UPDATE user_parcel_record_operations SET status=$3,finished_at=now(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 AND status='running'`, c.id, c.token, status)
+	_, e = s.DB.Exec(context.WithoutCancel(ctx), `UPDATE user_parcel_record_operations SET status=$3,finished_at=now(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 AND status='running'`, c.id, c.token, status)
 	return e
 }
 func statusFor(e error) string {

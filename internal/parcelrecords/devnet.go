@@ -66,9 +66,10 @@ type DevYearFacts struct {
 	Structures       []DevStructure   `json:"structures"`
 }
 type DevnetReader struct {
-	Client  *http.Client
-	BaseURL string
-	budget  *atomic.Int32
+	Client        *http.Client
+	BaseURL       string
+	budget        *atomic.Int32
+	expectedYears []int
 }
 type requestBudgetTransport struct {
 	base  http.RoundTripper
@@ -200,12 +201,19 @@ func parseYearPage(body []byte, pid string, year int) (DevYearFacts, []int, erro
 	facts.Class = detail["Class"]
 	facts.Address = detail["Physical Address"]
 	facts.DeededAcres = detail["Deeded Acres"]
-	facts.FullMarket = textMoney(detail["Full Market Value"])
-	facts.Exemption = textMoney(detail["Exemption/Exclusion"])
-	facts.Deferred = textMoney(detail["Deferred"])
-	facts.Assessed = textMoney(detail["Assessed Value"])
+	optionalMoney := func(label string) Money {
+		value, present := detail[label]
+		if !present {
+			return Money{State: "missing"}
+		}
+		return textMoney(value)
+	}
+	facts.FullMarket = optionalMoney("Full Market Value")
+	facts.Exemption = optionalMoney("Exemption/Exclusion")
+	facts.Deferred = optionalMoney("Deferred")
+	facts.Assessed = optionalMoney("Assessed Value")
 	facts.TaxRate = detail["Tax Rate"]
-	facts.TotalTax = textMoney(detail["Total Tax"])
+	facts.TotalTax = optionalMoney("Total Tax")
 	if facts.Class == "" || facts.Address == "" || facts.Assessed.State != "value" {
 		return facts, nil, errors.New("DevNet required property facts missing")
 	}
@@ -232,12 +240,30 @@ func parseYearPage(body []byte, pid string, year int) (DevYearFacts, []int, erro
 	if len(history) < 2 {
 		return facts, nil, errors.New("DevNet payment history missing")
 	}
+	columns := map[string]int{}
+	if len(history[0]) != 5 {
+		return facts, nil, errors.New("DevNet payment headers changed")
+	}
+	for i, label := range history[0] {
+		switch label {
+		case "Tax Year", "Total Due", "Total Paid", "Amount Unpaid", "Date Paid":
+		default:
+			return facts, nil, errors.New("DevNet payment header unsupported")
+		}
+		if _, exists := columns[label]; exists {
+			return facts, nil, errors.New("DevNet payment header repeated")
+		}
+		columns[label] = i
+	}
+	if len(columns) != 5 {
+		return facts, nil, errors.New("DevNet payment header missing")
+	}
 	seen := map[string]bool{}
 	for _, r := range history[1:] {
 		if len(r) != 5 {
 			return facts, nil, errors.New("DevNet ambiguous payment row")
 		}
-		n, e := strconv.Atoi(r[0])
+		n, e := strconv.Atoi(r[columns["Tax Year"]])
 		if e != nil || n < 1800 || n > 2200 {
 			return facts, nil, errors.New("DevNet payment year invalid")
 		}
@@ -246,7 +272,7 @@ func parseYearPage(body []byte, pid string, year int) (DevYearFacts, []int, erro
 			return facts, nil, errors.New("DevNet duplicate bill identity")
 		}
 		seen[key] = true
-		p := DevPayment{Year: n, Due: textMoney(r[1]), Paid: textMoney(r[2]), Unpaid: textMoney(r[3]), DatePaid: r[4]}
+		p := DevPayment{Year: n, Due: textMoney(r[columns["Total Due"]]), Paid: textMoney(r[columns["Total Paid"]]), Unpaid: textMoney(r[columns["Amount Unpaid"]]), DatePaid: r[columns["Date Paid"]]}
 		if p.DatePaid != "" {
 			if _, e := time.Parse("1/2/2006", p.DatePaid); e != nil {
 				return facts, nil, errors.New("DevNet payment date invalid")
@@ -369,7 +395,11 @@ func (r DevnetReader) get(ctx context.Context, path string, allowed func(*url.UR
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
-		return nil, nil, errors.New("DevNet request or redirect failed")
+		var requestErr *url.Error
+		if errors.As(e, &requestErr) {
+			e = requestErr.Err
+		} // Keep the cause without retaining a possibly credential-bearing URL.
+		return nil, nil, fmt.Errorf("DevNet request or redirect failed: %w", e)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 429 {
@@ -390,6 +420,9 @@ func (r DevnetReader) get(ctx context.Context, path string, allowed func(*url.UR
 	}
 	if len(data) > 512<<10 {
 		return nil, nil, errors.New("DevNet response too large")
+	}
+	if sourceChallenge(string(data)) {
+		return nil, nil, ErrDenied
 	}
 	return data, resp.Request.URL, nil
 }
@@ -463,12 +496,29 @@ func (r DevnetReader) Discover(ctx context.Context, pid string) ([]byte, int, []
 	_, years, e := parseYearPage(body, pid, year)
 	return body, year, years, e
 }
+func sameYears(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
 func (r DevnetReader) ReadYear(ctx context.Context, pid string, year int) ([]byte, DevYearFacts, error) {
 	path := fmt.Sprintf("/parcel/view/%s/%d", pid, year)
 	body, _, e := r.get(ctx, path, func(u *url.URL) bool { return r.sameHost(u) && u.Path == path && u.RawQuery == "" })
 	if e != nil {
 		return nil, DevYearFacts{}, e
 	}
-	facts, _, e := parseYearPage(body, pid, year)
-	return body, facts, e
+	facts, years, e := parseYearPage(body, pid, year)
+	if e != nil {
+		return body, facts, e
+	}
+	if r.expectedYears != nil && !sameYears(years, r.expectedYears) {
+		return body, facts, errors.New("DevNet linked year menu differs from discovery")
+	}
+	return body, facts, nil
 }

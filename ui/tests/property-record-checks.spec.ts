@@ -3,7 +3,7 @@ const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT??'5174'}`;
 const parcel='33333333-3333-4333-8333-333333333333';
 const state='11111111-1111-4111-8111-111111111111';
 const stamp='2026-11-20T12:00:00Z';
-const settings=():{enabled:boolean;interval_minutes:number|null;next_due:string|null;revision:number;spatialest_paused:boolean;devnet_paused:boolean;spatialest_last_success_at:string|null;devnet_last_success_at:string|null}=>({enabled:false,interval_minutes:null,next_due:null,revision:1,spatialest_paused:false,devnet_paused:false,spatialest_last_success_at:stamp,devnet_last_success_at:null});
+const settings=():{enabled:boolean;interval_minutes:number|null;next_due:string|null;revision:number;spatialest_paused:boolean;devnet_paused:boolean;spatialest_last_success_at:string|null;devnet_last_success_at:string|null;reviewed_change_id:number}=>({enabled:false,interval_minutes:null,next_due:null,revision:1,spatialest_paused:false,devnet_paused:false,spatialest_last_success_at:stamp,devnet_last_success_at:null,reviewed_change_id:0});
 const spatial={identity:{PID:'00012345',PHYSSTRADD:'1 Fixture Lane',ownernames:'Fixture Owner'},classification:{PropClassDesc:'Fixture',LEGDESC_1:'Fixture lot'},values:{market_total:{state:'value',cents:10000000},assessed_total:{state:'value',cents:9000000}},land:[],structures:[],sales:[],assessments:[]};
 function card(enabled=false,status='partial'){return {parcel_id:parcel,parcel_number:'00012345',address:'1 Fixture Lane',enabled,next_due:enabled?'2026-12-01T12:00:00Z':null,spatialest_paused:false,devnet_paused:status==='partial',latest_status:status,latest_at:stamp,unreviewed_changes:1}}
 async function base(page:import('@playwright/test').Page){

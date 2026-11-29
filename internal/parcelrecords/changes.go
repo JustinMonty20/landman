@@ -37,7 +37,11 @@ func flattenValue(prefix string, value any, fields map[string]json.RawMessage) e
 	if e != nil {
 		return e
 	}
-	fields[strings.TrimPrefix(prefix, ".")] = encoded
+	field := strings.TrimPrefix(prefix, ".")
+	if field == "" {
+		field = "payment_history"
+	}
+	fields[field] = encoded
 	return nil
 }
 func changedFields(previous, current []byte) (map[string][2]json.RawMessage, error) {

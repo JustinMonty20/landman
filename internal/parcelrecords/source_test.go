@@ -78,6 +78,47 @@ func TestSpatialFactsAndSchema(t *testing.T) {
 		t.Fatal("money missing/zero/invalid conflated")
 	}
 }
+func TestDevnetPaymentHeadersAndOptionalMoney(t *testing.T) {
+	page := devFixture(t)
+	for name, header := range map[string]string{
+		"duplicate":   "<th>Total Due</th><th>Total Due</th>",
+		"missing":     "<th>Total Due</th><th></th>",
+		"unsupported": "<th>Total Due</th><th>Estimated Paid</th>",
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := strings.Replace(page, "<th>Total Due</th><th>Total Paid</th>", header, 1)
+			if _, _, e := parseYearPage([]byte(bad), fixturePID, 2025); e == nil {
+				t.Fatal("ambiguous payment headers accepted")
+			}
+		})
+	}
+	swapped := strings.Replace(page, "<th>Total Due</th><th>Total Paid</th>", "<th>Total Paid</th><th>Total Due</th>", 1)
+	facts, _, e := parseYearPage([]byte(swapped), fixturePID, 2025)
+	if e != nil || facts.PaymentHistory[1].Due.Cents != 0 || facts.PaymentHistory[1].Paid.Cents != 100000 {
+		t.Fatalf("header mapping: %+v %v", facts.PaymentHistory, e)
+	}
+	missing := strings.Replace(page, `<div><div class="inner-label">Total Tax</div><div>$1,000</div></div>`, "", 1)
+	blank := strings.Replace(page, `<div><div class="inner-label">Total Tax</div><div>$1,000</div></div>`, `<div><div class="inner-label">Total Tax</div><div></div></div>`, 1)
+	var absent, explicit DevYearFacts
+	for input, state := range map[string]string{missing: "missing", blank: "empty", page: "value"} {
+		facts, _, e := parseYearPage([]byte(input), fixturePID, 2025)
+		if e != nil || facts.TotalTax.State != state {
+			t.Fatalf("optional Total Tax: %+v %v; want %s", facts.TotalTax, e, state)
+		}
+		if state == "missing" {
+			absent = facts
+		}
+		if state == "empty" {
+			explicit = facts
+		}
+	}
+	old, _ := json.Marshal(absent)
+	newValue, _ := json.Marshal(explicit)
+	diff, e := changedFields(old, newValue)
+	if e != nil || string(diff["total_tax.state"][0]) != `"missing"` || string(diff["total_tax.state"][1]) != `"empty"` {
+		t.Fatalf("missing-to-empty transition not visible: %v %+v", e, diff["total_tax.state"])
+	}
+}
 func TestDevnetPages(t *testing.T) {
 	page := devFixture(t)
 	facts, years, e := parseYearPage([]byte(page), fixturePID, 2025)

@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 )
@@ -60,9 +61,16 @@ func (r SpatialestReader) navigate(parent context.Context, pid string) (body []b
 	alloc, stopAlloc := chromedp.NewExecAllocator(ctx, opts...)
 	defer stopAlloc()
 	browser, stopBrowser := chromedp.NewContext(alloc)
+	var paused sync.WaitGroup
+	var pauseMu sync.Mutex
+	closing := false
 	defer func() {
+		pauseMu.Lock()
+		closing = true
+		pauseMu.Unlock()
 		_ = chromedp.Cancel(browser)
-		stopBrowser() /* Cancel waits for browser exit before removing the profile. */
+		stopBrowser()
+		paused.Wait()
 	}()
 	type response struct {
 		id     network.RequestID
@@ -74,29 +82,49 @@ func (r SpatialestReader) navigate(parent context.Context, pid string) (body []b
 	denied := make(chan struct{}, 1)
 	requestLimit := make(chan struct{}, 1)
 	var requests atomic.Int64
+	var sourceDenied atomic.Bool
 	var pending sync.Map
 	chromedp.ListenTarget(browser, func(v any) {
 		switch x := v.(type) {
-		case *network.EventRequestWillBeSent:
-			if requests.Add(1) > 80 {
+		case *fetch.EventRequestPaused:
+			withinBudget := requests.Add(1) <= 80
+			allowed := withinBudget && !sourceDenied.Load()
+			if !withinBudget {
 				select {
 				case requestLimit <- struct{}{}:
 				default:
 				}
 			}
-		case *network.EventResponseReceived:
-			kind := string(x.Type)
-			if kind != "Document" && kind != "XHR" && kind != "Fetch" {
+			pauseMu.Lock()
+			if closing {
+				pauseMu.Unlock()
 				return
 			}
+			paused.Add(1)
+			pauseMu.Unlock()
+			go func() {
+				defer paused.Done()
+				var action chromedp.Action = fetch.ContinueRequest(x.RequestID)
+				if !allowed {
+					action = fetch.FailRequest(x.RequestID, network.ErrorReasonBlockedByClient)
+				}
+				// CDP event listeners cannot issue commands synchronously on their reader loop.
+				_ = chromedp.Run(browser, action)
+			}()
+		case *network.EventResponseReceived:
 			status := int(x.Response.Status)
 			if status == 401 || status == 403 || status == 429 {
+				sourceDenied.Store(true)
 				select {
 				case denied <- struct{}{}:
 				default:
 					{
 					}
 				}
+			}
+			kind := string(x.Type)
+			if kind != "Document" && kind != "XHR" && kind != "Fetch" {
+				return
 			}
 			path, e := url.Parse(x.Response.URL)
 			if e != nil {
@@ -132,7 +160,7 @@ func (r SpatialestReader) navigate(parent context.Context, pid string) (body []b
 		}
 	})
 	startup := time.AfterFunc(12*time.Second, stopBrowser)
-	e = chromedp.Run(browser, network.Enable())
+	e = chromedp.Run(browser, network.Enable().WithMaxResourceBufferSize(2<<20+1).WithMaxTotalBufferSize(8<<20), fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}))
 	startup.Stop()
 	if e != nil {
 		return nil, fmt.Errorf("browser startup failed: %w", e)
