@@ -42,6 +42,7 @@ type ContactSource struct {
 	Mailing     Mailing `json:"mailing"`
 	Provider    string  `json:"provider"`
 	Fingerprint string  `json:"fingerprint"`
+	EntityOwner bool    `json:"entity_owner"`
 }
 type ContactSnapshot struct {
 	ContactSource
@@ -83,6 +84,7 @@ type contactRequest struct {
 
 var errContactSource = errors.New("owner or mailing source changed")
 var errContactDisabled = errors.New("contact lookup disabled")
+var errEntityOwner = errors.New("paid person search unavailable for entity owner")
 var errContactPending = errors.New("lookup pending or uncertain; confirm a new request after one minute")
 
 const businessScope = "Business contact coverage and product scope are under review; no business lookup is available"
@@ -94,11 +96,11 @@ func (c *Contacts) source(ctx context.Context, q interface {
 }, user AccountID, parcel string, lock bool) (ContactSource, bool, bool, error) {
 	var s ContactSource
 	var favorite, excluded bool
-	stmt := `SELECT coalesce(p.current_name_1,''),coalesce(p.current_name_2,''),coalesce(p.mailing_line_1,''),coalesce(p.mailing_line_2,''),coalesce(p.mailing_city,''),coalesce(p.mailing_state,''),coalesce(p.mailing_postal_code,''),up.favorite,up.excluded FROM user_parcels up JOIN parcels p ON p.id=up.parcel_id WHERE up.user_id=$1 AND up.parcel_id=$2 AND p.county_id='union' AND p.source_name='union_county_gis'`
+	stmt := `SELECT coalesce(p.current_name_1,''),coalesce(p.current_name_2,''),coalesce(p.mailing_line_1,''),coalesce(p.mailing_line_2,''),coalesce(p.mailing_city,''),coalesce(p.mailing_state,''),coalesce(p.mailing_postal_code,''),up.favorite,up.excluded,coalesce(labels.entity_name_indicator='matched',false) FROM user_parcels up JOIN parcels p ON p.id=up.parcel_id LEFT JOIN parcel_owner_labels labels ON labels.parcel_id=p.id WHERE up.user_id=$1 AND up.parcel_id=$2 AND p.county_id='union' AND p.source_name='union_county_gis'`
 	if lock {
 		stmt += ` FOR UPDATE OF up`
 	}
-	err := q.QueryRow(ctx, stmt, string(user), parcel).Scan(&s.Owner1, &s.Owner2, &s.Mailing.Line1, &s.Mailing.Line2, &s.Mailing.City, &s.Mailing.State, &s.Mailing.PostalCode, &favorite, &excluded)
+	err := q.QueryRow(ctx, stmt, string(user), parcel).Scan(&s.Owner1, &s.Owner2, &s.Mailing.Line1, &s.Mailing.Line2, &s.Mailing.City, &s.Mailing.State, &s.Mailing.PostalCode, &favorite, &excluded, &s.EntityOwner)
 	if err != nil {
 		return s, false, false, err
 	}
@@ -225,6 +227,9 @@ func (c *Contacts) claim(ctx context.Context, user AccountID, parcel string, r c
 	}
 	if excluded {
 		return "", false, errContactDisabled
+	}
+	if source.EntityOwner {
+		return "", false, errEntityOwner
 	}
 	if c.Client == nil {
 		return "", false, errContactDisabled
@@ -434,7 +439,7 @@ func (c *Contacts) Serve(w http.ResponseWriter, r *http.Request, user AccountID,
 			Excluded        bool            `json:"excluded"`
 			Lookups         []ContactLookup `json:"lookups"`
 			Next            string          `json:"next"`
-		}{c.Client != nil && !excluded, false, businessScope, source, excluded, items, next})
+		}{c.Client != nil && !excluded && !source.EntityOwner, false, businessScope, source, excluded, items, next})
 		return
 	}
 	if r.Header.Get("Origin") != origin {
@@ -457,7 +462,7 @@ func (c *Contacts) Serve(w http.ResponseWriter, r *http.Request, user AccountID,
 	id, fresh, err := c.claim(r.Context(), user, parcel, req)
 	if err != nil {
 		switch {
-		case errors.Is(err, errContactBusiness), errors.Is(err, errContactDisabled), errors.Is(err, errContactPending), errors.Is(err, errContactSource):
+		case errors.Is(err, errContactBusiness), errors.Is(err, errContactDisabled), errors.Is(err, errEntityOwner), errors.Is(err, errContactPending), errors.Is(err, errContactSource):
 			http.Error(w, err.Error(), http.StatusConflict)
 		default:
 			if !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, errInvalid) {

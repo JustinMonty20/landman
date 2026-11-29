@@ -43,19 +43,22 @@ await page.route(`**/api/me/crm/board/${state}*`,route=>route.fulfill({json:{ite
 await page.route(`**/api/me/favorites/${parcel}`,route=>route.fulfill({json:{parcel_id:parcel,revision:1,favorite:false,excluded:false,exclusion_reason:'',state_id:state}}));
 await page.route(`**/api/me/favorites/${parcel}/notes*`,route=>route.fulfill({json:{items:[],next:''}}));
 }
-test('board Add task selects nonfavorite parcel Tasks tab and global queue stays on /tasks',async({page},info)=>{
-await fixture(page);let reads=0;
+test('board Follow-up tasks menu selects nonfavorite parcel Tasks tab and global queue stays on /tasks',async({page},info)=>{
+await fixture(page);let reads=0;const providerPosts:string[]=[];
+page.on('request',request=>{if(request.method()==='POST' && /\/api\/me\/favorites\/[^/]+\/(contacts|research)/.test(request.url()))providerPosts.push(request.url())});
 await page.route('**/api/me/crm/tasks*',route=>{reads++;return route.fulfill({json:{items:[task('44444444-4444-4444-8444-444444444444',parcel)],next:''}})});
 await page.route(`**/api/me/parcels/${parcel}/tasks*`,route=>route.fulfill({json:{items:[],next:''}}));
 await page.goto('/leads');await expect(page.getByRole('heading',{name:'Leads'})).toBeVisible();
 await expect(page.getByRole('region',{name:'Follow-up task queue'})).toHaveCount(0);expect(reads).toBe(0);
 await page.screenshot({path:info.outputPath('01-leads-board-no-queue.png'),fullPage:true});
-await page.getByRole('button',{name:'Actions for parcel 009845'}).click();await page.getByRole('menuitem',{name:'Add task'}).click();
+const trigger=page.getByRole('button',{name:'Actions for parcel 009845'});if(info.project.name==='tablet')await trigger.tap();else await trigger.click();
+await expect(page.getByRole('menuitem',{name:'Owner details'})).toBeVisible();await expect(page.getByRole('menuitem',{name:'Add task'})).toHaveCount(0);
+await page.getByRole('menuitem',{name:'Follow-up tasks'}).click();
 await expect(page).toHaveURL(new RegExp(`parcel=${parcel}.*tab=tasks`));
 await expect(page.getByRole('tab',{name:'Tasks'})).toHaveAttribute('aria-selected','true');
 await expect(page.getByRole('tab',{name:'Tasks'})).toBeInViewport();
 await expect(page.getByRole('button',{name:'Favorite parcel'})).toHaveAttribute('aria-pressed','false');
-await expect(page.getByRole('textbox',{name:'Follow-up message'})).toBeVisible();
+await expect(page.getByRole('textbox',{name:'Follow-up message'})).toBeVisible();expect(providerPosts).toEqual([]);
 await page.screenshot({path:info.outputPath('02-nonfavorite-tasks-tab.png'),fullPage:true});
 await page.getByRole('link',{name:'Tasks',exact:true}).click();
 await expect(page.getByRole('heading',{name:'Tasks',exact:true})).toBeVisible();

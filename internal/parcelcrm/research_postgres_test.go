@@ -94,18 +94,31 @@ func TestResearchPrivateTransientAction(t *testing.T) {
 	if count != 0 || revision != after {
 		t.Fatalf("contact rows %d revision %d -> %d", count, revision, after)
 	}
+	if _, err := store.DB.Exec(t.Context(), `INSERT INTO parcel_owner_labels(parcel_id,out_of_state_mailing,entity_name_indicator,corporate_name_indicator,matched_suffix,matched_owner_line,classified_at) VALUES($1,'unknown','matched','not_detected','LLC',1,now())`, parcel); err != nil {
+		t.Fatal(err)
+	}
+	if got := request("GET", owner, "", "", ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"enabled":true`) {
+		t.Fatalf("entity research availability: %d %s", got.Code, got.Body.String())
+	}
+	c.Brave, err = bravesearch.NewClient(bravesearch.Config{BaseURL: provider.URL, APIKey: "synthetic-key"}, provider.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := request("POST", owner, body, contactsOrigin, "application/json"); got.Code != 200 || calls.Load() != 2 {
+		t.Fatalf("entity research: %d calls=%d", got.Code, calls.Load())
+	}
 	_, err = store.mutate(t.Context(), owner, parcel, "exclude", "", "not interested", after)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := request("POST", owner, body, contactsOrigin, "application/json"); got.Code != 409 || calls.Load() != 1 {
+	if got := request("POST", owner, body, contactsOrigin, "application/json"); got.Code != 409 || calls.Load() != 2 {
 		t.Fatalf("excluded %d calls=%d", got.Code, calls.Load())
 	}
 	if got := request("GET", owner, "", "", ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"enabled":false`) {
 		t.Fatalf("excluded availability: %d", got.Code)
 	}
 	c.Brave = nil
-	if got := request("POST", owner, body, contactsOrigin, "application/json"); got.Code != 409 || calls.Load() != 1 {
+	if got := request("POST", owner, body, contactsOrigin, "application/json"); got.Code != 409 || calls.Load() != 2 {
 		t.Fatalf("disabled %d calls=%d", got.Code, calls.Load())
 	}
 	_, err = store.mutate(t.Context(), owner, parcel, "remove", "", "", after+1)
@@ -115,7 +128,7 @@ func TestResearchPrivateTransientAction(t *testing.T) {
 	if got := request("GET", owner, "", "", ""); got.Code != 404 {
 		t.Fatalf("removed read %d", got.Code)
 	}
-	if got := request("POST", owner, body, contactsOrigin, "application/json"); got.Code != 404 || calls.Load() != 1 {
+	if got := request("POST", owner, body, contactsOrigin, "application/json"); got.Code != 404 || calls.Load() != 2 {
 		t.Fatalf("removed write %d calls=%d", got.Code, calls.Load())
 	}
 }
