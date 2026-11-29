@@ -5,7 +5,6 @@ import type { Contacts } from './ownerContacts';
 let {parcel,parcelAddress,cardExcluded=false}: {parcel:string;parcelAddress:string|null;cardExcluded?:boolean}=$props();
 let open=$state(false), loading=$state(false), contacts=$state<Contacts|null>(null), error=$state('');
 let lifetime=0, active=true, closeTimer:ReturnType<typeof setTimeout>|undefined, hoverTimer:ReturnType<typeof setTimeout>|undefined;
-const details=$derived(`/leads/owner?parcel=${encodeURIComponent(parcel)}`);
 const saved=$derived((contacts?.lookups ?? []).flatMap(lookup=>lookup.candidates ?? []));
 const shown=$derived(saved.slice(0,3));
 const omitted=$derived(saved.length-shown.length);
@@ -33,8 +32,7 @@ onMount(()=>()=>{active=false;lifetime++;stopClose();stopHover()});
    {#each shown as candidate}<div class="candidate"><strong>{candidate.full_name || [candidate.name?.first_name,candidate.name?.middle_name,candidate.name?.last_name].filter(Boolean).join(' ') || 'Unnamed candidate'} · Unreviewed</strong><p>Phones: {candidate.phones?.map(phone=>phone.number).join(' · ') || 'None returned'}</p><p>Emails: {candidate.emails?.join(' · ') || 'None returned'}</p></div>{/each}
    {#if omitted>0}<p>{omitted} more saved {omitted===1?'candidate':'candidates'} omitted.</p>{/if}
    {#if contacts.next}<p>Older saved history is on the details page.</p>{/if}
-  {/if}
-  <a href={details}>Owner details →</a></div>
+  {/if}</div>
  </Popover.Content></Popover.Positioner></Portal>
 </Popover>
 <style>
@@ -49,5 +47,4 @@ onMount(()=>()=>{active=false;lifetime++;stopClose();stopHover()});
 :global(.owner-popup p){margin:5px 0}
 :global(.owner-popup .hint){color:#f4c896}
 :global(.owner-popup .candidate){padding:7px 0;border-top:1px solid #525a62}
-:global(.owner-popup a){color:#85c5ff;text-decoration:underline}
 </style>

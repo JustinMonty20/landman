@@ -140,7 +140,7 @@ onMount(()=>{void load();return ()=>{active=false;posting?.controller.abort();re
       <label>Owner mailing line 1<input class="input" bind:value={line1} /></label><label>Owner mailing line 2<input class="input" bind:value={line2} /></label>
       <div class="fields"><label>City<input class="input" bind:value={city} /></label><label>State<input class="input" bind:value={mailState} /></label><label>Postal code<input class="input" bind:value={postal} /></label></div>
       <label>Results page (each page is a new search)<select class="select" bind:value={page}>{#each Array.from({length:10},(_,index)=>index+1) as number}<option value={number}>{number}</option>{/each}</select></label>
-      {#if uncertainty}{#key `${uncertainty.scope.epoch}:${uncertainty.requestId}`}<label class="warning"><input type="checkbox" checked={acknowledgedUncertainty} disabled={Boolean(posting)} onchange={(event)=>{if(!posting && uncertainty && !cardExcluded)acknowledged=event.currentTarget.checked?uncertainty:null}} /> A previous search is pending or uncertain. I reviewed saved history and accept that another search may incur a duplicate charge.</label>{/key}{/if}
+      {#if uncertainty}{#key `${uncertainty.scope.epoch}:${uncertainty.requestId}`}<label class="warning"><input class="checkbox" type="checkbox" checked={acknowledgedUncertainty} disabled={Boolean(posting)} onchange={(event)=>{if(!posting && uncertainty && !cardExcluded)acknowledged=event.currentTarget.checked?uncertainty:null}} /> A previous search is pending or uncertain. I reviewed saved history and accept that another search may incur a duplicate charge.</label>{/key}{/if}
       <button type="submit" class="btn btn-sm preset-filled-primary-500" disabled={!contacts.enabled || contacts.excluded || !validForm || !selectedOwner || !nameValid || !addressValid || Boolean(posting) || (recentUncertain && !acknowledgedUncertainty)}>Search person (paid)</button>
      </form>
      {#if !contacts.enabled || contacts.excluded || cardExcluded || !scope}<p role="status">{contacts.excluded || cardExcluded?'This lead is excluded. Restore it before searching.':!scope?'Reload saved history to review this lead before searching.':'Person search is unavailable.'}</p>{/if}
@@ -192,7 +192,7 @@ onMount(()=>{void load();return ()=>{active=false;posting?.controller.abort();re
 :global(.owner-details form){display:grid;gap:8px;margin:8px 0;max-width:680px}
 :global(.owner-details label){display:grid;gap:3px}
 :global(.owner-details .fields){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-:global(.owner-details .input),:global(.owner-details .select){width:100%;font-size:12px;background:#252a2f;color:white;border:1px solid #68747d;border-radius:5px;padding:6px}
+:global(.owner-details .input),:global(.owner-details .select){width:100%}
 :global(.owner-details .warning){display:flex;align-items:flex-start;gap:7px;color:#f4c896}
 :global(.owner-details .research-links),:global(.owner-details .lookup ul){padding-left:17px}
 :global(.owner-details li){margin:5px 0}

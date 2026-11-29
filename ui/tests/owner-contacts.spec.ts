@@ -41,16 +41,36 @@ async function postPerson(page:Page,popup:Locator){
 }
 async function openPopup(page:Page){await page.goto(`/leads/owner?parcel=${parcel}`);const popup=page.locator('.owner-details');await expect(popup.getByRole('heading',{name:'Owner details'})).toBeVisible();await expect(popup.getByRole('heading',{name:'Separate person search'})).toBeVisible();return {popup}}
 async function bounds(page:Page){await expect.poll(()=>page.locator('.owner-details').evaluate(el=>{const r=el.getBoundingClientRect();return r.x>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth&&Array.from(el.querySelectorAll('input,select,button,.candidate')).every(child=>{const c=child.getBoundingClientRect();return !c.width || c.left>=r.left+8&&c.right<=r.right-8})})).toBe(true)}
-test('saved contacts hover is bounded, read-only, and links to owner page',async ({page},info)=>{
+test('card menu owns navigation and saved contacts hover remains read-only',async ({page},info)=>{
  await page.emulateMedia({reducedMotion:'reduce'});const api=await fixture(page);
  const trigger=page.getByRole('button',{name:'Owner contacts'}).first();await expect(page.locator('.owner-popup').first()).toBeHidden();expect(api.calls).toHaveLength(0);
  await page.screenshot({path:info.outputPath('01-populated-board.png'),fullPage:true});
+ const card=page.locator('.card').filter({has:page.getByText('009845',{exact:true})});
+ await expect(card.getByRole('link',{name:/Owner details|Follow-up tasks/})).toHaveCount(0);
+ const menuTrigger=card.getByRole('button',{name:'Actions for parcel 009845'});
+ if(info.project.name==='tablet')await menuTrigger.tap();else await menuTrigger.click();
+ const menu=page.getByRole('menu');
+ await expect(menu.getByRole('menuitem',{name:'Owner details',exact:true})).toBeVisible();
+ await expect(menu.getByRole('menuitem',{name:'Follow-up tasks',exact:true})).toBeVisible();
+ await expect(menu.getByRole('menuitem',{name:'Add task'})).toHaveCount(0);
+ await expect.poll(()=>menu.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth&&[...el.querySelectorAll('[role="menuitem"]')].every(child=>{const c=child.getBoundingClientRect();return c.left>=r.left&&c.right<=r.right})})).toBe(true);
+ await page.screenshot({path:info.outputPath('01-board-menu.png'),fullPage:true});await menu.screenshot({path:info.outputPath('01-menu-crop.png')});
+ if(info.project.name==='tablet')await menu.getByRole('menuitem',{name:'Owner details'}).tap();else await menu.getByRole('menuitem',{name:'Owner details'}).click();
+ await expect(page).toHaveURL(`/leads/owner?parcel=${parcel}`);await expect(page.getByRole('heading',{name:'Owner details'})).toBeVisible();await page.screenshot({path:info.outputPath('03-owner-page.png'),fullPage:true});
+ await page.getByRole('tab',{name:'Brave Search'}).click();await expect(page.getByRole('heading',{name:'Business research'})).toBeVisible();await page.screenshot({path:info.outputPath('04-brave-tab.png'),fullPage:true});
+ await page.getByRole('link',{name:'Back to Leads'}).click();await expect(page).toHaveURL('/leads');
  await trigger.hover();const popup=page.locator('.owner-popup:visible');await expect(popup).toBeVisible();await expect(popup.getByText('555-0001',{exact:false})).toBeVisible();await expect(popup.getByText('alpha@example.test',{exact:false})).toBeVisible();await expect(popup.getByText('Unreviewed').first()).toBeVisible();await expect(popup.getByText('No saved contacts yet.')).toHaveCount(0);
  await expect(popup.getByRole('button',{name:'Search person (paid)'})).toHaveCount(0);await expect(popup.getByRole('button',{name:'Search business web'})).toHaveCount(0);
- await expect(popup.getByRole('link',{name:'Owner details'})).toHaveAttribute('href',`/leads/owner?parcel=${parcel}`);
+ await expect(popup.getByRole('link')).toHaveCount(0);
  await page.screenshot({path:info.outputPath('02-saved-hover.png')});await popup.screenshot({path:info.outputPath('02-hover-crop.png')});
- await popup.getByRole('link',{name:'Owner details'}).click();await expect(page).toHaveURL(`/leads/owner?parcel=${parcel}`);await expect(page.getByRole('heading',{name:'Owner details'})).toBeVisible();await page.screenshot({path:info.outputPath('03-owner-page.png'),fullPage:true});
- await page.getByRole('link',{name:'Back to Leads'}).click();await expect(page).toHaveURL('/leads');expect(api.calls.every(call=>call.method==='GET')).toBe(true);
+ expect(api.calls.every(call=>call.method==='GET')).toBe(true);
+});
+test('keyboard opens card menu and navigates to owner without a provider charge',async ({page},info)=>{
+ test.skip(info.project.name==='tablet','Keyboard navigation uses the desktop project; tablet checks touch navigation.');
+ const api=await fixture(page);const trigger=page.getByRole('button',{name:'Actions for parcel 009845'});
+ await trigger.focus();await page.keyboard.press('Enter');
+ await page.getByRole('menuitem',{name:'Owner details'}).press('Enter');
+ await expect(page).toHaveURL(`/leads/owner?parcel=${parcel}`);await expect(page.getByRole('heading',{name:'Owner details'})).toBeVisible();expect(api.calls.every(call=>call.method==='GET')).toBe(true);
 });
 test('hover opens by click or tap, stays in viewport and closes on Escape under both palettes',async ({page},info)=>{
  await fixture(page);const trigger=page.getByRole('button',{name:'Owner contacts'}).first();const popup=page.locator('.owner-popup:visible');
@@ -353,9 +373,8 @@ test('hover bounds saved candidates and reports omitted count',async ({page})=>{
 test('hover pointer transfer and keyboard focus retain saved popup',async ({page})=>{
  await fixture(page);await page.clock.install();const trigger=page.getByRole('button',{name:'Owner contacts'}).first();const popup=page.locator('.owner-popup:visible');
  await trigger.hover();await page.clock.fastForward(200);await expect(popup).toBeVisible();
- await popup.getByRole('link',{name:'Owner details'}).hover();await page.clock.fastForward(500);await expect(popup).toBeVisible();
+ await popup.getByText('Saved contacts',{exact:true}).hover();await page.clock.fastForward(500);await expect(popup).toBeVisible();
  await popup.getByRole('button',{name:'Close owner contacts'}).click();await expect(popup).toBeHidden();
  await page.getByRole('button',{name:'Actions for parcel 009845'}).first().focus();await page.keyboard.press('Tab');
- await expect(popup).toBeVisible();await expect(popup.getByRole('button',{name:'Close owner contacts'})).toBeFocused();await page.keyboard.press('Tab');await expect(popup.getByRole('link',{name:'Owner details'})).toBeFocused();
- await page.keyboard.press('Escape');await expect(popup).toBeHidden();
+ await expect(popup).toBeVisible();await expect(popup.getByRole('button',{name:'Close owner contacts'})).toBeFocused();await expect(popup.getByRole('link')).toHaveCount(0);
 });
