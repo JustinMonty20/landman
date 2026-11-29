@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestOwnerLabelsBackfillAcrossBatches(t *testing.T) {
+func TestOwnerLabelsBackfillUpgradesLegacyRowsAcrossBatches(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		t.Fatal("DATABASE_URL required")
@@ -36,7 +36,6 @@ func TestOwnerLabelsBackfillAcrossBatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Exec(context.Background(), `DELETE FROM parcels WHERE source_parcel_id LIKE $1||'%'`, prefix)
-	// Upgrade existing label rows, not just parcels that have never had a label.
 	_, err = pool.Exec(ctx, `INSERT INTO parcel_owner_labels(parcel_id,out_of_state_mailing,entity_name_indicator,corporate_name_indicator,classified_at)
  SELECT id,'unknown','not_detected','not_detected',now() FROM parcels WHERE source_parcel_id LIKE $1||'%'`, prefix)
 	if err != nil {

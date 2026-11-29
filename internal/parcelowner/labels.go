@@ -48,9 +48,8 @@ func value(s *string) string {
 	return strings.TrimSpace(*s)
 }
 
-// estateHeirsTerm inspects complete words on one current-owner line only.
-func estateHeirsTerm(name string) string {
-	words := strings.FieldsFunc(strings.ToUpper(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+func estateHeirsTerm(ownerLine string) string {
+	words := strings.FieldsFunc(strings.ToUpper(ownerLine), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r) })
 	best := ""
 	for i, word := range words {
 		if word == "HEIR" || word == "HEIRS" {

@@ -103,6 +103,12 @@ func TestOwnerLabelsRefreshRollbackAndConstraints(t *testing.T) {
 	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT invalid_owner_label`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = tx.Exec(ctx, `UPDATE parcel_owner_labels SET classifier_version=0,estate_heirs_name_indicator='matched',estate_heirs_matched_term='HEIR',estate_heirs_owner_line=1 WHERE parcel_id=$1`, id); err == nil {
+		t.Fatal("accepted version-zero positive")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT invalid_owner_label`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = tx.Exec(ctx, `UPDATE parcel_owner_labels SET estate_heirs_name_indicator='matched' WHERE parcel_id=$1`, id); err == nil {
 		t.Fatal("accepted matched estate without evidence")
 	}

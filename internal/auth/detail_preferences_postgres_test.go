@@ -83,7 +83,31 @@ func TestCurrentParcelOwnerRead(t *testing.T) {
 		t.Fatalf("missing parcel: %d", r.Code)
 	}
 	r := f.request("GET", endpoint, cookie)
-	if r.Code != 200 || !strings.Contains(r.Body.String(), `"current_name_1":"County One"`) || !strings.Contains(r.Body.String(), `"current_name_2":"County Two"`) || !strings.Contains(r.Body.String(), "Private mailing line") {
-		t.Fatalf("owner response %d %s", r.Code, r.Body.String())
+	if r.Code != 200 || !strings.Contains(r.Body.String(), `"current_name_1":"County One"`) || !strings.Contains(r.Body.String(), `"current_name_2":"County Two"`) || !strings.Contains(r.Body.String(), "Private mailing line") || !strings.Contains(r.Body.String(), `"estate_heirs_name_indicator":null`) {
+		t.Fatalf("unclassified owner response %d %s", r.Code, r.Body.String())
+	}
+	_, err = f.pool.Exec(t.Context(), `INSERT INTO parcel_owner_labels(parcel_id,out_of_state_mailing,entity_name_indicator,corporate_name_indicator,classified_at) VALUES($1,'unknown','not_detected','not_detected',now())`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r = f.request("GET", endpoint, cookie); r.Code != 200 || !strings.Contains(r.Body.String(), `"estate_heirs_name_indicator":null`) || !strings.Contains(r.Body.String(), `"estate_heirs_matched_term":null`) {
+		t.Fatalf("legacy owner response %d %s", r.Code, r.Body.String())
+	}
+	if _, err = f.pool.Exec(t.Context(), `UPDATE parcel_owner_labels SET classifier_version=1 WHERE parcel_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if r = f.request("GET", endpoint, cookie); r.Code != 200 || !strings.Contains(r.Body.String(), `"estate_heirs_name_indicator":"unknown"`) || !strings.Contains(r.Body.String(), `"estate_heirs_matched_term":null`) {
+		t.Fatalf("classified unknown owner response %d %s", r.Code, r.Body.String())
+	}
+	_, err = f.pool.Exec(t.Context(), `UPDATE parcels SET current_name_2='Doe HEIRS' WHERE id=$1`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.pool.Exec(t.Context(), `UPDATE parcel_owner_labels SET estate_heirs_name_indicator='matched',estate_heirs_matched_term='HEIRS',estate_heirs_owner_line=2 WHERE parcel_id=$1`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r = f.request("GET", endpoint, cookie); r.Code != 200 || !strings.Contains(r.Body.String(), `"current_name_2":"Doe HEIRS"`) || !strings.Contains(r.Body.String(), `"estate_heirs_name_indicator":"matched"`) || !strings.Contains(r.Body.String(), `"estate_heirs_matched_term":"HEIRS"`) || !strings.Contains(r.Body.String(), `"estate_heirs_owner_line":2`) {
+		t.Fatalf("matched owner response %d %s", r.Code, r.Body.String())
 	}
 }

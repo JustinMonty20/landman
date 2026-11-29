@@ -8,7 +8,7 @@ ALTER TABLE parcel_owner_labels
     (estate_heirs_name_indicator = 'matched' AND estate_heirs_matched_term IS NOT NULL AND estate_heirs_owner_line IS NOT NULL AND estate_heirs_matched_term IN ('ESTATE OF','ESTATE','HEIR','HEIRS') AND estate_heirs_owner_line IN (1,2))
     OR (estate_heirs_name_indicator IN ('not_detected','unknown') AND estate_heirs_matched_term IS NULL AND estate_heirs_owner_line IS NULL)
   ),
-  ADD CONSTRAINT owner_classifier_version CHECK (classifier_version IN (0,1));
+  ADD CONSTRAINT owner_classifier_version CHECK (classifier_version = 1 OR (classifier_version = 0 AND estate_heirs_name_indicator = 'unknown' AND estate_heirs_matched_term IS NULL AND estate_heirs_owner_line IS NULL));
 CREATE INDEX parcel_owner_labels_estate_heirs_matched ON parcel_owner_labels(parcel_id) WHERE estate_heirs_name_indicator='matched';
 
 -- +goose Down

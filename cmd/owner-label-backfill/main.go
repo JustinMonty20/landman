@@ -18,7 +18,14 @@ func main() {
 		log.Fatal("DATABASE_URL required")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if config.MaxConns < 2 {
+		log.Fatal("owner-label-backfill requires pool_max_conns >= 2 (job runner reserves one connection)")
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		log.Fatal(err)
 	}

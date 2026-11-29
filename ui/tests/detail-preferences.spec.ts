@@ -20,7 +20,7 @@ test('saved compact groups persist across parcels and reload, including empty se
     }
     return route.fulfill({ json: { fields: stored } });
   });
-  await page.route('**/api/me/parcel-owner/*', route => { requests.push(new URL(route.request().url()).pathname); return route.fulfill({ json: { current_name_1: 'County Owner', current_name_2: null, mailing_line_1: 'PO Box 9', mailing_city: 'Monroe', mailing_state: 'NC', mailing_postal_code: '28110' } }); });
+  await page.route('**/api/me/parcel-owner/*', route => { requests.push(new URL(route.request().url()).pathname); return route.fulfill({ json: { current_name_1: 'County Owner', current_name_2: null, estate_heirs_name_indicator: 'not_detected', estate_heirs_matched_term: null, estate_heirs_owner_line: null, mailing_line_1: 'PO Box 9', mailing_city: 'Monroe', mailing_state: 'NC', mailing_postal_code: '28110' } }); });
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname;
     requests.push(path);

@@ -23,6 +23,8 @@ func TestEstateHeirsCurrentNames(t *testing.T) {
 		{"real estate with independent term", "Real Estate / Jane Estate", "", "matched", "ESTATE", 1},
 		{"real estate with heir", "Real Estate and HEIR", "", "matched", "HEIR", 1},
 		{"substrings", "ESTATES HEIRLOOM", "", "not_detected", "", 0},
+		{"decomposed substring", "ESTATE\u0301S", "", "not_detected", "", 0},
+		{"composed substring", "ESTATÉS", "", "not_detected", "", 0},
 		{"not verified abbreviations", "EST. TTEE ET AL", "", "not_detected", "", 0},
 		{"trust alone", "Doe Family Trust", "", "not_detected", "", 0},
 		{"ordinary", "Jane Doe", "", "not_detected", "", 0},

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const origin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
-const ids = ['a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000003'];
+const ids = ['a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000004'];
 const parcels = ids.map((id, index) => ({ id, parcel_number: `PIN-${index + 1}`, address: `Fixture Lane ${index + 1}` }));
 
 test('combined Owner filter, chip removal, and current-name evidence', async ({ page }, testInfo) => {
@@ -14,7 +14,10 @@ test('combined Owner filter, chip removal, and current-name evidence', async ({ 
   });
   await page.route('**/api/me', route => route.fulfill({ json: { id: ids[0], email: 'buyer@example.test', name: 'Fixture Buyer' } }));
   await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['owner_name'] } }));
-  await page.route('**/api/me/parcel-owner/*', route => route.fulfill({ json: { current_name_1: 'Jane Doe', current_name_2: 'Estate OF Jane Doe' } }));
+  await page.route('**/api/me/parcel-owner/*', route => {
+    const index = ids.findIndex(id => route.request().url().endsWith(id));
+    return route.fulfill({ json: { current_name_1: 'Jane Doe', current_name_2: index === 0 ? 'Estate OF Jane Doe' : 'Jane Smith', estate_heirs_name_indicator: ['matched', 'unknown', null, 'not_detected'][index], estate_heirs_matched_term: index === 0 ? 'ESTATE OF' : null, estate_heirs_owner_line: index === 0 ? 2 : null } });
+  });
   await page.route('**/api/v1/**', route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/v1/parcels/soil-types') return route.fulfill({ json: { items: [] } });
@@ -30,7 +33,7 @@ test('combined Owner filter, chip removal, and current-name evidence', async ({ 
     }
     if (ids.some(id => url.pathname === `/api/v1/parcels/${id}`)) {
       const index = ids.findIndex(id => url.pathname.endsWith(id));
-      return route.fulfill({ json: { parcel: { parcel_number: parcels[index].parcel_number, address: parcels[index].address, mapped_acres: '1', updated_at: '2026-01-01' }, location: null, source: 'synthetic fixture', source_parcel_id: `fixture-${index}`, owner_labels: index === 0 ? { estate_heirs_name_indicator: 'matched', estate_heirs_matched_term: 'ESTATE OF', estate_heirs_owner_line: 2 } : index === 1 ? { estate_heirs_name_indicator: 'unknown', estate_heirs_matched_term: null, estate_heirs_owner_line: null } : null, sales: [] } });
+      return route.fulfill({ json: { parcel: { parcel_number: parcels[index].parcel_number, address: parcels[index].address, mapped_acres: '1', updated_at: '2026-01-01' }, location: null, source: 'synthetic fixture', source_parcel_id: `fixture-${index}`, owner_labels: { estate_heirs_name_indicator: 'matched', estate_heirs_matched_term: 'HEIRS', estate_heirs_owner_line: 1 }, sales: [] } });
     }
     return route.abort();
   });
@@ -59,6 +62,7 @@ test('combined Owner filter, chip removal, and current-name evidence', async ({ 
   const panel = page.getByRole('region', { name: 'Parcel evidence' });
   await expect(panel.getByRole('region', { name: 'Ownership and sales' })).toContainText('Estate OF Jane Doe');
   await expect(panel.getByRole('region', { name: 'Ownership and sales' })).toContainText('ESTATE OF on current owner line 2');
+  await expect(panel.getByRole('region', { name: 'Ownership and sales' })).not.toContainText('HEIRS on current owner line 1');
   await expect(panel.getByRole('region', { name: 'Ownership and sales' })).toContainText('not verified probate, inheritance, death, or seller motivation');
   await page.screenshot({ path: testInfo.outputPath('02-name-evidence.png'), fullPage: true });
   await panel.getByRole('button', { name: 'Close parcel details' }).click();
@@ -68,5 +72,9 @@ test('combined Owner filter, chip removal, and current-name evidence', async ({ 
   await panel.getByRole('button', { name: 'Close parcel details' }).click();
   await page.getByRole('button', { name: /PIN-3 · Fixture Lane 3/ }).click();
   await expect(panel.getByRole('region', { name: 'Ownership and sales' })).toContainText('Not classified');
+  await expect(panel.getByRole('region', { name: 'Ownership and sales' })).not.toContainText('current owner line');
+  await panel.getByRole('button', { name: 'Close parcel details' }).click();
+  await page.getByRole('button', { name: /PIN-4 · Fixture Lane 4/ }).click();
+  await expect(panel.getByRole('region', { name: 'Ownership and sales' })).toContainText('not_detected');
   await expect(panel.getByRole('region', { name: 'Ownership and sales' })).not.toContainText('current owner line');
 });

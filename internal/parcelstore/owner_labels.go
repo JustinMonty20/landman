@@ -34,7 +34,7 @@ func BackfillOwnerLabels(ctx context.Context, pool *pgxpool.Pool) (int64, int64,
 	for {
 		tx, err := pool.Begin(ctx)
 		if err != nil {
-			return 0, 0, err
+			return processed, 0, fmt.Errorf("begin owner-label backfill batch: %w", err)
 		}
 		rows, err := tx.Query(ctx, `SELECT p.id::text,p.current_name_1,p.current_name_2,p.mailing_state FROM parcels p
  WHERE p.county_id='union' AND p.source_name='union_county_gis'
@@ -42,7 +42,7 @@ func BackfillOwnerLabels(ctx context.Context, pool *pgxpool.Pool) (int64, int64,
  ORDER BY p.id LIMIT 500 FOR UPDATE OF p`)
 		if err != nil {
 			_ = tx.Rollback(ctx)
-			return 0, 0, err
+			return processed, 0, fmt.Errorf("select owner-label backfill batch: %w", err)
 		}
 		type input struct {
 			id                  models.ParcelID
@@ -53,30 +53,33 @@ func BackfillOwnerLabels(ctx context.Context, pool *pgxpool.Pool) (int64, int64,
 			var item input
 			err = rows.Scan(&item.id, &item.name1, &item.name2, &item.state)
 			if err != nil {
+				err = fmt.Errorf("scan owner-label backfill parcel %s: %w", item.id, err)
 				break
 			}
 			batch = append(batch, item)
 		}
-		if err == nil {
-			err = rows.Err()
+		if err == nil && rows.Err() != nil {
+			err = fmt.Errorf("read owner-label backfill batch: %w", rows.Err())
 		}
 		rows.Close()
 		if err == nil {
 			for _, item := range batch {
 				err = saveOwnerLabels(ctx, tx, item.id, models.ParcelOwner{CurrentName1: item.name1, CurrentName2: item.name2}, models.ParcelAddress{State: item.state})
 				if err != nil {
-					err = fmt.Errorf("parcel %s: %w", item.id, err)
+					err = fmt.Errorf("classify owner-label backfill parcel %s: %w", item.id, err)
 					break
 				}
 			}
 		}
 		if err == nil {
-			err = tx.Commit(ctx)
+			if commitErr := tx.Commit(ctx); commitErr != nil {
+				err = fmt.Errorf("commit owner-label backfill batch: %w", commitErr)
+			}
 		} else {
 			_ = tx.Rollback(ctx)
 		}
 		if err != nil {
-			return 0, 0, fmt.Errorf("backfill owner labels: %w", err)
+			return processed, 0, fmt.Errorf("backfill owner labels: %w", err)
 		}
 		processed += int64(len(batch))
 		if len(batch) > 0 {
@@ -95,5 +98,8 @@ func BackfillOwnerLabels(ctx context.Context, pool *pgxpool.Pool) (int64, int64,
 	if err == nil && total != labeled {
 		err = fmt.Errorf("owner labels incomplete: %d of %d", labeled, total)
 	}
-	return processed, total, err
+	if err != nil {
+		return processed, total, fmt.Errorf("verify owner-label backfill coverage: %w", err)
+	}
+	return processed, total, nil
 }

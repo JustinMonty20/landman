@@ -10,7 +10,7 @@ type Soil = { calculated_at?: string; available: boolean; reason?: string; total
 type Freshness = { stale: boolean; reasons: string[]; source_fetched_at: string | null; refresh_failed_at: string | null };
 type Zoning = { available: boolean; unmapped_acres: number; zones: { jurisdiction: string; district_code: string | null; description?: string | null; case_reference?: string | null; area: { acres: number } }[]; jurisdictions: { name: string | null }[]; freshness: Freshness };
 type Roads = { available: boolean; state: string; distance_feet: number | null; ties: { name?: string | null; Name?: string | null; status?: string | null; Status?: string | null }[]; freshness: Freshness };
-type Owner = { current_name_1: string | null; current_name_2: string | null; mailing_line_1?: string | null; mailing_line_2?: string | null; mailing_city?: string | null; mailing_state?: string | null; mailing_postal_code?: string | null };
+type Owner = { current_name_1: string | null; current_name_2: string | null; estate_heirs_name_indicator: string | null; estate_heirs_matched_term: string | null; estate_heirs_owner_line: number | null; mailing_line_1?: string | null; mailing_line_2?: string | null; mailing_city?: string | null; mailing_state?: string | null; mailing_postal_code?: string | null };
 let facts = $state<Section<Facts>>({ status: 'loading' });
 let owner = $state<Section<Owner>>({ status: 'loading' });
 let tax = $state<Section<Tax>>({ status: 'loading' });
@@ -81,9 +81,9 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
   {#if has('owner_name') || has('entity_indicator') || has('sale_count')}{@render status(facts)}{/if}
   <dl>
     {#if has('owner_name') && owner.status === 'ready'}<dt>Owner name</dt><dd>{[owner.data.current_name_1, owner.data.current_name_2].filter(Boolean).join(' · ') || 'Not recorded'}</dd>{/if}
-    {#if has('owner_name') && facts.status === 'ready'}
+    {#if has('owner_name') && owner.status === 'ready'}
       <dt>Estate / heirs name signal</dt>
-      <dd>{facts.data.owner_labels?.estate_heirs_name_indicator ?? 'Not classified'}{#if facts.data.owner_labels?.estate_heirs_name_indicator === 'matched' && facts.data.owner_labels.estate_heirs_matched_term && facts.data.owner_labels.estate_heirs_owner_line} · {facts.data.owner_labels.estate_heirs_matched_term} on current owner line {facts.data.owner_labels.estate_heirs_owner_line}{/if}. Name text only; not verified probate, inheritance, death, or seller motivation.</dd>
+      <dd>{owner.data.estate_heirs_name_indicator ?? 'Not classified'}{#if owner.data.estate_heirs_name_indicator === 'matched' && owner.data.estate_heirs_matched_term && owner.data.estate_heirs_owner_line} · {owner.data.estate_heirs_matched_term} on current owner line {owner.data.estate_heirs_owner_line}{/if}. Name text only; not verified probate, inheritance, death, or seller motivation.</dd>
     {/if}
     {#if has('owner_mailing') && owner.status === 'ready'}<dt>Owner mailing address</dt><dd>{[owner.data.mailing_line_1, owner.data.mailing_line_2, owner.data.mailing_city, owner.data.mailing_state, owner.data.mailing_postal_code].filter(Boolean).join(', ') || 'Not recorded'}</dd>{/if}
     {#if has('sale_count') && facts.status === 'ready'}
