@@ -288,13 +288,18 @@ test('a history GET begun before research 404 cannot resurrect removed lead; fre
  const postStarted=page.waitForRequest(request=>request.method()==='POST' && request.url().endsWith(`/favorites/${parcel}/research`));
  await popup.getByRole('button',{name:'Search business web'}).click();await postStarted;
  const removed=page.locator('.owner-popup:visible');await expect(removed.getByRole('alert')).toContainText('no longer a saved lead');
+ const reload=removed.getByRole('button',{name:'Reload saved history'});
+ await reload.focus();await expect(reload).toBeFocused();
  const oldCompleted=page.waitForResponse(response=>response.url().includes('cursor=') && response.url().includes(`/favorites/${parcel}/contacts`));
  release();await oldCompleted;
  await expect(removed.getByRole('button',{name:'Search person (paid)'})).toHaveCount(0);
  await expect(removed.getByRole('button',{name:'Search business web'})).toHaveCount(0);
+ const readsBeforeFresh=api.reads;
  await bounds(page);await page.screenshot({path:info.outputPath('01-removed-after-old-get.png')});
+ await removed.screenshot({path:info.outputPath('01-removed-popup-crop.png')});
+ expect(api.reads).toBe(readsBeforeFresh);
  api.setSource({...source,owner_1:'New County Owner',mailing:{...source.mailing,line1:'91 Fresh Mail Road'},fingerprint:'c'.repeat(64)});
- await removed.getByRole('button',{name:'Reload saved history'}).click();
+ await reload.click();
  await expect(popup.locator('section.source [role="status"]')).toContainText('Recorded owner or mailing address changed');
  await expect(popup.getByRole('textbox',{name:'First name'})).toBeEmpty();
  await expect(popup.getByRole('textbox',{name:'Last name'})).toBeEmpty();
@@ -302,7 +307,10 @@ test('a history GET begun before research 404 cannot resurrect removed lead; fre
  await expect(popup.getByRole('textbox',{name:'Research query'})).toHaveValue(/New County Owner/);
  await expect(popup.getByRole('button',{name:'Search business web'})).toBeEnabled();
  await expect(popup.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();
+ await popup.locator('section.source').scrollIntoViewIfNeeded();
  await bounds(page);await page.screenshot({path:info.outputPath('02-fresh-blank-review.png')});
+ await popup.screenshot({path:info.outputPath('02-fresh-popup-crop.png')});
+ expect(api.reads).toBeGreaterThan(readsBeforeFresh);
  expect(api.calls.filter(call=>call.method==='POST')).toHaveLength(0);
 });
 

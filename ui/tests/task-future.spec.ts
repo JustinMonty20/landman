@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
 
 test.use({timezoneId:'America/New_York'});
-const origin='http://127.0.0.1:5174';
+const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const parcel='33333333-3333-4333-8333-333333333333';
 const task='44444444-4444-4444-8444-444444444444';
 const old={id:task,parcel_id:parcel,parcel_number:'009845',message:'Original reminder',due_at:'2030-12-07T12:00:00-05:00',timezone:'America/New_York',status:'open',reminder_state:'missed',revision:1,schedule_version:1};
@@ -92,12 +92,19 @@ test('fold keeps future offset and rejects past offset; skipped local time canno
  await offsets.selectOption('2030-11-03T01:30:00-05:00');await expect(pane.getByRole('button',{name:'Create task'})).toBeEnabled();
  await pane.getByRole('textbox',{name:'Due date'}).fill('2031-03-09');popup=await choose(page,'2','30','AM');await expect(popup.getByRole('button',{name:'Set time'})).toBeDisabled();
 });
-test('calendar minimum moves to the next local day at midnight',async({page})=>{
- await fixture(page,false,'2030-12-09T04:59:59Z');const pane=page.getByRole('region',{name:'Parcel follow-up tasks'});
+test('calendar minimum moves to the next local day at midnight',async({page},info)=>{
+ await fixture(page,false,'2030-12-09T04:55:00Z');
+ const pane=page.getByRole('region',{name:'Parcel follow-up tasks'});
  await pane.getByRole('textbox',{name:'Due date'}).fill('2030-12-08');await expect(pane.getByRole('alert')).toHaveCount(0);
- await pane.getByRole('button',{name:'Choose due date'}).click();await expect(page.locator('.calendar-popup').getByText('8',{exact:true})).not.toHaveAttribute('data-disabled','');
+ await pane.getByRole('button',{name:'Choose due date'}).click();const calendar=page.locator('.calendar-popup');
+ await expect(calendar.getByText('8',{exact:true})).not.toHaveAttribute('data-disabled','');
+ await controlContainment(page);await containment(calendar,'[data-scope="date-picker"][data-part="view-control"] *, th, [data-part="table-cell-trigger"], button');
+ await page.clock.pauseAt('2030-12-09T04:59:59Z');
+ await page.screenshot({path:info.outputPath('01-today-enabled.png')});await calendar.screenshot({path:info.outputPath('01-calendar-crop.png')});
  await page.clock.fastForward(2_000);await expect(pane.getByRole('alert')).toContainText('Choose today or a future date');
- await expect(page.locator('.calendar-popup').getByText('8',{exact:true})).toHaveAttribute('data-disabled','');
+ await expect(calendar.getByText('8',{exact:true})).toHaveAttribute('data-disabled','');
+ await containment(calendar,'[data-scope="date-picker"][data-part="view-control"] *, th, [data-part="table-cell-trigger"], button');
+ await page.screenshot({path:info.outputPath('02-yesterday-disabled.png')});await calendar.screenshot({path:info.outputPath('02-calendar-crop.png')});
 });
 test('an open time popup invalidates Set time when the clock passes its minute',async({page})=>{
  await fixture(page);await page.getByRole('textbox',{name:'Due date'}).fill('2030-12-08');
