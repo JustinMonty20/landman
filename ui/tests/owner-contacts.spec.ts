@@ -1,4 +1,4 @@
-import {expect,test,type Page} from '@playwright/test';
+import {expect,test,type Page,type Locator} from '@playwright/test';
 const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const parcel='33333333-3333-4333-8333-333333333333';
 const state='11111111-1111-4111-8111-111111111111';
@@ -8,7 +8,7 @@ const candidate=(id:string)=>({source_id:id,full_name:id==='alpha'?'Ada Fixture'
 const lookup=(id:string,status:string,candidates:ReturnType<typeof candidate>[]=[],fingerprint='a'.repeat(64))=>({id,request_id:id,status,snapshot:{...source,fingerprint,recorded_owner:'Fixture Holdings LLC',owner_slot:1,submitted_address:source.mailing,page:1,provider:'enformion'},created_at:'2025-01-01T12:00:00Z',finished_at:'2025-01-01T12:00:01Z',candidates});
 const current=lookup('stored','success',[candidate('alpha'),candidate('beta')],'b'.repeat(64));
 test.use({video:'on'});
-async function fixture(page:Page,opts:{enabled?:boolean;excluded?:boolean;removed?:boolean;history?:ReturnType<typeof lookup>[];research?:boolean}={}){
+async function fixture(page:Page,opts:{enabled?:boolean;excluded?:boolean;removed?:boolean;history?:ReturnType<typeof lookup>[];research?:boolean;postGate?:Promise<void>}={}){
  const calls:{method:string;url:string;body?:Record<string,unknown>}[]=[];
  let removed=opts.removed??false,readSource=source,boardExcluded=opts.excluded??false;
  await page.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin || /^\/(api|auth)(\/|$)/.test(url.pathname))return route.abort();return route.continue()});
@@ -18,8 +18,9 @@ async function fixture(page:Page,opts:{enabled?:boolean;excluded?:boolean;remove
  await page.route('**/api/me/crm/board/*',route=>route.fulfill({json:{items:[{parcel_id:route.request().url().includes(state)?parcel:'44444444-4444-4444-8444-444444444444',parcel_number:route.request().url().includes(state)?'009845':'009846',address:'10 Fixture Situs Lane',state_id:route.request().url().includes(state)?state:states[1].id,revision:1,excluded:boardExcluded,exclusion_reason:boardExcluded?'Not a fit':'',favorited_at:'2025-01-01'}],next:''}}));
  await page.route('**/api/me/crm/tasks*',route=>route.fulfill({json:{items:[],next:''}}));
  let reads=0;
- await page.route(`**/api/me/favorites/${parcel}/contacts*`,route=>{
-  const request=route.request();calls.push({method:request.method(),url:request.url(),body:request.method()==='POST'?request.postDataJSON():undefined});
+ await page.route(`**/api/me/favorites/${parcel}/contacts*`,async route=>{
+  const request=route.request();if(request.method()==='POST')await opts.postGate;
+  calls.push({method:request.method(),url:request.url(),body:request.method()==='POST'?request.postDataJSON():undefined});
   if(removed)return route.fulfill({status:404});
   if(request.method()==='POST')return route.fulfill({json:{...lookup(`new-${calls.length}`,'success',[candidate('alpha')]),request_id:request.postDataJSON().request_id}});
   reads++;
@@ -33,6 +34,10 @@ async function fixture(page:Page,opts:{enabled?:boolean;excluded?:boolean;remove
  });
  await page.goto('/leads');await expect(page.getByText('009845').first()).toBeVisible();
  return {calls,get reads(){return reads},setSource(value:typeof source){readSource=value},setRemoved(value:boolean){removed=value},setBoardExcluded(value:boolean){boardExcluded=value}};
+}
+async function postPerson(page:Page,popup:Locator){
+ const response=page.waitForResponse(res=>res.url().endsWith(`/favorites/${parcel}/contacts`) && res.request().method()==='POST');
+ await popup.getByRole('button',{name:'Search person (paid)'}).click();expect((await response).status()).toBe(200);
 }
 async function openPopup(page:Page){const trigger=page.getByRole('button',{name:'Owner contacts'}).first();await trigger.hover();const popup=page.locator('.owner-popup').filter({has:page.getByText('Separate person search')});await expect(popup).toBeVisible();return {trigger,popup}}
 async function bounds(page:Page){await expect.poll(()=>page.locator('.owner-popup:visible').evaluate(el=>{const r=el.getBoundingClientRect();return r.x>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth&&Array.from(el.querySelectorAll('.popup-heading > *, .popup-body button, .popup-body input, .popup-body select, .candidate')).every(child=>{const c=child.getBoundingClientRect();return c.width===0||c.left>=r.left+9&&c.right<=r.right-9})})).toBe(true)}
@@ -67,15 +72,16 @@ test('closed trigger opens by click or tap; dark popup palette holds under light
  for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme,reducedMotion:'reduce'});if(info.project.name==='tablet')await trigger.tap();else await trigger.click();await expect(popup).toBeVisible();await expect(popup).toHaveCSS('background-color','rgb(48, 52, 56)');await bounds(page);await page.keyboard.press('Escape');await expect(popup).toBeHidden();await expect(trigger).toBeFocused()}
 });
 test('explicit research links and manual paid person action; reload never posts',async ({page,context})=>{
- const api=await fixture(page);const {popup}=await openPopup(page);
+ let release!:()=>void;const postGate=new Promise<void>(resolve=>release=resolve);
+ const api=await fixture(page,{postGate});const {popup}=await openPopup(page);
  await popup.getByRole('button',{name:'Use owner mailing address'}).click();await expect(popup.getByRole('textbox',{name:'Research query'})).toHaveValue(/4 County Mail Road/);await popup.getByRole('button',{name:'Use business name'}).click();expect(api.calls.every(call=>call.method==='GET')).toBe(true);
  await popup.getByRole('button',{name:'Search business web'}).click();const link=popup.getByRole('link',{name:'<b>Fixture filing</b>'});await expect(link).toHaveAttribute('target','_blank');await expect(link).toHaveAttribute('rel','noopener noreferrer');await expect(link).toHaveAttribute('href','https://example.test/filing');await expect(popup.getByText('<script>alert(1)</script> tenant, not owner')).toBeVisible();await expect(popup.getByRole('link',{name:'Unsafe link'})).toHaveCount(0);
  await context.route('https://example.test/filing',route=>route.fulfill({contentType:'text/html',body:'<title>Fixture source</title><main>Buyer reviews this page</main>'}));
  const tabPromise=context.waitForEvent('page');await link.click();const tab=await tabPromise;await expect(tab.getByText('Buyer reviews this page')).toBeVisible();await tab.close();
  const req=api.calls.filter(c=>c.method==='POST');expect(req).toHaveLength(1);expect(req[0].body?.query).toContain('Fixture Holdings LLC');
- await popup.getByRole('textbox',{name:'First name'}).fill('Ada');await popup.getByRole('textbox',{name:'Last name'}).fill('Fixture');await expect(popup.getByRole('textbox',{name:'Owner mailing line 1'})).toHaveValue('4 County Mail Road');await expect(popup.getByRole('button',{name:'Search person (paid)'})).toBeEnabled();await popup.getByRole('button',{name:'Search person (paid)'}).click();expect(api.calls.filter(c=>c.method==='POST')).toHaveLength(2);
+ await popup.getByRole('textbox',{name:'First name'}).fill('Ada');await popup.getByRole('textbox',{name:'Last name'}).fill('Fixture');await expect(popup.getByRole('textbox',{name:'Owner mailing line 1'})).toHaveValue('4 County Mail Road');await expect(popup.getByRole('button',{name:'Search person (paid)'})).toBeEnabled();const started=page.waitForRequest(req=>req.url().endsWith(`/favorites/${parcel}/contacts`) && req.method()==='POST');const finished=page.waitForResponse(res=>res.url().endsWith(`/favorites/${parcel}/contacts`) && res.request().method()==='POST');await popup.getByRole('button',{name:'Search person (paid)'}).click();await started;release();expect((await finished).status()).toBe(200);await expect(popup.locator('article.lookup')).toHaveCount(2);expect(api.calls.filter(c=>c.method==='POST')).toHaveLength(2);
  const person=api.calls.at(-1)!.body!;expect(person).toMatchObject({kind:'person',owner_slot:1,source_fingerprint:'a'.repeat(64),first_name:'Ada',last_name:'Fixture',address_line1:'4 County Mail Road',page:1,confirm_uncertain:false});expect(String(person.request_id)).toMatch(/^[0-9a-f-]{36}$/);expect(JSON.stringify(person)).not.toContain('10 Fixture Situs Lane');
- await popup.getByRole('combobox',{name:'Results page (each page is a new search)'}).selectOption('2');await popup.getByRole('button',{name:'Search person (paid)'}).click();const secondPerson=api.calls.at(-1)!.body!;expect(secondPerson).toMatchObject({page:2,kind:'person'});expect(secondPerson.request_id).not.toBe(person.request_id);
+ await popup.getByRole('combobox',{name:'Results page (each page is a new search)'}).selectOption('2');await postPerson(page,popup);await expect(popup.locator('article.lookup')).toHaveCount(3);expect(api.calls.filter(c=>c.method==='POST')).toHaveLength(3);const secondPerson=api.calls.at(-1)!.body!;expect(secondPerson).toMatchObject({page:2,kind:'person'});expect(secondPerson.request_id).not.toBe(person.request_id);
  await page.reload();await expect(page.getByRole('button',{name:'Owner contacts'}).first()).toBeVisible();expect(api.calls.filter(c=>c.method==='POST')).toHaveLength(3);
 });
 test('failure and uncertain history preserve older successes; disabled and removed favorite block paid actions',async ({page})=>{
@@ -87,7 +93,7 @@ test('failure and uncertain history preserve older successes; disabled and remov
 test('uncertain search requires an explicit duplicate-charge acknowledgement',async ({page})=>{
  const api=await fixture(page,{history:[lookup('uncertain','unknown'),current]});const {popup}=await openPopup(page);
  await popup.getByRole('textbox',{name:'First name'}).fill('Ada');await popup.getByRole('textbox',{name:'Last name'}).fill('Fixture');await expect(popup.getByRole('button',{name:'Search person (paid)'})).toBeDisabled();
- await popup.getByRole('checkbox',{name:/previous search is pending or uncertain/}).check();await popup.getByRole('button',{name:'Search person (paid)'}).click();const posted=api.calls.find(c=>c.method==='POST');expect(posted?.body).toMatchObject({confirm_uncertain:true,kind:'person'});
+ await popup.getByRole('checkbox',{name:/previous search is pending or uncertain/}).check();await postPerson(page,popup);const posted=api.calls.find(c=>c.method==='POST');expect(posted?.body).toMatchObject({confirm_uncertain:true,kind:'person'});
 });
 test('research failure retains prior links, unsafe links are blocked',async ({page},info)=>{
  const api=await fixture(page);const {popup}=await openPopup(page);await popup.getByRole('button',{name:'Search business web'}).click();await expect(popup.getByRole('link',{name:'<b>Fixture filing</b>'})).toBeVisible();
@@ -157,7 +163,7 @@ test('removed lead then re-saved under new owner never pairs old name with new s
  await popup.locator('section.source').scrollIntoViewIfNeeded();
  await page.screenshot({path:info.outputPath('04-rebound-source.png')});
  await popup.getByRole('textbox',{name:'First name'}).fill('New');await popup.getByRole('textbox',{name:'Last name'}).fill('Owner');
- await popup.getByRole('button',{name:'Search person (paid)'}).click();
+ await postPerson(page,popup);
  expect(api.calls.filter(call=>call.method==='POST').map(call=>call.body)).toEqual([expect.objectContaining({first_name:'New',last_name:'Owner',address_line1:'91 Fresh Mail Road',source_fingerprint:'c'.repeat(64)})]);
 });
 
@@ -173,7 +179,7 @@ test('each uncertain paid attempt requires a new acknowledgement after a lost re
  await expect(ack).not.toBeChecked();await expect(submit).toBeDisabled();
  await popup.getByRole('button',{name:'Reload saved history'}).click();await expect(ack).not.toBeChecked();
  expect(lostBodies).toHaveLength(1);expect(api.calls.filter(call=>call.method==='POST')).toHaveLength(0);
- await ack.check();await submit.click();await expect(popup.getByText('30 alpha Road').first()).toBeVisible();
+ await ack.check();await postPerson(page,popup);await expect(popup.getByText('30 alpha Road').first()).toBeVisible();await expect(popup.locator('article.lookup')).toHaveCount(3);
  const posts=api.calls.filter(call=>call.method==='POST');expect(posts).toHaveLength(1);
  expect([lostBodies[0].confirm_uncertain,posts[0].body?.confirm_uncertain]).toEqual([true,true]);expect(posts[0].body?.request_id).not.toBe(lostBodies[0].request_id);
 });
