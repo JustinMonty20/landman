@@ -414,6 +414,43 @@ test('hover does not move focus and a late closed-open read cannot overwrite a f
  expect(api.calls.every(call=>call.method==='GET')).toBe(true);
 });
 
+test('pointer exit does not restore a hover card over another card’s keyboard focus',async ({page},info)=>{
+ const api=await fixture(page);await page.clock.install();
+ const trigger=page.getByRole('button',{name:'Owner contacts'}).first();
+ const popup=page.locator('.owner-popup').first();
+ const otherCard=page.getByRole('button',{name:'Actions for parcel 009846'});
+ await otherCard.focus();await trigger.hover();await page.clock.runFor(120);
+ await expect(popup).toBeVisible();await expect(otherCard).toBeFocused();
+ await page.getByRole('heading',{name:'Leads',exact:true}).hover();await expect(otherCard).toBeFocused();
+ expect(await trigger.evaluate(el=>el.matches(':hover'))).toBe(false);
+ expect(await popup.evaluate(el=>el.matches(':hover'))).toBe(false);
+ await page.clock.runFor(350+32);await expect(popup).toBeHidden();
+ await page.clock.runFor(32);await expect(otherCard).toBeFocused();
+ await page.screenshot({path:info.outputPath('hover-exit-focus.png')});
+ expect(api.calls.filter(call=>call.method==='GET' && call.url.includes('/contacts'))).toHaveLength(1);
+});
+
+test('mixed pointer and keyboard dismissal cancels pending opens',async ({page},info)=>{
+ test.skip(info.project.name==='tablet','Keyboard tab order is verified on desktop; tablet verifies pointer and touch.');
+ const api=await fixture(page);await page.clock.install();
+ const trigger=page.getByRole('button',{name:'Owner contacts'}).first();
+ const popup=page.locator('.owner-popup').first();
+ const actions=page.getByRole('button',{name:'Actions for parcel 009845'});
+ const next=page.getByRole('link',{name:/View parcel/}).first();
+ for(const dismissal of ['Escape','Enter'] as const){
+  await actions.focus();await page.keyboard.press('Tab');
+  await expect(popup).toBeVisible();await expect(popup.getByRole('button',{name:'Close owner contacts'})).toBeFocused();
+  await trigger.hover();await page.keyboard.press(dismissal);
+  await expect(popup).toBeHidden();await page.clock.runFor(120+350+32);
+  await expect(popup).toBeHidden();await expect(trigger).toBeFocused();
+  await page.keyboard.press('Tab');await expect(next).toBeFocused();
+  await expect(popup).toBeHidden();
+ }
+ await page.screenshot({path:info.outputPath('mixed-dismissed.png')});
+ expect(api.calls.filter(call=>call.method==='GET' && call.url.includes('/contacts'))).toHaveLength(2);
+ expect(api.calls.every(call=>call.method==='GET')).toBe(true);
+});
+
 test('keyboard dismissal restores trigger without reopening and Tab advances',async ({page},info)=>{
  test.skip(info.project.name==='tablet','Keyboard tab order is verified on desktop; tablet verifies pointer and touch.');
  const api=await fixture(page);const trigger=page.getByRole('button',{name:'Owner contacts'}).first();const popup=page.locator('.owner-popup').first();
