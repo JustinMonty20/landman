@@ -399,6 +399,13 @@ func TestContactEntityLabelGuardsPaidClaims(t *testing.T) {
 			if len(metadata.Lookups) == 0 {
 				t.Fatal("entity history not readable")
 			}
+			provider := c.Client
+			c.Client = nil
+			withoutProvider := lookupRequest(fingerprint, "a1111111-1111-4111-8111-000000000099")
+			if got := contactsHTTP(c, owner, parcel, "POST", withoutProvider); got.Code != 409 || calls.Load() != before || !strings.Contains(got.Body.String(), "entity owner") {
+				t.Fatalf("entity rejection without provider: %d calls=%d", got.Code, calls.Load())
+			}
+			c.Client = provider
 		} else if result.Code != 200 || calls.Load() != before+1 {
 			t.Fatalf("nonentity paid claim label=%s status=%d calls=%d", label, result.Code, calls.Load())
 		}
