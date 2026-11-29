@@ -85,3 +85,23 @@ Did not run `./landman run union.gis.parcels` or `./landman run union.gis.soil`.
 ## Live proof
 
 On 2026-11-15 at 11:13:08Z, bare `./landman` against `landman-verify-postgis` fetched 118202 parcel records in 1m0s. Stdout was empty. `union.gis.parcels` and `union.gis.soil` recorded `full_scan` `success` with zero quarantine. `union.soil.screening` recorded `interrupted` at 11:23:08Z with `timeout: context deadline exceeded`. Probe pages were 510 ms and 969 ms. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. `./landman reprocess union.gis.parcels --limit 1` then exited 0 with empty output and no parcel fetch. Its parcel attempt was `reprocess` `success` with processed 0, and screening recorded `success`. Evidence is `artifacts/verify/20261115T111044-10364`, which is gitignored.
+
+## Out-of-scope decision
+
+Did not edit `.cursor/skills/verify-landman-api` or `.cursor/skills/verify-landman-ui`. Their test lists omit the research and contact tests. This pass may edit `.cursor/skills/verify-landman/` only. The router now names the routes, the blank-key behavior, and the extra test commands.
+
+## Out-of-scope decision
+
+Did not refresh `seed.sql`. After migrate to version 52, `check-schema` printed `schema: ok` and `check-loaded` printed `loaded: ok`. The capture header is still 2026-11-14T23:06:21Z.
+
+## Out-of-scope decision
+
+Left the CLI journey wording from the earlier pass. `live-gis.md` builds during setup, and one doctor block reads the goose version with the binary check. This pass does not reopen that map.
+
+## Skipped refactor
+
+Did not add a feature file under `verify-landman/`. The router already selects by package and path. A second feature map would repeat the API skill.
+
+## Live proof
+
+On 2026-11-29 at 01:34:28Z, `run-gis.sh` on `landman-verify-postgis` published soil (`11250` records, `success`) and parcels (`118206` records, `Parcel capture complete:`, `success`). The parcel command then interrupted `union.soil.screening` at 01:48:12Z during assessments with `timeout: context deadline exceeded`. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. Evidence is `artifacts/verify/20261129T013221Z-maintain`, which is gitignored.

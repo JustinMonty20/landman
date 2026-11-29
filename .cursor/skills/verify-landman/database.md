@@ -10,7 +10,7 @@ Select one database name before this block:
 - Parcel API: `export VERIFY_DB_NAME=landman_api_test_verify`
 - Tax or qualification: `export VERIFY_DB_NAME=landman_tax_integration`
 - Retained tax capture and replay: `export VERIFY_DB_NAME=taxworker_verify`
-- Private favorites and lead states: `export VERIFY_DB_NAME=landman_auth_test_verify`
+- Private favorites, lead states, business research, and owner contacts: `export VERIFY_DB_NAME=landman_auth_test_verify`
 - Parcel publication and replay: `export VERIFY_DB_NAME=landman_parceljob_test_verify`
 - Soil capture and replay: `export VERIFY_DB_NAME=soil_test_verify`
 - FEMA publication fixtures: `export VERIFY_DB_NAME=landman_api_test_fema`
