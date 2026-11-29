@@ -125,3 +125,7 @@ On 2026-11-29, a second `run-gis.sh` on a reset `landman-verify-postgis` migrate
 ## Product gap
 
 On 2026-11-29 a third `run-gis.sh` on `landman-verify-postgis` published 11250 soil polygons and 118206 parcels. Derived screening inside the parcel command then stopped during map unit areas with `context deadline exceeded`. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. Evidence is `artifacts/verify/20261129T013810Z-maintain`, which is gitignored.
+
+## CI
+
+Browser UI failed once on `2302b1f` while `ui/` matched green main `2dd8fb5`. `owner-contacts.spec.ts:278` timed out waiting for Reload saved history. The tablet project of `task-future.spec.ts:95` saw Sunday 2030-12-08 already disabled; the desktop project passed that test. The GitHub integration cannot rerun the job. This note retriggers the check. Product code stays unchanged.
