@@ -36,8 +36,19 @@ One combined `estate_heirs_name_indicator` uses `matched`, `not_detected`, or `u
 - [ ] Publish and index this signal in the canonical parcel transaction with a new migration. Backfill pre-extension label rows in bounded, restart-safe batches through a stable jobs.Runner job; no county request.
 - [ ] Share one predicate across authenticated list/count/map and show stored matched term and line by the owner name. One Owner checkbox **Estate / heirs** selects matched and combines with other filters using existing AND rules.
 - [ ] Verify name cases, constraints, stale/rollback/blank owner behavior, batches/rerun, cursor revisions, API combinations, browser chip and evidence with disposable fixtures.
+- [ ] Before release, inspect stored source examples for false positives. Record the sampled cases and matching limits. Fixture tests do not establish source accuracy or legal status.
 
-**Trust remains deferred separately.** Do not implement a trust signal or split estate/heirs controls in this extension. Earlier base-label checklists below are historical delivered work, not a second current-scope specification.
+### Deferred trust name signal
+
+Trust remains a separate planned signal. Do not implement it or split the estate and heirs controls in this extension. Preserve these rules for later authorized work:
+
+- Use `trust_name_indicator` with `matched`, `not_detected`, and `unknown`. Retain its matched term and current owner line separately from other signals. Do not copy full owner names into the label table.
+- Inspect each current owner line separately. Match whole words `TRUST`, `TRUSTEE`, and `TRUSTEES`. Prefer the longest matching term on a line, then line 1. Exclude substrings such as `TRUSTED` and `TRUSTING`. Require source evidence before adding abbreviations such as `TR` and `TTEE`.
+- Keep missing names unknown. A present name without a match is not_detected. Allow trust and estate or heirs signals to match independently. A trust term does not imply an entity or corporation. For example, `ACME TRUST LLC` can match trust and entity without matching corporation.
+- Clear old evidence when source fields change or become blank. Constrain evidence in storage and preserve atomic parcel publication, bounded stored-data classification, and API status distinctions.
+- Test both owner lines, punctuation, blank names, excluded substrings, abbreviations, and independent entity matches. A business can contain a trust term. A name match does not establish trust type, beneficiaries, or trustee authority.
+
+Earlier base-label checklists below are historical delivered work, not a second current-scope specification.
 
 ## Work and evidence
 
