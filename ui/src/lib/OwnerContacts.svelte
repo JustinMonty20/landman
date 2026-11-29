@@ -4,7 +4,8 @@ import { Popover, Portal } from '@skeletonlabs/skeleton-svelte';
 import type { Contacts } from './ownerContacts';
 let {parcel,parcelAddress,cardExcluded=false}: {parcel:string;parcelAddress:string|null;cardExcluded?:boolean}=$props();
 let open=$state(false), loading=$state(false), contacts=$state<Contacts|null>(null), error=$state('');
-let keyboardEntry=$state(false), restoreOnDismiss=$state(false), popupFocused=false, restoringFocus=false;
+let keyboardEntry=$state(false), restoreOnDismiss=$state(false), restoringFocus=false;
+let content:HTMLDivElement|undefined;
 let lifetime=0, active=true, closeTimer:ReturnType<typeof setTimeout>|undefined, hoverTimer:ReturnType<typeof setTimeout>|undefined;
 const saved=$derived((contacts?.lookups ?? []).flatMap(lookup=>lookup.candidates ?? []));
 const shown=$derived(saved.slice(0,3));
@@ -14,10 +15,11 @@ $effect(()=>{parcel;cardExcluded;untrack(()=>{lifetime++;contacts=null;error='';
 async function load(){if(loading)return;const current=lifetime;loading=true;error='';try{const response=await fetch(`/api/me/favorites/${encodeURIComponent(parcel)}/contacts`,{cache:'no-store'});if(!response.ok)throw new Error(response.status===404?'This parcel is no longer a saved lead.':'Could not load saved contacts.');const data:Contacts=await response.json();if(active && current===lifetime)contacts=data}catch(e){if(active && current===lifetime)error=e instanceof Error?e.message:'Could not load saved contacts.'}finally{if(active && current===lifetime)loading=false}}
 function stopClose(){if(closeTimer)clearTimeout(closeTimer);closeTimer=undefined}
 function stopHover(){if(hoverTimer)clearTimeout(hoverTimer);hoverTimer=undefined}
-function closeSoon(){stopClose();closeTimer=setTimeout(()=>{if(!popupFocused)opened(false)},350)}
+function ownsFocus(){return !!content?.contains(content.ownerDocument.activeElement)}
+function closeSoon(){stopClose();closeTimer=setTimeout(()=>{if(!ownsFocus())opened(false)},350)}
 function opened(value:boolean){
  if(open===value)return;
- if(!value){restoreOnDismiss=popupFocused;restoringFocus=popupFocused;stopHover()}
+ if(!value){restoreOnDismiss=ownsFocus();restoringFocus=restoreOnDismiss;stopHover()}
  open=value;stopClose();lifetime++;
  if(value){contacts=null;error='';loading=false;void load()}
  else{keyboardEntry=false;loading=false}
@@ -30,7 +32,7 @@ onMount(()=>()=>{active=false;lifetime++;stopClose();stopHover()});
 </script>
 <Popover {open} onOpenChange={({open:value})=>opened(value)} autoFocus={keyboardEntry} restoreFocus={restoreOnDismiss} positioning={{placement:'bottom-start',offset:{mainAxis:5},flip:true,slide:true,fitViewport:true,overflowPadding:10,strategy:'fixed'}}>
  <Popover.Trigger type="button" class="btn btn-sm preset-outlined-surface-300-700 owner-trigger" onpointerenter={()=>{stopClose();stopHover();if(!open)hoverTimer=setTimeout(()=>opened(true),120)}} onpointerleave={()=>{stopHover();closeSoon()}} onpointerdown={stopHover} onfocusin={focusEntered} onfocusout={()=>{restoringFocus=false}}>Owner contacts</Popover.Trigger>
- <Portal><Popover.Positioner class="owner-positioner"><Popover.Content class="owner-popup" onpointerenter={stopClose} onpointerleave={closeSoon} onfocusin={()=>{popupFocused=true}} onfocusout={(event)=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))popupFocused=false}} aria-label="Owner contacts">
+ <Portal><Popover.Positioner class="owner-positioner"><Popover.Content class="owner-popup" onpointerenter={(event)=>{content=event.currentTarget as HTMLDivElement;stopClose()}} onpointerleave={closeSoon} onfocusin={(event)=>{content=event.currentTarget as HTMLDivElement}} aria-label="Owner contacts">
   <header><Popover.Title>Saved contacts</Popover.Title><Popover.CloseTrigger type="button" class="btn btn-sm preset-outlined-surface-300-700 close" data-autofocus aria-label="Close owner contacts">×</Popover.CloseTrigger></header>
   <div class="popup-body"><p>Saved parcel · {parcelAddress || 'Address unavailable'}</p>
   {#if loading}<p role="status">Loading saved contacts…</p>{/if}

@@ -391,6 +391,39 @@ test('saved hover revalidates source on each open and clears contacts after remo
  expect(api.calls.every(call=>call.method==='GET')).toBe(true);
 });
 
+test('retry removes its focused button without trapping pointer dismissal or moving unrelated focus',async ({page},info)=>{
+ const api=await fixture(page);await page.clock.install();
+ let reads=0, retryStarted!:()=>void, release!:()=>void;
+ const retryRequest=new Promise<void>(resolve=>retryStarted=resolve);
+ const pending=new Promise<void>(resolve=>release=resolve);
+ await page.route(`**/api/me/favorites/${parcel}/contacts*`,async route=>{
+  if(route.request().method()!=='GET')return route.fallback();
+  if(++reads===1)return route.fulfill({status:503});
+  retryStarted();await pending;return route.fallback();
+ });
+ const trigger=page.getByRole('button',{name:'Owner contacts'}).first();const popup=page.locator('.owner-popup').first();
+ const otherCard=page.getByRole('button',{name:'Actions for parcel 009846'});
+ await trigger.hover();await page.clock.runFor(120);
+ await expect(popup.getByRole('alert')).toContainText('Could not load saved contacts.');
+ const reload=popup.getByRole('button',{name:'Reload saved contacts'});
+ await reload.focus();await expect(reload).toBeFocused();
+ await page.screenshot({path:info.outputPath('retry-focused.png')});
+ await reload.press('Enter');await retryRequest;
+ await expect(reload).toHaveCount(0);await expect(popup.getByRole('status')).toContainText('Loading saved contacts');
+ await otherCard.focus();await expect(otherCard).toBeFocused();
+ await page.getByRole('heading',{name:'Leads',exact:true}).hover();
+ expect(await trigger.evaluate(el=>el.matches(':hover'))).toBe(false);
+ expect(await popup.evaluate(el=>el.matches(':hover'))).toBe(false);
+ await page.clock.runFor(350+32);await expect(popup).toBeHidden();
+ await page.clock.runFor(32);await expect(otherCard).toBeFocused();
+ const freshResponse=page.waitForResponse(response=>response.url().endsWith(`/favorites/${parcel}/contacts`) && response.request().method()==='GET');
+ release();await freshResponse;await page.clock.runFor(32);
+ await expect(popup).toBeHidden();await expect(popup.locator('.candidate')).toHaveCount(0);await expect(otherCard).toBeFocused();
+ await page.screenshot({path:info.outputPath('retry-dismissed.png')});
+ expect(reads).toBe(2);expect(api.calls.filter(call=>call.method==='GET' && call.url.includes('/contacts'))).toHaveLength(1);
+ expect(api.calls.filter(call=>call.method==='POST')).toHaveLength(0);
+});
+
 test('hover does not move focus and a late closed-open read cannot overwrite a fresh source',async ({page})=>{
  const api=await fixture(page,{history:[lookup('matching','success',[candidate('alpha')])]});
  const trigger=page.getByRole('button',{name:'Owner contacts'}).first();const popup=page.locator('.owner-popup').first();
