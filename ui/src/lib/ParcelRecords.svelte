@@ -7,7 +7,7 @@
  type Snapshot={id:number;source:string;year:number|null;observed_at:string;source_date:string;facts:any};
  type Records={settings:{enabled:boolean;interval_minutes:number|null;next_due:string|null;revision:number;spatialest_paused:boolean;devnet_paused:boolean;spatialest_last_success_at:string|null;devnet_last_success_at:string|null;reviewed_change_id:number};operation:{id:string;status:string;trigger:string;created_at:string}|null;attempts:Attempt[];snapshots:Snapshot[];next_snapshot?:number;changes:Change[];next_change?:number;latest_change_id:number;unreviewed_changes:number};
  let records=$state<Records|null>(null),status=$state(''),busy=$state(false),minutes=$state(1440),more=$state<Snapshot[]>([]),olderChanges=$state<Change[]>([]);
- let token=0,pageVersion=0,timer:ReturnType<typeof setTimeout>|undefined;
+ let token=0,loadVersion=0,pageVersion=0,timer:ReturnType<typeof setTimeout>|undefined;
  function distinctByID<T extends {id:number}>(items:T[]):T[]{return [...new Map(items.map(item=>[item.id,item])).values()]}
  function currency(v:Money|undefined){if(!v||v.state==='missing')return 'Not supplied';if(v.state==='empty')return 'Empty in source';if(v.state==='invalid')return 'Invalid in source';return new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format((v.cents??0)/100)}
  function date(v:string|undefined|null){return v?new Date(v).toLocaleString():'Not available'}
@@ -28,15 +28,15 @@
  function fieldName(field:string){const names:Record<string,string>={'identity.PHYSSTRADD':'Site address','identity.ownernames':'Owners','identity.PID':'Parcel number','classification.PropClassDesc':'Property class','classification.LEGDESC_1':'Legal description','values.market_total.cents':'Market value','values.assessed_total.cents':'Assessed value','payment_history':'Payment history','total_tax.state':'Total tax'};return names[field]??field.replace(/^identity\.|^classification\.|^values\./,'').replaceAll('_',' ').replaceAll('.',' · ')}
  function sourceLabel(source:string){return source==='spatialest'?'Spatialest':source==='devnet_history'?'DevNet payment history':'DevNet'}
  async function load(id:string,t:number){
-  const version=++pageVersion;
-  try{const res=await fetch(`/api/me/favorites/${id}/records`);if(id!==parcel||t!==token||version!==pageVersion)return;
+  const version=++loadVersion;
+  try{const res=await fetch(`/api/me/favorites/${id}/records`);if(id!==parcel||t!==token||version!==loadVersion)return;
    if(!res.ok){status=res.status===503?'Property record collection is not configured. Saved information is unavailable.':'Saved property records are unavailable.';return}
-   const fetched:Records=await res.json();if(t!==token||id!==parcel||version!==pageVersion)return;olderChanges=[];more=[];records=fetched;minutes=records?.settings.interval_minutes??1440;status='';
+   const fetched:Records=await res.json();if(t!==token||id!==parcel||version!==loadVersion)return;pageVersion++;olderChanges=[];more=[];records=fetched;minutes=records?.settings.interval_minutes??1440;status='';
    if(records?.operation && ['queued','running'].includes(records.operation.status)){timer=setTimeout(()=>{if(t===token)void load(id,t)},2500)}
-  }catch{if(t===token)status='Could not read saved property records.'}
+  }catch{if(t===token&&id===parcel&&version===loadVersion)status='Could not read saved property records.'}
  }
- $effect(()=>{const id=parcel,enabled=active;clearTimeout(timer);const current=++token;pageVersion++;records=null;more=[];olderChanges=[];busy=false;status='';if(enabled)void load(id,current);return()=>{clearTimeout(timer);token++;pageVersion++}});
- onDestroy(()=>{clearTimeout(timer);token++});
+ $effect(()=>{const id=parcel,enabled=active;clearTimeout(timer);const current=++token;loadVersion++;pageVersion++;records=null;more=[];olderChanges=[];busy=false;status='';if(enabled)void load(id,current);return()=>{clearTimeout(timer);token++;loadVersion++;pageVersion++}});
+ onDestroy(()=>{clearTimeout(timer);token++;loadVersion++;pageVersion++});
  async function send(path:string,body:object){if(busy)return;const id=parcel,t=token;busy=true;status='';try{
   const res=await fetch(`/api/me/favorites/${id}/records${path}`,{method:path==='/settings'?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(t!==token||id!==parcel)return;
