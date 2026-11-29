@@ -62,7 +62,7 @@ func TestBrowserRequestAdmissionSuccessAndRedirectBurst(t *testing.T) {
 func TestBrowserSubsidiaryDenialBlocksLaterRequests(t *testing.T) {
 	exe := os.Getenv("TEST_CHROMIUM")
 	if exe == "" {
-		t.Fatal("TEST_CHROMIUM required")
+		t.Skip("TEST_CHROMIUM required for local browser test")
 	}
 	var after atomic.Int32
 	fixture := spatialFixture(t)

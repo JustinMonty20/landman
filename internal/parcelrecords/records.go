@@ -428,6 +428,67 @@ func (s Service) completed(ctx context.Context, c claim, source string, year *in
 	e := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_parcel_record_attempts WHERE operation_id=$1 AND source=$2 AND source_year IS NOT DISTINCT FROM $3 AND (status IN ('success','failed','denied') OR (status='incomplete' AND stage<>'discovered')))`, c.id, source, year).Scan(&found)
 	return found, e
 }
+
+// rememberOperationHistory fixes the shared history for this operation across lease claims.
+// A previous successful year can also provide the proof for work saved before this field existed.
+func (s Service) rememberOperationHistory(ctx context.Context, c claim, history []DevPayment) error {
+	encoded, e := json.Marshal(history)
+	if e != nil {
+		return e
+	}
+	fingerprint := sha256.Sum256(encoded)
+	tx, e := s.DB.Begin(ctx)
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback(ctx)
+	var saved []byte
+	var active bool
+	e = tx.QueryRow(ctx, `SELECT devnet_history_fingerprint,status='running' AND lease_token=$2 AND lease_until>now() FROM user_parcel_record_operations WHERE id=$1 FOR UPDATE`, c.id, c.token).Scan(&saved, &active)
+	if e != nil {
+		return e
+	}
+	if !active {
+		return errors.New("DevNet history lease lost")
+	}
+	if len(saved) != 0 && !bytes.Equal(saved, fingerprint[:]) {
+		return errors.New("DevNet payment histories disagree across claims")
+	}
+	if len(saved) == 0 {
+		rows, e := tx.Query(ctx, `SELECT a.source_year, (SELECT evidence FROM user_parcel_record_snapshots x WHERE x.user_id=$2 AND x.parcel_id=$3 AND x.source='devnet' AND x.source_year=a.source_year ORDER BY x.id DESC LIMIT 1) FROM user_parcel_record_attempts a WHERE a.operation_id=$1 AND a.source='devnet' AND a.source_year IS NOT NULL AND a.status='success'`, c.id, c.user, c.parcel)
+		if e != nil {
+			return e
+		}
+		for rows.Next() {
+			var year int
+			var raw []byte
+			if e = rows.Scan(&year, &raw); e != nil {
+				break
+			}
+			var previous DevYearFacts
+			previous, _, e = parseYearPage(raw, c.pid, year)
+			if e != nil {
+				break
+			}
+			if !samePaymentHistory(previous.PaymentHistory, history) {
+				e = errors.New("DevNet payment histories disagree across claims")
+				break
+			}
+		}
+		if e == nil {
+			e = rows.Err()
+		}
+		rows.Close()
+		if e != nil {
+			return e
+		}
+		_, e = tx.Exec(ctx, `UPDATE user_parcel_record_operations SET devnet_history_fingerprint=$2 WHERE id=$1`, c.id, fingerprint[:])
+		if e != nil {
+			return e
+		}
+	}
+	return tx.Commit(ctx)
+}
 func samePaymentHistory(a, b []DevPayment) bool {
 	left, e := json.Marshal(a)
 	if e != nil {
@@ -560,6 +621,9 @@ func (s Service) process(ctx context.Context, c claim) error {
 			initial, _, e := parseYearPage(first, c.pid, firstYear)
 			if e != nil {
 				return recordFailure("devnet", nil, statusFor(e), "history", e)
+			}
+			if e = s.rememberOperationHistory(sourceCtx, c, initial.PaymentHistory); e != nil {
+				return recordFailure("devnet", nil, "incomplete", "history", e)
 			}
 			if e = s.publish(sourceCtx, c, "devnet_history", nil, first, initial.PaymentHistory, ""); e != nil {
 				return recordFailure("devnet", nil, statusFor(e), "history", e)

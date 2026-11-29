@@ -106,6 +106,28 @@ func nodeText(n *html.Node) string {
 	walk(n)
 	return strings.Join(strings.Fields(b.String()), " ")
 }
+func visibleChallenge(body []byte) bool {
+	root, err := html.Parse(strings.NewReader(string(body)))
+	if err != nil {
+		return false
+	}
+	var text strings.Builder
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && (n.Data == "script" || n.Data == "style" || n.Data == "noscript") {
+			return
+		}
+		if n.Type == html.TextNode {
+			text.WriteString(n.Data)
+			text.WriteByte(' ')
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(root)
+	return sourceChallenge(strings.Join(strings.Fields(text.String()), " "))
+}
 func findAll(n *html.Node, match func(*html.Node) bool) []*html.Node {
 	var out []*html.Node
 	var walk func(*html.Node)
@@ -159,7 +181,7 @@ func parseYearPage(body []byte, pid string, year int) (DevYearFacts, []int, erro
 	if e != nil {
 		return facts, nil, e
 	}
-	if sourceChallenge(nodeText(root)) {
+	if visibleChallenge(body) {
 		return facts, nil, ErrDenied
 	}
 	overview := section(root, "Overview2")
@@ -408,7 +430,7 @@ func (r DevnetReader) get(ctx context.Context, path string, allowed func(*url.UR
 	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
 		if resp.StatusCode != 200 {
 			prefix, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
-			if sourceChallenge(string(prefix)) {
+			if sourceChallenge(string(prefix)) || visibleChallenge(prefix) {
 				return nil, nil, ErrDenied
 			}
 		}
@@ -421,7 +443,7 @@ func (r DevnetReader) get(ctx context.Context, path string, allowed func(*url.UR
 	if len(data) > 512<<10 {
 		return nil, nil, errors.New("DevNet response too large")
 	}
-	if sourceChallenge(string(data)) {
+	if visibleChallenge(data) {
 		return nil, nil, ErrDenied
 	}
 	return data, resp.Request.URL, nil

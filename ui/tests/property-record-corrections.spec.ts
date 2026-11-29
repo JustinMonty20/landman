@@ -23,19 +23,28 @@ for (const surface of ['global', 'parcel'] as const) {
       await page.route(`**/api/me/parcels/${parcel}/tasks*`, route => route.fulfill({json:{items:[],next:''}}));
     }
     let through = 0, revision = 1, requests = 0, concurrent = false;
-    await page.route(`**/api/me/favorites/${parcel}/records/changes/review`, route => {
-      const body = route.request().postDataJSON();
-      expect(body).toEqual({through:7,revision:1});
-      through = body.through; revision++;
-      return route.fulfill({json:{reviewed_change_id:through,revision}});
-    });
-    await page.route(`**/api/me/favorites/${parcel}/records*`, route => {
-      requests++;
-      const cursor = new URL(route.request().url()).searchParams.get('changes_before');
-      const pageChanges = cursor ? changes.slice(5) : changes.slice(0,5);
-      return route.fulfill({json:{settings:{enabled:false,interval_minutes:null,next_due:null,revision,spatialest_paused:false,devnet_paused:false,spatialest_last_success_at:null,devnet_last_success_at:null,reviewed_change_id:through},operation:null,attempts:[],snapshots:[],next_snapshot:0,changes:pageChanges,next_change:cursor?0:3,latest_change_id:concurrent?8:7,unreviewed_changes:through?(concurrent?1:0):7}});
-    });
-    await page.goto(surface==='global'?'/tasks':`/?parcel=${parcel}&tab=tasks`);
+const snapshots = Array.from({length:7}, (_,i)=>({id:7-i,source:'devnet',year:2025,observed_at:stamp,source_date:'',facts:{pid:'00012345',address:`Observation ${7-i}`,total_tax:{state:'missing'}}}));
+const pageErrors:string[]=[],serverErrors:string[]=[];
+const changeCursors:number[]=[],snapshotCursors:number[]=[];
+page.on('pageerror',error=>pageErrors.push(String(error)));
+page.on('response',response=>{if(response.status()>=500)serverErrors.push(`${response.status()} ${response.url()}`)});
+await page.route(`**/api/me/favorites/${parcel}/records/changes/review`, route => {
+const body = route.request().postDataJSON();
+expect(body).toEqual({through:through===0?7:8,revision});
+through = body.through; revision++;
+return route.fulfill({json:{reviewed_change_id:through,revision}});
+});
+await page.route(`**/api/me/favorites/${parcel}/records*`, route => {
+requests++;
+const query = new URL(route.request().url()).searchParams;
+const visible = concurrent?[{...changes[0],id:8,source:'spatialest',field:'identity.PHYSSTRADD',old:'before 8',new:'after 8'},...changes]:changes;
+const changeCursor=Number(query.get('changes_before')||0),snapshotCursor=Number(query.get('before')||0);
+if(changeCursor)changeCursors.push(changeCursor);if(snapshotCursor)snapshotCursors.push(snapshotCursor);
+const changeRows=visible.filter(change=>!changeCursor||change.id<changeCursor);
+const snapshotRows=snapshots.filter(snapshot=>!snapshotCursor||snapshot.id<snapshotCursor);
+return route.fulfill({json:{settings:{enabled:false,interval_minutes:null,next_due:null,revision,spatialest_paused:false,devnet_paused:false,spatialest_last_success_at:null,devnet_last_success_at:null,reviewed_change_id:through},operation:null,attempts:[],snapshots:snapshotRows.slice(0,5),next_snapshot:snapshotRows.length>5?snapshotRows[4].id:0,changes:changeRows.slice(0,5),next_change:changeRows.length>5?changeRows[4].id:0,latest_change_id:visible[0].id,unreviewed_changes:visible.filter(change=>change.id>through).length}});
+});
+await page.goto(surface==='global'?'/tasks':`/?parcel=${parcel}&tab=tasks`);
     const panel = surface==='global'?page.getByRole('region',{name:'Property record checks'}):page.getByRole('region',{name:'Private property records'});
     if (surface==='global') await panel.locator('summary').first().click();
     const mark = panel.getByRole('button',{name:'Mark changes reviewed'});
@@ -44,6 +53,8 @@ for (const surface of ['global', 'parcel'] as const) {
     await page.screenshot({path: info.outputPath(`01-${surface}-unloaded.png`),fullPage:true});
     await panel.getByRole('button',{name:'Older changes'}).click();
     await expect(panel.locator('ul.changes li')).toHaveCount(7);
+    await panel.getByRole('button',{name:'Older observations'}).click();
+    await expect(panel.locator('details')).toHaveCount(7+(surface==='global'?1:0));
     await expect(mark).toBeEnabled();
     await expect(panel.getByText(/paid \$0\.0[1-7]/).first()).toBeVisible();
     await expect(panel.getByText(/Previous: Not supplied/)).toBeVisible();
@@ -54,9 +65,22 @@ for (const surface of ['global', 'parcel'] as const) {
     await page.screenshot({path: info.outputPath(`02-${surface}-loaded.png`),fullPage:true});
     await mark.click();
     await expect(panel.getByText('1 unreviewed change.')).toBeVisible();
+    await expect(panel.locator('ul.changes li')).toHaveCount(5);
+    await expect(panel.locator('ul.changes li').first()).toContainText('Current: after 8');
+    await expect(panel.locator('details')).toHaveCount(5+(surface==='global'?1:0));
+    await expect(mark).toBeEnabled();
     expect(through).toBe(7);
-    expect(requests).toBeGreaterThanOrEqual(3);
-    await page.screenshot({path: info.outputPath(`03-${surface}-newer-remains.png`),fullPage:true});
+    await panel.getByRole('button',{name:'Older changes'}).click();
+    await expect(panel.locator('ul.changes li')).toHaveCount(8);
+    await panel.getByRole('button',{name:'Older observations'}).click();
+    await expect(panel.locator('details')).toHaveCount(7+(surface==='global'?1:0));
+    await panel.screenshot({path:info.outputPath(`03-${surface}-repaged-crop.png`)});
+    await mark.click();
+    await expect(panel.getByText('No unreviewed changes.')).toBeVisible();
+    expect(through).toBe(8);
+    expect(requests).toBeGreaterThanOrEqual(6);
+    expect(changeCursors).toEqual([3,4]);expect(snapshotCursors).toEqual([3,3]);
+    expect(pageErrors).toEqual([]);expect(serverErrors).toEqual([]);
   });
 }
 

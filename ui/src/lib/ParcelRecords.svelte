@@ -7,7 +7,8 @@
  type Snapshot={id:number;source:string;year:number|null;observed_at:string;source_date:string;facts:any};
  type Records={settings:{enabled:boolean;interval_minutes:number|null;next_due:string|null;revision:number;spatialest_paused:boolean;devnet_paused:boolean;spatialest_last_success_at:string|null;devnet_last_success_at:string|null;reviewed_change_id:number};operation:{id:string;status:string;trigger:string;created_at:string}|null;attempts:Attempt[];snapshots:Snapshot[];next_snapshot?:number;changes:Change[];next_change?:number;latest_change_id:number;unreviewed_changes:number};
  let records=$state<Records|null>(null),status=$state(''),busy=$state(false),minutes=$state(1440),more=$state<Snapshot[]>([]),olderChanges=$state<Change[]>([]);
- let token=0,timer:ReturnType<typeof setTimeout>|undefined;
+ let token=0,pageVersion=0,timer:ReturnType<typeof setTimeout>|undefined;
+ function distinctByID<T extends {id:number}>(items:T[]):T[]{return [...new Map(items.map(item=>[item.id,item])).values()]}
  function currency(v:Money|undefined){if(!v||v.state==='missing')return 'Not supplied';if(v.state==='empty')return 'Empty in source';if(v.state==='invalid')return 'Invalid in source';return new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format((v.cents??0)/100)}
  function date(v:string|undefined|null){return v?new Date(v).toLocaleString():'Not available'}
  function changeValue(v:unknown,field:string){
@@ -27,13 +28,14 @@
  function fieldName(field:string){const names:Record<string,string>={'identity.PHYSSTRADD':'Site address','identity.ownernames':'Owners','identity.PID':'Parcel number','classification.PropClassDesc':'Property class','classification.LEGDESC_1':'Legal description','values.market_total.cents':'Market value','values.assessed_total.cents':'Assessed value','payment_history':'Payment history','total_tax.state':'Total tax'};return names[field]??field.replace(/^identity\.|^classification\.|^values\./,'').replaceAll('_',' ').replaceAll('.',' · ')}
  function sourceLabel(source:string){return source==='spatialest'?'Spatialest':source==='devnet_history'?'DevNet payment history':'DevNet'}
  async function load(id:string,t:number){
-  try{const res=await fetch(`/api/me/favorites/${id}/records`);if(id!==parcel||t!==token)return;
+  const version=++pageVersion;
+  try{const res=await fetch(`/api/me/favorites/${id}/records`);if(id!==parcel||t!==token||version!==pageVersion)return;
    if(!res.ok){status=res.status===503?'Property record collection is not configured. Saved information is unavailable.':'Saved property records are unavailable.';return}
-   const fetched:Records=await res.json();if(t!==token||id!==parcel)return;records=fetched;minutes=records?.settings.interval_minutes??1440;status='';
+   const fetched:Records=await res.json();if(t!==token||id!==parcel||version!==pageVersion)return;olderChanges=[];more=[];records=fetched;minutes=records?.settings.interval_minutes??1440;status='';
    if(records?.operation && ['queued','running'].includes(records.operation.status)){timer=setTimeout(()=>{if(t===token)void load(id,t)},2500)}
   }catch{if(t===token)status='Could not read saved property records.'}
  }
- $effect(()=>{const id=parcel,enabled=active;clearTimeout(timer);const current=++token;records=null;more=[];olderChanges=[];busy=false;status='';if(enabled)void load(id,current);return()=>{clearTimeout(timer);token++}});
+ $effect(()=>{const id=parcel,enabled=active;clearTimeout(timer);const current=++token;pageVersion++;records=null;more=[];olderChanges=[];busy=false;status='';if(enabled)void load(id,current);return()=>{clearTimeout(timer);token++;pageVersion++}});
  onDestroy(()=>{clearTimeout(timer);token++});
  async function send(path:string,body:object){if(busy)return;const id=parcel,t=token;busy=true;status='';try{
   const res=await fetch(`/api/me/favorites/${id}/records${path}`,{method:path==='/settings'?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -42,11 +44,12 @@
   if(!path){status='Property record collection queued. You can close this page.'}
   await load(id,t);onchange?.();
  }catch{if(t===token)status='Could not send the request.'}finally{if(t===token)busy=false}}
- const allChangesDisplayed=$derived(!!records && !records.next_change && [...records.changes,...olderChanges].filter(change=>change.id>records!.settings.reviewed_change_id).length>=records.unreviewed_changes);
+ const displayedChanges=$derived(distinctByID([...(records?.changes??[]),...olderChanges]));
+ const allChangesDisplayed=$derived(!!records && displayedChanges.filter(change=>change.id>records!.settings.reviewed_change_id && change.id<=records!.latest_change_id).length>=records.unreviewed_changes);
 async function reviewChanges(){if(!records||busy||!allChangesDisplayed||!records.latest_change_id)return;const last=records.latest_change_id;await send('/changes/review',{through:last,revision:records.settings.revision})}
- async function loadOlderChanges(){if(!records?.next_change||busy)return;const t=token,id=parcel;busy=true;try{const res=await fetch(`/api/me/favorites/${id}/records?changes_before=${records.next_change}`);if(!res.ok)throw Error();const next:Records=await res.json();if(t===token&&id===parcel){olderChanges=[...olderChanges,...next.changes];records.next_change=next.next_change}}catch{if(t===token)status='Could not load older changes.'}finally{if(t===token)busy=false}}
- async function loadMore(){if(!records?.next_snapshot||busy)return;const t=token,id=parcel;busy=true;try{const res=await fetch(`/api/me/favorites/${id}/records?before=${records.next_snapshot}`);if(!res.ok)throw Error();const next:Records=await res.json();if(t===token&&id===parcel){more=[...more,...next.snapshots];records.next_snapshot=next.next_snapshot}}catch{if(t===token)status='Could not load older observations.'}finally{if(t===token)busy=false}}
- const latest=$derived([...((records?.snapshots??[])),...more]);
+ async function loadOlderChanges(){if(!records?.next_change||busy)return;const t=token,id=parcel,version=pageVersion;busy=true;try{const res=await fetch(`/api/me/favorites/${id}/records?changes_before=${records.next_change}`);if(!res.ok)throw Error();const next:Records=await res.json();if(t===token&&id===parcel&&version===pageVersion){olderChanges=distinctByID([...olderChanges,...next.changes]);records.next_change=next.next_change}}catch{if(t===token&&version===pageVersion)status='Could not load older changes.'}finally{if(t===token)busy=false}}
+ async function loadMore(){if(!records?.next_snapshot||busy)return;const t=token,id=parcel,version=pageVersion;busy=true;try{const res=await fetch(`/api/me/favorites/${id}/records?before=${records.next_snapshot}`);if(!res.ok)throw Error();const next:Records=await res.json();if(t===token&&id===parcel&&version===pageVersion){more=distinctByID([...more,...next.snapshots]);records.next_snapshot=next.next_snapshot}}catch{if(t===token&&version===pageVersion)status='Could not load older observations.'}finally{if(t===token)busy=false}}
+ const latest=$derived(distinctByID([...((records?.snapshots??[])),...more]));
 </script>
 {#if active}<section aria-label="Private property records" class="record-panel">
  <h3>Saved property records</h3>
@@ -71,7 +74,7 @@ async function reviewChanges(){if(!records||busy||!allChangesDisplayed||!records
   {#if records.attempts.length===0}<p>No attempts yet.</p>{:else}<ul>{#each records.attempts as attempt}<li>{attempt.source}{attempt.year?` · ${attempt.year}`:''}: {attempt.status} · {date(attempt.attempted_at)}{attempt.error?` · ${attempt.error}`:''}</li>{/each}</ul>{/if}
   <h4>Changes in saved records</h4>
   {#if records.unreviewed_changes>0}<p role="status">{records.unreviewed_changes} unreviewed {records.unreviewed_changes===1?'change':'changes'}.</p><button class="btn preset-outlined-surface-300-700" disabled={busy||!allChangesDisplayed} onclick={reviewChanges}>Mark changes reviewed</button>{:else}<p>No unreviewed changes.</p>{/if}
-  {#if (records.changes??[]).length}<ul class="changes">{#each [...(records.changes??[]),...olderChanges] as change (change.id)}<li><strong>{sourceLabel(change.source)}{change.year?` · ${change.year}`:''} · {fieldName(change.field)}</strong> · {date(change.changed_at)}<br/>Previous: {changeValue(change.old,change.field)}<br/>Current: {changeValue(change.new,change.field)}</li>{/each}</ul>{/if}
+  {#if (records.changes??[]).length}<ul class="changes">{#each displayedChanges as change (change.id)}<li><strong>{sourceLabel(change.source)}{change.year?` · ${change.year}`:''} · {fieldName(change.field)}</strong> · {date(change.changed_at)}<br/>Previous: {changeValue(change.old,change.field)}<br/>Current: {changeValue(change.new,change.field)}</li>{/each}</ul>{/if}
   {#if records.next_change}<button class="btn preset-outlined-surface-300-700" disabled={busy} onclick={loadOlderChanges}>Older changes</button>{/if}
   <h4>Saved observations</h4>
   {#if latest.length===0}<p>No saved observations yet.</p>{/if}
