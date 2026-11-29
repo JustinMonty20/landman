@@ -74,18 +74,8 @@ jobs:
       - name: Apply migrations
         run: |
           "$(go env GOPATH)/bin/goose" -dir db/migrations postgres "$DATABASE_URL" up
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - name: Install Chromium for local source fixtures
-        run: |
-          npm --prefix ui ci
-          npm --prefix ui exec -- playwright install --with-deps chromium
-          browser="$(find "$HOME/.cache/ms-playwright" -type f \( -name chrome -o -name chrome-headless-shell \) | head -n 1)"
-          test -n "$browser" && test -x "$browser"
-          echo "TEST_CHROMIUM=$browser" >> "$GITHUB_ENV"
+      - name: Check packaged Chrome sandbox for local source fixtures
+        run: bash .github/scripts/setup-records-browser.sh
       - name: Create isolated PostGIS package databases
         run: |
           for name in landman_parceljob_test_ci landman_parcelstore_test_ci landman_taxstore_test_ci landman_qualification_test_ci landman_soil_test_ci soil_test_ci taxworker_ci; do
