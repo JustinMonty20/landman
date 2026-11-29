@@ -1,10 +1,12 @@
 <script lang="ts">
 import { onMount, tick } from 'svelte';
+import { page } from '$app/state';
 import { Tabs, Toast, createToaster } from '@skeletonlabs/skeleton-svelte';
 import ParcelEvidence from '../lib/ParcelEvidence.svelte';
 import ParcelNotes from '../lib/ParcelNotes.svelte';
 import ParcelTasks from '../lib/ParcelTasks.svelte';
 import ParcelRecords from '../lib/ParcelRecords.svelte';
+import ParcelRecordSchedule from '../lib/ParcelRecordSchedule.svelte';
 import { noteDrafts, noteEdits, noteRetries } from '../lib/notesState.svelte';
 import { detailGroups, detailFields, defaultDetailFields, parseDetailFields, type DetailField } from '../lib/detailGroups';
 import ParcelMap, { jurisdictionColor, zoningColor } from '../lib/ParcelMap.svelte';
@@ -44,6 +46,21 @@ let panelOpen = $state(true);
 let mapPanelOpen = $state(true);
 let mapTab = $state('filters');
 let evidenceTab = $state('evidence');
+$effect(() => {
+  const linkedParcel = page.url.searchParams.get('parcel');
+  const tab = page.url.searchParams.get('tab');
+  if (linkedParcel === parcelID && (tab === 'tasks' || tab === 'research')) evidenceTab = tab;
+});
+$effect(() => {
+  const id=parcelID, tab=evidenceTab;
+  if (!id || tab!=='research') return;
+  void tick().then(() => {
+    if (id!==parcelID || tab!==evidenceTab) return;
+    [...document.querySelectorAll<HTMLElement>('.parcel-tabs [role="tab"]')]
+      .find(trigger => trigger.textContent?.trim()==='Research')
+      ?.scrollIntoView({block:'nearest',inline:'nearest'});
+  });
+});
 let research = $state<{ id: string; parcelNumber: string | null; coordinates: [number, number] | null }>();
 function updateResearch(id: string, parcelNumber: string | null, coordinates: [number, number] | null) {
   if (id === parcelID) research = { id, parcelNumber, coordinates };
@@ -396,9 +413,6 @@ onMount(() => {
   const linkedParcel = new URL(window.location.href).searchParams.get('parcel');
   if (linkedParcel && /^[0-9a-f-]{36}$/i.test(linkedParcel)) {
     selectCounty('37179'); inspectParcel(linkedParcel, true);
-    if (new URL(window.location.href).searchParams.get('tab') === 'tasks') {
-      evidenceTab = 'tasks';
-    }
   }
 return () => task.abort();
 });
@@ -563,6 +577,9 @@ return () => task.abort();
                   {/if}
                 </ul>
                 <p>County parcel number: {currentResearch ? currentResearch.parcelNumber || 'Not recorded' : 'Loading…'}. Both county links open this parcel directly. The tax link opens the 2026 record. An unavailable lookup does not mean the county has no record.</p>
+                {#key parcelID}
+                  {#if evidenceTab==='research' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceAvailable={!!currentResearch?.parcelNumber}/>{/if}
+                {/key}
               </div>
               </Tabs.Content>
               <Tabs.Content class="parcel-tab-content" value="notes">
@@ -572,7 +589,7 @@ return () => task.abort();
               </Tabs.Content>
               <Tabs.Content class="parcel-tab-content" value="tasks">
                 {#key parcelID}
-                  {#if favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true}/>{/if}
+                  {#if evidenceTab==='tasks' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecordSchedule parcel={parcelID} parcelNumber={currentResearch?.parcelNumber??null} excluded={favorite.excluded}/>{/if}
                   <ParcelTasks parcel={parcelID} editable={favoriteRead==='ready' && !favorite?.excluded} oncreated={taskCreated}/>
                 {/key}
               </Tabs.Content>
