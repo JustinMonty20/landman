@@ -105,3 +105,7 @@ Did not add a feature file under `verify-landman/`. The router already selects b
 ## Live proof
 
 On 2026-11-29 at 01:34:28Z, `run-gis.sh` on `landman-verify-postgis` published soil (`11250` records, `success`) and parcels (`118206` records, `Parcel capture complete:`, `success`). The parcel command then interrupted `union.soil.screening` at 01:48:12Z during assessments with `timeout: context deadline exceeded`. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. Evidence is `artifacts/verify/20261129T013221Z-maintain`, which is gitignored.
+
+## Out-of-scope decision
+
+`features/import-parcels-and-soil.md` says a pass requires empty stdout. `classify` uses stdout only when it looks for deadline text. A non-empty stdout can still be `pass` when the runner exit is 0 and the stored counts match. `live-gis.md` already says quiet output is not a success condition. This pass does not edit the CLI map. After `migrate-up`, `goose version` and `goose status` read `goose_db_version`. They create that table only when it is missing.
