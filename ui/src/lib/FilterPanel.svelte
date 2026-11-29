@@ -34,6 +34,8 @@ async function remove(key: keyof FilterDraft) {
           <div class="section-fields">
             <label class="check"><input class="checkbox" type="checkbox" bind:checked={filters.businessName} />Entity-name signal</label>
             <p class="field-help">Business terms in the owner name, including LLCs. Not verified registration.</p>
+            <label class="check"><input class="checkbox" type="checkbox" bind:checked={filters.estateHeirs} />Estate / heirs</label>
+            <p class="field-help">Current owner-name terms only. Not verified probate, inheritance, or willingness to sell.</p>
             <label class="check"><input class="checkbox" type="checkbox" bind:checked={filters.outOfState} />Out-of-state mailing</label>
             <p class="field-help">Owner mailing address is outside North Carolina.</p>
           </div>

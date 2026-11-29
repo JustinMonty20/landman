@@ -1,0 +1,2 @@
+- **Unrelated bug or code smell.** Dependency PR 129 CI uses API_TEST_DATABASE_URL in the parcelstore rejected-key test before CI creates that database. Parent fixed this separately on the vacancy branch at bd81062; do not duplicate in this feature diff.
+- **Out-of-scope decision.** Operator database reset remains paused until this filter ships and operator separately authorizes it. Classification uses only current owner names and does not infer seller motivation or original ownership.

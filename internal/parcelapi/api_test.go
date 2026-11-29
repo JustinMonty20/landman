@@ -84,10 +84,10 @@ func TestDiscoveryFiltersAndCursorIdentity(t *testing.T) {
 		t.Fatalf("browse mode: %+v %v", browse, err)
 	}
 	combined, err := parseFilters(url.Values{"discovery": {"browse"}, "foreclosure": {"true"}, "soil_type": {"unit-1"}, "soil_use": {"conventional-septic"}, "soil_rating": {"Not limited"}})
-	if err != nil || !combined.active() || len(combined.args()) != 20 || *combined.SoilUse != "208" {
+	if err != nil || !combined.active() || len(combined.args()) != 21 || *combined.SoilUse != "208" {
 		t.Fatalf("combined: %+v %v", combined, err)
 	}
-	for _, query := range []string{"discovery=all", "foreclosure=maybe", "soil_type=", "soil_use=conventional-septic", "soil_rating=Not+limited", "soil_use=other&soil_rating=Not+limited", "soil_use=conventional-septic&soil_rating=Not+rated"} {
+	for _, query := range []string{"discovery=all", "foreclosure=maybe", "soil_type=", "soil_use=conventional-septic", "soil_rating=Not+limited", "soil_use=other&soil_rating=Not+limited", "soil_use=conventional-septic&soil_rating=Not+rated", "estate_heirs_name_indicator=unverified"} {
 		q, _ := url.ParseQuery(query)
 		if _, err := parseFilters(q); err == nil {
 			t.Errorf("accepted %s", query)
@@ -99,5 +99,9 @@ func TestDiscoveryFiltersAndCursorIdentity(t *testing.T) {
 	}
 	if mapFilter.digest() == combined.digest() {
 		t.Fatal("semantic filter change retained cursor identity")
+	}
+	estate, err := parseFilters(url.Values{"estate_heirs_name_indicator": {"matched"}})
+	if err != nil || !estate.active() || *estate.EstateHeirsNameIndicator != "matched" || estate.digest() == legacy.digest() {
+		t.Fatalf("estate filter: %+v %v", estate, err)
 	}
 }

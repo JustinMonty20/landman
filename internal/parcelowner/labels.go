@@ -26,12 +26,15 @@ const (
 
 // Labels describes name-based indicators, not verified legal status or owner residence.
 type Labels struct {
-	OutOfStateMailing      MailingStatus `json:"out_of_state_mailing"`
-	EntityNameIndicator    NameStatus    `json:"entity_name_indicator"`
-	CorporateNameIndicator NameStatus    `json:"corporate_name_indicator"`
-	MailingState           *string       `json:"mailing_state"`
-	MatchedSuffix          *string       `json:"matched_suffix"`
-	MatchedOwnerLine       *int          `json:"matched_owner_line"`
+	OutOfStateMailing        MailingStatus `json:"out_of_state_mailing"`
+	EntityNameIndicator      NameStatus    `json:"entity_name_indicator"`
+	CorporateNameIndicator   NameStatus    `json:"corporate_name_indicator"`
+	EstateHeirsNameIndicator NameStatus    `json:"estate_heirs_name_indicator"`
+	EstateHeirsMatchedTerm   *string       `json:"estate_heirs_matched_term"`
+	EstateHeirsOwnerLine     *int          `json:"estate_heirs_owner_line"`
+	MailingState             *string       `json:"mailing_state"`
+	MatchedSuffix            *string       `json:"matched_suffix"`
+	MatchedOwnerLine         *int          `json:"matched_owner_line"`
 }
 
 var states = strings.Fields("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC AS GU MP PR VI")
@@ -44,6 +47,28 @@ func value(s *string) string {
 	}
 	return strings.TrimSpace(*s)
 }
+
+// estateHeirsTerm inspects complete words on one current-owner line only.
+func estateHeirsTerm(name string) string {
+	words := strings.FieldsFunc(strings.ToUpper(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	best := ""
+	for i, word := range words {
+		if word == "HEIR" || word == "HEIRS" {
+			if best == "" {
+				best = word
+			}
+		}
+		if word != "ESTATE" || (i > 0 && words[i-1] == "REAL") {
+			continue
+		}
+		if i+1 < len(words) && words[i+1] == "OF" {
+			return "ESTATE OF"
+		}
+		best = "ESTATE"
+	}
+	return best
+}
+
 func suffix(name string) string {
 	name = strings.TrimRightFunc(strings.TrimSpace(name), func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSpace(r) })
 	parts := strings.Fields(name)
@@ -59,7 +84,7 @@ func suffix(name string) string {
 
 // Classify considers only complete current name lines and the explicit mailing state.
 func Classify(owner models.ParcelOwner, mailing models.ParcelAddress) Labels {
-	result := Labels{OutOfStateMailing: MailingUnknown, EntityNameIndicator: NameUnknown, CorporateNameIndicator: NameUnknown}
+	result := Labels{OutOfStateMailing: MailingUnknown, EntityNameIndicator: NameUnknown, CorporateNameIndicator: NameUnknown, EstateHeirsNameIndicator: NameUnknown}
 	state := strings.ToUpper(value(mailing.State))
 	for _, valid := range states {
 		if state == valid {
@@ -80,11 +105,22 @@ func Classify(owner models.ParcelOwner, mailing models.ParcelAddress) Labels {
 			result.EntityNameIndicator = NameNotDetected
 			result.CorporateNameIndicator = NameNotDetected
 		}
+		if result.EstateHeirsNameIndicator == NameUnknown {
+			result.EstateHeirsNameIndicator = NameNotDetected
+		}
+		if result.EstateHeirsNameIndicator != NameMatched {
+			if term := estateHeirsTerm(name); term != "" {
+				result.EstateHeirsNameIndicator = NameMatched
+				result.EstateHeirsMatchedTerm = &term
+				line := i + 1
+				result.EstateHeirsOwnerLine = &line
+			}
+		}
 		found := suffix(name)
 		if found == "" {
 			continue
 		}
-		if result.EntityNameIndicator == NameMatched && !corporate[found] {
+		if result.CorporateNameIndicator == NameMatched || (result.EntityNameIndicator == NameMatched && !corporate[found]) {
 			continue
 		}
 		result.EntityNameIndicator = NameMatched
@@ -93,7 +129,6 @@ func Classify(owner models.ParcelOwner, mailing models.ParcelAddress) Labels {
 		result.MatchedOwnerLine = &line
 		if corporate[found] {
 			result.CorporateNameIndicator = NameMatched
-			break
 		}
 	}
 	return result

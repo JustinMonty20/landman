@@ -198,6 +198,7 @@ const spatialParams = $derived.by(() => {
   if (draftFilters.minAcres !== undefined && draftFilters.minAcres >= 0) params.set('min_acres', String(draftFilters.minAcres));
   if (draftFilters.maxAcres !== undefined && draftFilters.maxAcres >= 0) params.set('max_acres', String(draftFilters.maxAcres));
   if (draftFilters.businessName) params.set('entity_name_indicator', 'matched');
+if (draftFilters.estateHeirs) params.set('estate_heirs_name_indicator', 'matched');
   if (draftFilters.outOfState) params.set('out_of_state_mailing', 'yes');
   if (draftFilters.delinquent) params.set('delinquent', 'true');
   if (draftFilters.foreclosure) params.set('foreclosure', 'true');

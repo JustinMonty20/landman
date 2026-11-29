@@ -1,5 +1,6 @@
 export type FilterDraft = {
   businessName: boolean;
+  estateHeirs: boolean;
   outOfState: boolean;
   delinquent: boolean;
   foreclosure: boolean;
@@ -15,7 +16,7 @@ export type FilterSelection = { key: keyof FilterDraft; group: FilterGroup; labe
 
 export function emptyFilterDraft(): FilterDraft {
   return {
-    businessName: false, outOfState: false, delinquent: false, foreclosure: false,
+    businessName: false, estateHeirs: false, outOfState: false, delinquent: false, foreclosure: false,
     minAcres: undefined, maxAcres: undefined, vacancyTier: '', soilType: '', soilUse: '', soilRating: ''
   };
 }
@@ -23,6 +24,7 @@ export function emptyFilterDraft(): FilterDraft {
 export function filterSelections(filters: FilterDraft): FilterSelection[] {
   const selections: FilterSelection[] = [];
   if (filters.businessName) selections.push({ key: 'businessName', group: 'Owner', label: 'Entity-name signal' });
+  if (filters.estateHeirs) selections.push({ key: 'estateHeirs', group: 'Owner', label: 'Estate / heirs' });
   if (filters.outOfState) selections.push({ key: 'outOfState', group: 'Owner', label: 'Out-of-state mailing' });
   if (filters.delinquent) selections.push({ key: 'delinquent', group: 'Tax', label: 'Reported delinquent taxes' });
   if (filters.foreclosure) selections.push({ key: 'foreclosure', group: 'Tax', label: 'Foreclosure record' });

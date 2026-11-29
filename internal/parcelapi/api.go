@@ -32,25 +32,26 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 
 type Bounds struct{ West, South, East, North float64 }
 type Filters struct {
-	AcresMin               *float64
-	AcresMax               *float64
-	VacancyTier            *string
-	Delinquent             *bool
-	OutOfStateMailing      *string
-	EntityNameIndicator    *string
-	CorporateNameIndicator *string
-	Bounds                 *Bounds
-	ViewportBounds         *Bounds
-	Jurisdiction           *string
-	FloodCategory          *string
-	FloodContact           string
-	PageSize               int
-	After                  string
-	Browse                 bool
-	Foreclosure            *bool
-	SoilType               *string
-	SoilUse                *string
-	SoilRating             *string
+	AcresMin                 *float64
+	AcresMax                 *float64
+	VacancyTier              *string
+	Delinquent               *bool
+	OutOfStateMailing        *string
+	EntityNameIndicator      *string
+	CorporateNameIndicator   *string
+	EstateHeirsNameIndicator *string
+	Bounds                   *Bounds
+	ViewportBounds           *Bounds
+	Jurisdiction             *string
+	FloodCategory            *string
+	FloodContact             string
+	PageSize                 int
+	After                    string
+	Browse                   bool
+	Foreclosure              *bool
+	SoilType                 *string
+	SoilUse                  *string
+	SoilRating               *string
 }
 type cursor struct {
 	After  string `json:"after"`
@@ -123,9 +124,9 @@ func parseFilters(q url.Values) (Filters, error) {
 
 func parseFilterValues(q url.Values, mapQuery bool) (Filters, error) {
 	f := Filters{PageSize: 50}
-	allowed := []string{"min_acres", "max_acres", "vacancy_tier", "delinquent", "out_of_state_mailing", "entity_name_indicator", "corporate_name_indicator", "bbox", "viewport_bbox", "page_size", "cursor", "flood_category", "flood_contact", "jurisdiction", "discovery", "foreclosure", "soil_type", "soil_use", "soil_rating"}
+	allowed := []string{"min_acres", "max_acres", "vacancy_tier", "delinquent", "out_of_state_mailing", "entity_name_indicator", "corporate_name_indicator", "estate_heirs_name_indicator", "bbox", "viewport_bbox", "page_size", "cursor", "flood_category", "flood_contact", "jurisdiction", "discovery", "foreclosure", "soil_type", "soil_use", "soil_rating"}
 	if mapQuery {
-		allowed = []string{"min_acres", "max_acres", "vacancy_tier", "delinquent", "out_of_state_mailing", "entity_name_indicator", "corporate_name_indicator", "bbox", "zoom", "flood_category", "flood_contact", "jurisdiction", "discovery", "foreclosure", "soil_type", "soil_use", "soil_rating"}
+		allowed = []string{"min_acres", "max_acres", "vacancy_tier", "delinquent", "out_of_state_mailing", "entity_name_indicator", "corporate_name_indicator", "estate_heirs_name_indicator", "bbox", "zoom", "flood_category", "flood_contact", "jurisdiction", "discovery", "foreclosure", "soil_type", "soil_use", "soil_rating"}
 	}
 	if err := parse(q, allowed...); err != nil {
 		return f, err
@@ -211,6 +212,7 @@ func parseFilterValues(q url.Values, mapQuery bool) (Filters, error) {
 		{"out_of_state_mailing", &f.OutOfStateMailing, []string{"yes", "no", "unknown"}},
 		{"entity_name_indicator", &f.EntityNameIndicator, []string{"matched", "not_detected", "unknown"}},
 		{"corporate_name_indicator", &f.CorporateNameIndicator, []string{"matched", "not_detected", "unknown"}},
+		{"estate_heirs_name_indicator", &f.EstateHeirsNameIndicator, []string{"matched", "not_detected", "unknown"}},
 	} {
 		if v, ok := q[item.key]; ok {
 			good := false
@@ -277,7 +279,7 @@ func parseFilterValues(q url.Values, mapQuery bool) (Filters, error) {
 	return f, nil
 }
 func (f Filters) active() bool {
-	return f.Browse || f.Foreclosure != nil || f.SoilType != nil || f.SoilRating != nil || f.AcresMin != nil || f.AcresMax != nil || f.VacancyTier != nil || f.Delinquent != nil || f.OutOfStateMailing != nil || f.EntityNameIndicator != nil || f.CorporateNameIndicator != nil || f.spatialFilter()
+	return f.Browse || f.Foreclosure != nil || f.SoilType != nil || f.SoilRating != nil || f.AcresMin != nil || f.AcresMax != nil || f.VacancyTier != nil || f.Delinquent != nil || f.OutOfStateMailing != nil || f.EntityNameIndicator != nil || f.CorporateNameIndicator != nil || f.EstateHeirsNameIndicator != nil || f.spatialFilter()
 }
 
 func (f Filters) spatialFilter() bool { return f.FloodCategory != nil || f.Jurisdiction != nil }
@@ -327,7 +329,7 @@ func (f Filters) args() []any {
 		a[8] = f.Bounds.East
 		a[9] = f.Bounds.North
 	}
-	a = append(a, optString(f.OutOfStateMailing), optString(f.EntityNameIndicator), optString(f.CorporateNameIndicator), optString(f.FloodCategory), f.FloodContact, optString(f.Jurisdiction), optBool(f.Foreclosure), optString(f.SoilType), optString(f.SoilUse), optString(f.SoilRating))
+	a = append(a, optString(f.OutOfStateMailing), optString(f.EntityNameIndicator), optString(f.CorporateNameIndicator), optString(f.FloodCategory), f.FloodContact, optString(f.Jurisdiction), optBool(f.Foreclosure), optString(f.SoilType), optString(f.SoilUse), optString(f.SoilRating), optString(f.EstateHeirsNameIndicator))
 	return a
 }
 
@@ -338,6 +340,7 @@ const filterPredicate = `($3::float8 IS NULL OR p.mapped_acres >= $3)
  AND ($11::text IS NULL OR EXISTS(SELECT 1 FROM parcel_owner_labels l WHERE l.parcel_id=p.id AND l.out_of_state_mailing=$11))
 AND ($12::text IS NULL OR EXISTS(SELECT 1 FROM parcel_owner_labels l WHERE l.parcel_id=p.id AND l.entity_name_indicator=$12))
 AND ($13::text IS NULL OR EXISTS(SELECT 1 FROM parcel_owner_labels l WHERE l.parcel_id=p.id AND l.corporate_name_indicator=$13))
+AND ($21::text IS NULL OR EXISTS(SELECT 1 FROM parcel_owner_labels l WHERE l.parcel_id=p.id AND l.classifier_version=1 AND l.estate_heirs_name_indicator=$21))
 AND ($14::text IS NULL OR p.id IN (SELECT id FROM flood_matches))
 AND ($16::text IS NULL OR p.id IN (SELECT id FROM jurisdiction_matches))
 AND ($17::boolean IS NULL OR (EXISTS (
@@ -569,16 +572,16 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a := append(f.args(), after, f.PageSize+1)
-		query := floodMatchQuery + `SELECT ` + parcelColumns + ` FROM parcels p WHERE ` + predicate + ` AND p.id>$21::uuid ORDER BY p.id LIMIT $22`
+		query := floodMatchQuery + `SELECT ` + parcelColumns + ` FROM parcels p WHERE ` + predicate + ` AND p.id>$22::uuid ORDER BY p.id LIMIT $23`
 		if f.ViewportBounds != nil {
 			b := f.ViewportBounds
 			a = append(a, b.West, b.South, b.East, b.North, afterInView)
 			query = floodMatchQuery + `SELECT ` + parcelColumns + `,p.in_view FROM (
- SELECT p.*, p.xmin AS xmin, COALESCE(p.shape && ST_Transform(ST_MakeEnvelope($23,$24,$25,$26,4326),3857)
- AND CASE WHEN parcel_boundary_usable(p.shape) THEN ST_Intersects(p.shape,ST_Transform(ST_MakeEnvelope($23,$24,$25,$26,4326),3857)) ELSE false END,false) AS in_view
+ SELECT p.*, p.xmin AS xmin, COALESCE(p.shape && ST_Transform(ST_MakeEnvelope($24,$25,$26,$27,4326),3857)
+ AND CASE WHEN parcel_boundary_usable(p.shape) THEN ST_Intersects(p.shape,ST_Transform(ST_MakeEnvelope($24,$25,$26,$27,4326),3857)) ELSE false END,false) AS in_view
  FROM parcels p WHERE ` + predicate + `) p
- WHERE (p.in_view < $27 OR (p.in_view = $27 AND p.id>$21::uuid))
- ORDER BY p.in_view DESC,p.id LIMIT $22`
+ WHERE (p.in_view < $28 OR (p.in_view = $28 AND p.id>$22::uuid))
+ ORDER BY p.in_view DESC,p.id LIMIT $23`
 		}
 		rows, err := tx.Query(r.Context(), query, a...)
 		if err != nil {
@@ -691,7 +694,7 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) mapView(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	if e := parse(q, "bbox", "zoom", "min_acres", "max_acres", "vacancy_tier", "delinquent", "out_of_state_mailing", "entity_name_indicator", "corporate_name_indicator", "flood_category", "flood_contact", "jurisdiction", "discovery", "foreclosure", "soil_type", "soil_use", "soil_rating"); e != nil {
+	if e := parse(q, "bbox", "zoom", "min_acres", "max_acres", "vacancy_tier", "delinquent", "out_of_state_mailing", "entity_name_indicator", "corporate_name_indicator", "estate_heirs_name_indicator", "flood_category", "flood_contact", "jurisdiction", "discovery", "foreclosure", "soil_type", "soil_use", "soil_rating"); e != nil {
 		bad(w, e)
 		return
 	}
@@ -799,7 +802,7 @@ func (h *Handler) mapView(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Too many features; narrow bounds or lower zoom", http.StatusRequestEntityTooLarge)
 		return
 	}
-	rows, err := tx.Query(r.Context(), floodMatchQuery+`SELECT `+parcelColumns+`,ST_AsGeoJSON(ST_Transform(ST_SimplifyPreserveTopology(p.shape, greatest(0.1, 50.0 / power(2.0,$21::float8-13))),4326))::jsonb, (`+match+`) FROM parcels p WHERE `+where+` ORDER BY p.id LIMIT $22`, args...)
+	rows, err := tx.Query(r.Context(), floodMatchQuery+`SELECT `+parcelColumns+`,ST_AsGeoJSON(ST_Transform(ST_SimplifyPreserveTopology(p.shape, greatest(0.1, 50.0 / power(2.0,$22::float8-13))),4326))::jsonb, (`+match+`) FROM parcels p WHERE `+where+` ORDER BY p.id LIMIT $23`, args...)
 	if err != nil {
 		unavailable(w)
 		return
@@ -905,7 +908,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	var labels []byte
-	e = tx.QueryRow(r.Context(), `SELECT jsonb_build_object('out_of_state_mailing',out_of_state_mailing,'entity_name_indicator',entity_name_indicator,'corporate_name_indicator',corporate_name_indicator,'mailing_state',mailing_state,'matched_suffix',matched_suffix,'matched_owner_line',matched_owner_line,'classified_at',classified_at) FROM parcel_owner_labels WHERE parcel_id=$1`, id).Scan(&labels)
+	e = tx.QueryRow(r.Context(), `SELECT jsonb_build_object('out_of_state_mailing',out_of_state_mailing,'entity_name_indicator',entity_name_indicator,'corporate_name_indicator',corporate_name_indicator,'mailing_state',mailing_state,'matched_suffix',matched_suffix,'matched_owner_line',matched_owner_line,'estate_heirs_name_indicator',CASE WHEN classifier_version=1 THEN estate_heirs_name_indicator END,'estate_heirs_matched_term',estate_heirs_matched_term,'estate_heirs_owner_line',estate_heirs_owner_line,'classified_at',classified_at) FROM parcel_owner_labels WHERE parcel_id=$1`, id).Scan(&labels)
 	if errors.Is(e, pgx.ErrNoRows) {
 		labels = []byte("null")
 	} else if e != nil {

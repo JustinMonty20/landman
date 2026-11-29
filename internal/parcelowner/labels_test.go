@@ -8,6 +8,46 @@ import (
 )
 
 func ptr(s string) *string { return &s }
+func TestEstateHeirsCurrentNames(t *testing.T) {
+	cases := []struct {
+		name, first, second string
+		status              parcelowner.NameStatus
+		term                string
+		line                int
+	}{
+		{"estate of mixed punctuation", "Jane, Estate--of... Doe", "", "matched", "ESTATE OF", 1},
+		{"heir on second", "ACME INC.", "Doe heirs", "matched", "HEIRS", 2},
+		{"longest on first", "Doe heir and Estate OF Jane", "ESTATE OF Sam", "matched", "ESTATE OF", 1},
+		{"first line wins", "Heir", "Estate OF Jane", "matched", "HEIR", 1},
+		{"real estate excluded", "Acme Real Estate LLC", "", "not_detected", "", 0},
+		{"real estate with independent term", "Real Estate / Jane Estate", "", "matched", "ESTATE", 1},
+		{"real estate with heir", "Real Estate and HEIR", "", "matched", "HEIR", 1},
+		{"substrings", "ESTATES HEIRLOOM", "", "not_detected", "", 0},
+		{"not verified abbreviations", "EST. TTEE ET AL", "", "not_detected", "", 0},
+		{"trust alone", "Doe Family Trust", "", "not_detected", "", 0},
+		{"ordinary", "Jane Doe", "", "not_detected", "", 0},
+		{"blank", "  ", "", "unknown", "", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := parcelowner.Classify(models.ParcelOwner{CurrentName1: ptr(tc.first), CurrentName2: ptr(tc.second)}, models.ParcelAddress{})
+			if got.EstateHeirsNameIndicator != tc.status {
+				t.Fatalf("status: %+v", got)
+			}
+			if tc.term == "" {
+				if got.EstateHeirsMatchedTerm != nil || got.EstateHeirsOwnerLine != nil {
+					t.Fatalf("unexpected evidence: %+v", got)
+				}
+			} else if got.EstateHeirsMatchedTerm == nil || *got.EstateHeirsMatchedTerm != tc.term || got.EstateHeirsOwnerLine == nil || *got.EstateHeirsOwnerLine != tc.line {
+				t.Fatalf("evidence: %+v", got)
+			}
+			if tc.name == "heir on second" && (got.CorporateNameIndicator != parcelowner.NameMatched || got.EntityNameIndicator != parcelowner.NameMatched) {
+				t.Fatalf("corporate suffix lost: %+v", got)
+			}
+		})
+	}
+}
+
 func TestClassify(t *testing.T) {
 	cases := []struct {
 		name, state, owner1, owner2 string

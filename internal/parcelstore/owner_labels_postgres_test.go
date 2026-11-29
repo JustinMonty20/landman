@@ -33,6 +33,17 @@ func TestOwnerLabelsRefreshRollbackAndConstraints(t *testing.T) {
 		}
 	}
 	check("yes", "matched", "not_detected")
+	line2 := "Doe HEIRS"
+	parcel.Owner.CurrentName2 = &line2
+	if _, err = parcelstore.SaveParcel(ctx, tx, parcel); err != nil {
+		t.Fatal(err)
+	}
+	var term *string
+	var ownerLine *int
+	var status string
+	if err = tx.QueryRow(ctx, `SELECT estate_heirs_name_indicator,estate_heirs_matched_term,estate_heirs_owner_line FROM parcel_owner_labels WHERE parcel_id=$1`, id).Scan(&status, &term, &ownerLine); err != nil || status != "matched" || term == nil || *term != "HEIRS" || ownerLine == nil || *ownerLine != 2 {
+		t.Fatalf("owner line 2 estate evidence: %s %v %v %v", status, term, ownerLine, err)
+	}
 	if _, err = parcelstore.SaveParcel(ctx, tx, parcel); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +63,14 @@ func TestOwnerLabelsRefreshRollbackAndConstraints(t *testing.T) {
 	if _, err = parcelstore.SaveParcel(ctx, tx, parcel); err != nil {
 		t.Fatal(err)
 	}
+	parcel.Owner.CurrentName2 = nil
+	if _, err = parcelstore.SaveParcel(ctx, tx, parcel); err != nil {
+		t.Fatal(err)
+	}
 	check("unknown", "unknown", "unknown")
+	if err = tx.QueryRow(ctx, `SELECT estate_heirs_name_indicator,estate_heirs_matched_term,estate_heirs_owner_line FROM parcel_owner_labels WHERE parcel_id=$1`, id).Scan(&status, &term, &ownerLine); err != nil || status != "unknown" || term != nil || ownerLine != nil {
+		t.Fatalf("stale estate evidence: %s %v %v %v", status, term, ownerLine, err)
+	}
 	var suffix, state *string
 	if err = tx.QueryRow(ctx, `SELECT matched_suffix,mailing_state FROM parcel_owner_labels WHERE parcel_id=$1`, id).Scan(&suffix, &state); err != nil || suffix != nil || state != nil {
 		t.Fatalf("stale evidence %v %v %v", suffix, state, err)
@@ -81,6 +99,30 @@ func TestOwnerLabelsRefreshRollbackAndConstraints(t *testing.T) {
 	}
 	if _, err = tx.Exec(ctx, `UPDATE parcel_owner_labels SET matched_suffix='LLC',matched_owner_line=NULL WHERE parcel_id=$1`, id); err == nil {
 		t.Fatal("accepted partial name evidence")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT invalid_owner_label`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE parcel_owner_labels SET estate_heirs_name_indicator='matched' WHERE parcel_id=$1`, id); err == nil {
+		t.Fatal("accepted matched estate without evidence")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT invalid_owner_label`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE parcel_owner_labels SET estate_heirs_name_indicator='not_detected',estate_heirs_matched_term='HEIR',estate_heirs_owner_line=1 WHERE parcel_id=$1`, id); err == nil {
+		t.Fatal("accepted negative estate with evidence")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT invalid_owner_label`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE parcel_owner_labels SET estate_heirs_name_indicator='matched',estate_heirs_matched_term='ESTATES',estate_heirs_owner_line=1 WHERE parcel_id=$1`, id); err == nil {
+		t.Fatal("accepted invalid estate term")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT invalid_owner_label`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE parcel_owner_labels SET estate_heirs_name_indicator='matched',estate_heirs_matched_term='HEIR',estate_heirs_owner_line=3 WHERE parcel_id=$1`, id); err == nil {
+		t.Fatal("accepted invalid owner line")
 	}
 	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT invalid_owner_label`); err != nil {
 		t.Fatal(err)
