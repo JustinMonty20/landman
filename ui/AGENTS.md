@@ -1,6 +1,7 @@
 # Parcel UI
 - Show the full stored physical address for parcel identity: street, second line, city, state, and ZIP code. Preserve source parcel IDs and leading zeros. Keep Landman UUIDs in navigation URLs, not parcel labels. Use physical-address fields, not owner mailing fields.
 - For parcel-detail scrolling tabs, preserve existing button typography, padding, height, and approximately half-panel width. Scroll the tab row horizontally instead of compressing buttons unless the operator requests resizing.
+- Place on-request Spatialest and DevNet collection and saved observations in Research beside their source links. Tasks lists scheduled property-record checks only, not every favorite or fetched records.
 - For external parcel research, use the operator-specified parcel URL with the county parcel number. Preserve leading zeros and open it in a new tab. Show an unavailable state when the number is missing. Use a general search page only when the operator approves that fallback.
 
 - Keep the application header to the brand and account controls.

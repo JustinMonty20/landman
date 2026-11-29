@@ -388,13 +388,19 @@ func TestChecksListPagesOnlyOwningFavorites(t *testing.T) {
 	if e := s.DB.QueryRow(ctx, `SELECT state_id::text FROM user_parcels WHERE user_id=$1 AND parcel_id=$2`, a, p).Scan(&state); e != nil {
 		t.Fatal(e)
 	}
+	daily := 1440
+	for _, user := range []string{a, b} {
+		if _, e := s.SetSettings(ctx, user, p, Settings{Enabled: true, IntervalMinutes: &daily, Revision: 1}); e != nil {
+			t.Fatal(e)
+		}
+	}
 	ids := []string{}
 	t.Cleanup(func() {
 		for _, id := range ids {
 			s.DB.Exec(ctx, `DELETE FROM parcels WHERE id=$1`, id)
 		}
 	})
-	for i := 0; i < 21; i++ {
+	for i := 0; i < 63; i++ {
 		var id string
 		stamp := fmt.Sprintf("checks-%d-%d", time.Now().UnixNano(), i)
 		if e := s.DB.QueryRow(ctx, `INSERT INTO parcels(county_id,county_code,source_name,source_parcel_id,parcel_number) VALUES('union','union','union_county_gis',$1,$2) RETURNING id::text`, stamp, fmt.Sprintf("%08d", i)).Scan(&id); e != nil {
@@ -404,6 +410,27 @@ func TestChecksListPagesOnlyOwningFavorites(t *testing.T) {
 		if _, e := s.DB.Exec(ctx, `INSERT INTO user_parcels(user_id,parcel_id,state_id) VALUES($1,$2,$3)`, a, id, state); e != nil {
 			t.Fatal(e)
 		}
+		if i%3 == 0 {
+			if _, e := s.SetSettings(ctx, a, id, Settings{Enabled: true, IntervalMinutes: &daily, Revision: 1}); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	// A queued manual request is not a schedule.
+	if _, e := s.Request(ctx, a, ids[1]); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.SetSettings(ctx, a, ids[2], Settings{Enabled: true, IntervalMinutes: &daily, Revision: 1}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.SetSettings(ctx, a, ids[2], Settings{Enabled: false, Revision: 2}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.DB.Exec(ctx, `UPDATE user_parcel_record_settings SET devnet_paused=true WHERE user_id=$1 AND parcel_id=$2`, a, p); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.DB.Exec(ctx, `UPDATE user_parcels SET excluded=true,exclusion_reason='fixture' WHERE user_id=$1 AND parcel_id=$2`, a, p); e != nil {
+		t.Fatal(e)
 	}
 	first, e := s.ListChecks(ctx, a, "")
 	if e != nil || len(first.Items) != 20 || first.Next == "" {
@@ -415,14 +442,38 @@ func TestChecksListPagesOnlyOwningFavorites(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, card := range append(first.Items, second.Items...) {
-		if seen[card.ParcelID] || card.Enabled {
-			t.Fatalf("duplicate or auto-enabled check %+v", card)
+		if seen[card.ParcelID] || !card.Enabled || card.Revision < 2 || card.IntervalMinutes == nil || *card.IntervalMinutes != daily {
+			t.Fatalf("duplicate, off or invalid schedule %+v", card)
+		}
+		if card.ParcelID == p && (!card.Excluded || !card.DevnetPaused) {
+			t.Fatalf("waiting schedule lost status %+v", card)
 		}
 		seen[card.ParcelID] = true
+	}
+	if len(seen) != 22 || !seen[p] {
+		t.Fatalf("missing enabled schedules: %d, fixture: %v", len(seen), seen[p])
 	}
 	other, e := s.ListChecks(ctx, b, "")
 	if e != nil || len(other.Items) != 1 || other.Items[0].ParcelID != p {
 		t.Fatalf("cross account list %+v %v", other, e)
+	}
+	if _, e := s.SetSettings(ctx, a, p, Settings{Enabled: false, Revision: 2}); e != nil {
+		t.Fatal(e)
+	}
+	page, e := s.ListChecks(ctx, a, "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, card := range page.Items {
+		if card.ParcelID == p {
+			t.Fatal("disabled schedule still listed")
+		}
+	}
+	if other, e = s.ListChecks(ctx, b, ""); e != nil || len(other.Items) != 1 {
+		t.Fatalf("other account schedule affected %+v %v", other, e)
+	}
+	if saved, e := s.Read(ctx, a, p, 0); e != nil || saved.Settings.Revision != 3 {
+		t.Fatalf("disabled settings not preserved %+v %v", saved.Settings, e)
 	}
 }
 

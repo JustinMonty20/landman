@@ -764,12 +764,15 @@ func (s Service) Run(ctx context.Context) {
 	}
 }
 
-// CheckCard is a database-only summary of a favorite's optional property-record check.
+// CheckCard is a database-only summary of an enabled property-record schedule.
 type CheckCard struct {
 	ParcelID          string     `json:"parcel_id"`
 	ParcelNumber      string     `json:"parcel_number"`
 	Address           string     `json:"address"`
 	Enabled           bool       `json:"enabled"`
+	Revision          int64      `json:"revision"`
+	IntervalMinutes   *int       `json:"interval_minutes"`
+	Excluded          bool       `json:"excluded"`
 	NextDue           *time.Time `json:"next_due"`
 	SpatialestPaused  bool       `json:"spatialest_paused"`
 	DevnetPaused      bool       `json:"devnet_paused"`
@@ -782,12 +785,12 @@ type CheckPage struct {
 	Next  string      `json:"next"`
 }
 
-// ListChecks pages eligible Union favorites, including those never enabled or turned off.
+// ListChecks pages enabled schedules for active, account-owned Union favorites.
 func (s Service) ListChecks(ctx context.Context, user, cursor string) (CheckPage, error) {
 	out := CheckPage{Items: []CheckCard{}}
-	rows, e := s.DB.Query(ctx, `SELECT p.id::text,COALESCE(p.parcel_number,''),COALESCE(p.situs_line_1,''),COALESCE(s.enabled,false),s.next_due_at,COALESCE(s.spatialest_paused,false),COALESCE(s.devnet_paused,false),COALESCE(o.status,''),o.created_at,(SELECT count(*)::int FROM user_parcel_record_changes c WHERE c.user_id=u.user_id AND c.parcel_id=u.parcel_id AND c.id>COALESCE(s.reviewed_change_id,0))
+	rows, e := s.DB.Query(ctx, `SELECT p.id::text,COALESCE(p.parcel_number,''),COALESCE(p.situs_line_1,''),s.enabled,s.revision,s.interval_minutes,u.excluded,s.next_due_at,s.spatialest_paused,COALESCE(s.devnet_paused,false),COALESCE(o.status,''),o.created_at,(SELECT count(*)::int FROM user_parcel_record_changes c WHERE c.user_id=u.user_id AND c.parcel_id=u.parcel_id AND c.id>COALESCE(s.reviewed_change_id,0))
  FROM user_parcels u JOIN parcels p ON p.id=u.parcel_id
- LEFT JOIN user_parcel_record_settings s ON s.user_id=u.user_id AND s.parcel_id=u.parcel_id
+ JOIN user_parcel_record_settings s ON s.user_id=u.user_id AND s.parcel_id=u.parcel_id AND s.enabled
  LEFT JOIN LATERAL (SELECT status,created_at FROM user_parcel_record_operations WHERE user_id=u.user_id AND parcel_id=u.parcel_id ORDER BY created_at DESC,id DESC LIMIT 1) o ON true
  WHERE u.user_id=$1 AND u.favorite AND p.county_id='union' AND p.source_name='union_county_gis' AND ($2::uuid IS NULL OR p.id>$2::uuid) ORDER BY p.id LIMIT 21`, user, func() any {
 		if cursor == "" {
@@ -801,7 +804,7 @@ func (s Service) ListChecks(ctx context.Context, user, cursor string) (CheckPage
 	defer rows.Close()
 	for rows.Next() {
 		var card CheckCard
-		if e = rows.Scan(&card.ParcelID, &card.ParcelNumber, &card.Address, &card.Enabled, &card.NextDue, &card.SpatialestPaused, &card.DevnetPaused, &card.LatestStatus, &card.LatestAt, &card.UnreviewedChanges); e != nil {
+		if e = rows.Scan(&card.ParcelID, &card.ParcelNumber, &card.Address, &card.Enabled, &card.Revision, &card.IntervalMinutes, &card.Excluded, &card.NextDue, &card.SpatialestPaused, &card.DevnetPaused, &card.LatestStatus, &card.LatestAt, &card.UnreviewedChanges); e != nil {
 			return out, e
 		}
 		if len(out.Items) == 20 {
