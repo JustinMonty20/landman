@@ -1,6 +1,6 @@
 ---
 name: verify-landman-ui
-description: Verify the Landman browser application. Use for ui/, parcel discovery, map layers, parcel details, private favorites, Leads, the leads owner-contacts popup, the /tasks page, parcel notes, stubbed SMS reminders, browser authentication, or Playwright changes.
+description: Verify the Landman browser application. Use for ui/, parcel discovery, map layers, parcel details, county parcel identity, physical site address, private favorites, Leads, the leads owner-contacts popup, the /tasks page, parcel notes, property record checks, stubbed SMS reminders, browser authentication, or Playwright changes.
 ---
 # Verify Landman UI
 
@@ -31,13 +31,14 @@ Run the full browser suite for skill maintenance. For a focused change, select e
 | --- | --- | --- |
 | Authentication and account menu | `auth.spec.ts`, `operator-header.spec.ts` | Signed-out and failed requests cannot reveal the application. Retry and logout work. |
 | County selection and coverage | `discovery.spec.ts`, `coverage.spec.ts` | County selection, locked states, zoom, keyboard actions, and the no-WebGL path agree. WebGL is the browser map graphics interface. |
-| Parcel discovery and lookup | `parcel-finder.spec.ts`, `parcel-finder-stale.spec.ts`, `viewport-priority.spec.ts` | Lookup selects the intended parcel. Older requests cannot replace current results. Map movement updates bounded reads. |
+| Parcel discovery and lookup | `parcel-finder.spec.ts`, `parcel-finder-stale.spec.ts`, `viewport-priority.spec.ts`, `parcel-notes-identity.spec.ts` | Lookup selects the intended parcel. A missing county parcel number reads `Parcel ID not recorded` in the match list and the finder. Older requests cannot replace current results. Map movement updates bounded reads. |
 | Filters and parcel results | `filters.spec.ts`, `discovery-evidence.spec.ts` | Default results, combined filters, clear actions, pages, map counts, and source stamps agree. Invalid input has a visible error. |
 | Map layers | `map-layers.spec.ts`, `flood.spec.ts`, `basemap.spec.ts` | Layer visibility stays separate from parcel filters. Stored flood and jurisdiction evidence and local map resources work. |
 | Parcel details and preferences | `parcel-evidence.spec.ts`, `detail-preferences.spec.ts`, `parcel-actions.spec.ts` | Selected evidence sections load. Saved detail fields survive reload. Private owner information stays separate. Research links have the expected targets without an external visit. |
-| Favorites and Leads | `favorites.spec.ts`, `favorites-discovery.spec.ts`, `crm-conflict-retry.spec.ts`, `crm-delete-freshness.spec.ts`, `leads-refresh.spec.ts` | Favorite actions and the private board agree. State changes, pages, exclusions, removal, conflicts, and retries preserve current confirmed data. Board refresh does not remove mounted cards. |
+| Favorites and Leads | `favorites.spec.ts`, `favorites-discovery.spec.ts`, `crm-conflict-retry.spec.ts`, `crm-delete-freshness.spec.ts`, `leads-refresh.spec.ts`, `parcel-notes-identity.spec.ts` | Favorite actions and the private board agree. State changes, pages, exclusions, removal, conflicts, and retries preserve current confirmed data. Board refresh does not remove mounted cards. A lead card with no county parcel number reads `Parcel ID not recorded`. Parcel links keep the internal id. |
 | Owner contacts and web research | `owner-contacts.spec.ts` | The leads popup reads stored contacts and research availability from stubbed routes. Paid person search and business web search stay inside those stubs. The spec does not call Enformion or Brave. |
-| Notes, tasks, and stubbed reminders | `parcel-notes.spec.ts`, `tasks-workflow.spec.ts`, `task-future.spec.ts`, `follow-up-evidence.spec.ts`, `follow-up-regressions.spec.ts` | Parcel notes keep drafts and reject stale writes. `/tasks` lists personal upcoming and overdue tasks, including tasks for parcels that are not favorites. Simulate SMS marks the reminder stubbed and leaves the task open. These fixtures do not send SMS. |
+| Notes, tasks, and stubbed reminders | `parcel-notes.spec.ts`, `parcel-notes-identity.spec.ts`, `tasks-workflow.spec.ts`, `task-future.spec.ts`, `follow-up-evidence.spec.ts`, `follow-up-regressions.spec.ts` | Parcel notes keep drafts and reject stale writes. The notes page shows the county parcel number, or `Parcel ID not recorded`, and the physical site address from parcel detail. An invalid parcel id does not request notes or identity. A late identity response does not replace the parcel on screen. `/tasks` lists personal upcoming and overdue tasks, including tasks for parcels that are not favorites. Simulate SMS marks the reminder stubbed and leaves the task open. These fixtures do not send SMS. |
+| Property record checks | `property-record-checks.spec.ts`, `property-record-corrections.spec.ts`, `property-record-overlap.spec.ts`, `property-record-poll-race.spec.ts`, `property-record-review-conflict.spec.ts` | `/tasks` and the parcel Tasks tab read saved observations from stubbed routes. Fetch, a 1 to 90 day interval, source pause, review, and older pages stay on those stubs. Clear all tasks leaves the record controls. The Research tab does not show Fetch property records. A favorite without a county parcel number cannot start a check from `/tasks`. These specs do not call Spatialest or DevNet. |
 
 Inspect test assertions before claiming coverage of an action. A file name alone is not evidence. Test files can cover more than one row.
 
@@ -51,9 +52,9 @@ When browser requests or proxy behavior change, also run `verify-landman-api`. I
 
 ## Boundaries and completion
 
-- Block external county, FEMA, DevNet, map, and authentication requests in fixture tests. FEMA is the Federal Emergency Management Agency.
+- Block external county, FEMA, Spatialest, DevNet, map, and authentication requests in fixture tests. FEMA is the Federal Emergency Management Agency. Spatialest and DevNet are the private property-record sources.
 - Stored tax evidence and research links are current UI paths. Opening an external tax service or fetching operator tax files is not part of this pass.
 - Live Google sign-in, full-county performance, and external data accuracy need separate approval and evidence.
-- Favorites and lead states do not prove notes, tasks, the owner-contacts popup, or SMS delivery. Use the notes and tasks row for notes and tasks. Use the owner-contacts row for stored contacts and web research. The simulate action is a stub. It does not send SMS. Subdivision editing is not a current path.
+- Favorites and lead states do not prove notes, tasks, property record checks, the owner-contacts popup, or SMS delivery. Use the notes and tasks row for notes and tasks. Use the property record checks row for saved website observations. Use the owner-contacts row for stored contacts and web research. The simulate action is a stub. It does not send SMS. Subdivision editing is not a current path.
 
 Record the Node version, package-lock state, commands, exits, executed tests, skips, screenshots, and API dependencies. State the limits of fixture and software-rendered map evidence. Keep private records, cookies, and tokens out of artifacts.

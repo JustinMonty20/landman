@@ -129,3 +129,27 @@ On 2026-11-29 a third `run-gis.sh` on `landman-verify-postgis` published 11250 s
 ## CI
 
 Browser UI failed once on `2302b1f` while `ui/` matched green main `2dd8fb5`. `owner-contacts.spec.ts:278` timed out waiting for Reload saved history. The tablet project of `task-future.spec.ts:95` saw Sunday 2030-12-08 already disabled; the desktop project passed that test. The GitHub integration cannot rerun the job. This note retriggers the check. Product code stays unchanged.
+
+## Out-of-scope decision
+
+Did not add a CLI feature file for private property records. `cmd/landman` has no records command. The CLI skill points that surface at the API skill.
+
+## Live proof
+
+On 2026-11-29 at 03:48:47Z, `landman-verify-postgis` on `127.0.0.1:55432` migrated to goose 52, printed `schema: ok`, and loaded the 2026-11-14 seed (`loaded: ok`, 36 parcels). Probe metadata for layers 215 and 197 returned HTTP 200. `run-gis.sh` published soil (`11250` records, screening `success`) and parcels (`118206` records, `quarantined=0`, `Parcel publication complete:`). Derived screening inside the parcel command then stopped during intersections with `timeout: context deadline exceeded`. `classify` printed `fail`, with `seededSales` `met` and `fullImport` `missed`. `./landman reprocess union.gis.parcels --limit 1` selected 0 pending records and wrote no parcel fetch line. Its derived screening was canceled when this database was reset. Evidence is `artifacts/verify/20261129T034847Z-maintain`, which is gitignored.
+
+## Live proof
+
+After merging PR #143, the same container was reset and migrated to goose 54. `check-schema` printed `schema: ok`. The 2026-11-14 seed loaded again: `loaded: ok`, census `parcels=36 vacant=18 built=18`. `goose: version 54`. No Spatialest, DevNet, Enformion, or Brave call was made.
+
+## Product gap
+
+The parcel command spent its ten minute deadline on publication of 118206 parcels, then interrupted `union.soil.screening` at intersections. This pass does not change product code.
+
+## Product gap
+
+`auth.CheckSchema` still checks only the authentication tables, `parcel_detail_fields`, and `profile_image_url`. It does not require the property record tables from migrations `000053` and `000054`. `cmd/api` can listen without those migrations and then fail record queries. This pass edits verification skills only.
+
+## Out-of-scope decision
+
+Did not run `./internal/parcelrecords` or a `landman_records_test_verify` container. This pass keeps one verify database and does not call Spatialest or DevNet. The records lane is mapped and left unrun.
