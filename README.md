@@ -1,118 +1,219 @@
-# landman
+# Landman
 
-Data gathering and sanitization aspect of NC county GIS data.
+Landman is a private research application for land acquisition. It helps a buyer find parcels, compare source evidence, and manage properties worth further investigation.
 
-## Enformion client
+The current data integration focuses on **Union County, North Carolina**. Other county outlines provide regional context; they do not imply that parcel ingestion is configured for those counties.
 
-`internal/enformion.LoadConfig(os.Getenv)` reads the server-only settings in `.env.example`. Supply both `ENFORMION_AP_NAME` and `ENFORMION_AP_PASSWORD` to enable searches. Missing credentials disable `NewClient`. Partial or placeholder credentials fail configuration. Keep credentials out of the UI.
+**Stack:** Go, SvelteKit, TypeScript, Skeleton, MapLibre GL, and PostgreSQL/PostGIS. PostGIS adds geographic queries to PostgreSQL.
 
-Construct `enformion.NewClient(config, nil)` when the Go server needs a search. `SearchPerson` sends one POST to `/PersonSearch`. `SearchBusiness` sends one POST to `/BusinessV2Search`. Pass the parcel owner's mailing address, not the parcel situs. Set `Page` and `ResultsPerPage` when needed. The client does not search at startup, retry, follow redirects, or fetch more pages. Each call may incur a provider charge. Responses are bounded, valid, opaque JSON. Do not treat them as normalized contacts until the provider response envelopes are verified.
+## The problem
 
-## Go heap profiling
+Parcel research spans county maps, tax files, property websites, owner-contact services, and personal notes. These sources use different identifiers, formats, and update schedules. A missing record can look like a negative result. A mailing address can be mistaken for a property address. A web search result can be mistaken for an owner.
 
-Use the [Landman heap profile skill](.agents/skills/landman-heap-profile/SKILL.md) to capture and compare API and ingestion heap profiles. The skill also describes when to use Delve for local stack inspection.
+Landman brings this evidence into one workflow. It keeps source dates, missing information, and uncertain matches visible. The goal is to help the buyer decide what to investigate next, not to replace title research, surveys, zoning approval, or a current tax payoff quote.
 
-## Database migrations
+## The buyer workflow
 
-This project uses Postgres/PostGIS and plain SQL migrations managed by [`goose`](https://github.com/pressly/goose).
+1. **Discover parcels.** Search the map and list. Filter by acreage, owner-name signals, reported tax evidence, flood information, and soil evidence.
+2. **Inspect the evidence.** Read stored parcel details and compare source information. Layer visibility and parcel filters are separate controls.
+3. **Save a lead.** Select the star to add a parcel to the private Leads board. Move cards through explicit lead states and keep private notes.
+4. **Research the property.** Open a saved parcel's **Research** tab to fetch and review private property-record observations. Collection requires an explicit action or an enabled schedule; opening the tab does not fetch source websites.
+5. **Research the owner.** Open **Owner details** from the lead card's action menu. Choose Enformion person search or Brave Search. A stored entity-name match hides and blocks new paid person searches, but Brave remains available. Saved Enformion history stays readable.
+6. **Track the next action.** Use the card's **Follow-up tasks** menu item or the parcel's Tasks tab. The account Tasks page shows personal follow-ups and enabled property-check schedules.
 
-Local Makefile migration commands run goose from a Docker container, so you do not need to install goose locally. The goose container shares the network namespace of your running PostGIS container, so `localhost` in `DATABASE_URL` points at Postgres inside that DB container.
+The **Owner contacts** hover shows a short, read-only summary of saved names, phone numbers, and email addresses. It does not run a search. Contact candidates remain unreviewed until the buyer checks them.
 
-Migration files live in:
+Handwritten notes and contact with owners remain external manual actions. The application does not send owner outreach, prepare mailing campaigns, or export mailing lists.
 
-```text
-db/migrations/
+## How the system works
+
+Landman separates shared county evidence from private account records.
+
+- **Ingestion jobs** capture, validate, and store source data. The shared job runner records attempts and prevents overlapping runs of the same job. Supported paths retain source evidence for replay. Parcel publication uses a database transaction so an incomplete scan does not publish partial parcel geometry.
+- **The Go API** reads PostGIS, validates Google sign-in sessions, and enforces account ownership of private records. It serves bounded map responses and paged parcel lists. Research actions use server-side credentials.
+- **The SvelteKit UI** provides discovery, parcel details, Leads, and Tasks. Skeleton supplies standard controls and shared interaction behavior. MapLibre GL renders the map.
+- **Private research** is separate from county imports. Saved property observations and contact candidates belong to an account. Brave results remain transient; they are not saved as contact records or search history.
+
+```mermaid
+flowchart LR
+    Sources[County GIS, USDA, and operator files] --> Jobs[Go ingestion jobs]
+    Jobs --> DB[(PostgreSQL and PostGIS)]
+    UI[SvelteKit UI] <-->|Same-origin API requests| API[Go API and session checks]
+    API <--> DB
+    API -->|Explicit research actions| Research[Property websites, Enformion, and Brave]
+    Google[Google sign-in] <--> API
 ```
 
-### Start local PostGIS
+The API does not start county imports when it starts. The ingestion executable has a separate lifecycle and separate source schedules.
 
-Start the local PostGIS container with Docker Compose:
+## Requirements
+
+For local development, install:
+
+| Requirement | Purpose |
+| --- | --- |
+| Go 1.26 or newer | Build and run the API and ingestion executable. |
+| Node.js 22.12 or newer and npm | Install and run the SvelteKit UI. |
+| Docker Engine and Docker Compose v2 | Run local PostGIS and the migration tool. |
+| GNU Make and a POSIX shell | Run the setup commands below. |
+| Google web application credentials | Enable sign-in to the normal application. |
+| A current browser with WebGL graphics support | Use the map. The coverage page provides county navigation when WebGL is unavailable. |
+
+The supplied Compose file uses `postgis/postgis:18-3.6-alpine` and publishes port **5432**. The API uses **8080**. The UI uses **5173**. Keep these ports free for the default setup.
+
+A clone does **not** include a populated county database, operator tax files, provider credentials, or a hosted demo. Browser tests use small fixtures and can run without live county data or Google credentials.
+
+## Run locally
+
+The commands below assume a fresh local setup. Do not replace an existing `.env` or run database setup against a database you have not identified.
+
+### 1. Configure the application
+
+From the repository root:
 
 ```sh
 cp .env.example .env
-
-docker compose up -d postgis
 ```
 
-This publishes Postgres/PostGIS to `localhost:5432` for Go code running on your machine.
+Keep the supplied local database settings for the default Compose setup. Set these Google sign-in values in `.env`:
 
-### Configure local database URLs
-
-The Makefile and Docker Compose automatically load `.env` when present. Edit `.env` if you need different local credentials or if port `5432` is already in use:
-
-```env
-DB_CONTAINER=landman-postgis
-POSTGRES_USER=landman
-POSTGRES_PASSWORD=landman
-POSTGRES_PORT=5432
-POSTGRES_URL=postgres://landman:landman@localhost:5432/postgres?sslmode=disable
-DATABASE_URL=postgres://landman:landman@localhost:5432/landman?sslmode=disable
+```dotenv
+GOOGLE_CLIENT_ID=your-google-web-client-id
+GOOGLE_CLIENT_SECRET=your-google-client-secret
+GOOGLE_REDIRECT_URI=http://127.0.0.1:5173/auth/google/callback
+AUTH_ALLOWED_EMAILS=you@example.com
 ```
 
-If you change `POSTGRES_PORT`, update both URLs to use the same host port.
+In Google Cloud, create a web application client. Configure:
 
-### Create, drop, or reset the local database
+- Authorized JavaScript origin: `http://127.0.0.1:5173`.
+- Authorized redirect URI: `http://127.0.0.1:5173/auth/google/callback`.
+- Test users, if the Google application is in Testing.
 
-Schema migrations run inside an existing database, so create the `landman` database first by connecting to the default `postgres` maintenance database:
+Replace the example email with your Google account. `AUTH_ALLOWED_EMAILS` is a comma-separated list of approved accounts. It is required even if the account is a Google test user. An empty client ID, client secret, or account list prevents API startup.
+
+Keep secrets in the root `.env`. Do not commit them or put them in browser code or `VITE_*` variables. Use `127.0.0.1` consistently; changing between it and `localhost` changes the application origin.
+
+### 2. Start PostGIS and apply migrations
 
 ```sh
-make db-create
+docker compose up -d --wait postgis
+docker compose exec -T postgis sh -c \
+  'until pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d postgres; do sleep 1; done'
+make -s db-create
+make -s migrate-up
+make -s migrate-version
 ```
 
-Drop only the local `landman` database:
+The connection check waits for the final database listener, not the temporary server used during first initialization. Compose starts the maintenance database, `postgres`. `db-create` creates the application database, `landman`, if it does not exist. Migrations create the schema; they do not load parcel data. The API does not apply migrations automatically.
+
+The Makefile and Compose read the root `.env`. Make runs Goose, the SQL migration tool, in a Docker container that shares the PostGIS container's network. A separate local Goose installation is not required. Use `make -s` to suppress recipe output that can contain database connection settings.
+
+The Compose port mapping is currently fixed at `5432:5432`. Changing `POSTGRES_PORT` alone does not change it. If you change the mapping, distinguish the host connection used by Go from the container connection used by the Make database targets. The Make database targets still use port 5432 inside the container.
+
+### 3. Start the API
+
+From the repository root:
 
 ```sh
-make db-drop
+make -s api
 ```
 
-If your local database was already migrated with the old handmade migration tool, reset it before using goose:
+Leave this terminal running. The API listens on `127.0.0.1:8080`. This target loads server settings from `.env`; a plain `go run ./cmd/api` does not load that file by itself.
+
+### 4. Start the UI
+
+In a second terminal:
 
 ```sh
-# Before switching to goose targets, roll back old handmade migrations.
-make migrate-down
-make migrate-down # repeat until it says no applied migrations remain
-
-# Then drop and recreate the local database.
-make db-drop
-make db-create
+cd ui
+npm ci
+npm run dev
 ```
 
-The bootstrap script is idempotent and lives at:
+Open **http://127.0.0.1:5173/** and sign in with an approved Google account.
 
-```text
-db/bootstrap/create_database.sql
-```
+The browser uses one origin: the same scheme, host, and port. Vite forwards `/api/*` and `/auth/*` to the Go API. Use the UI URL for sign-in, not port 8080. Both processes must be running. Restart the API after changing server credentials or the approved-account list.
 
-### Create a migration
+### 5. Load data separately
+
+An empty migrated database can start the application, but it cannot show county parcels until data is imported. Ingestion is not part of API or UI startup.
+
+Build the ingestion executable when needed:
 
 ```sh
-make migrate-create name=add_new_table
+go build -o landman ./cmd/landman
 ```
 
-This creates a goose-formatted `.sql` file in `db/migrations/`.
+The executable reads environment variables; building it does not load `.env`. Review the [Union job guide](docs/union-jobs.md) before running it. That guide covers source jobs, explicit repair, replay, required inputs, and independent calendar schedules.
 
-### Run migrations
+- Parcel and soil capture paths contact external county or USDA services. Check their current coverage, access, and operating limits before a live run.
+- County tax ingestion reads four complete operator-supplied files. Supply file paths, not source URLs.
+- FEMA ingestion needs matching official catalog JSON and county archive ZIP files.
+- Retained captures support source-specific replay. A replay may require capture metadata, stored prerequisites, or fixture setup. Replaying one source is not a verified rebuild of an empty database.
 
-Apply all pending migrations:
+Do not use `make run` as a web-app startup command. It runs the aggregate ingestion executable and can contact live sources using `.env`. The aggregate command needs tax files and FEMA artifacts in addition to its network sources. No complete countywide import or rebuild recipe is implied by this local setup guide.
+
+## Optional research services
+
+The UI and API can start without these services. Their controls remain unavailable until the required settings are present.
+
+| Feature | Server configuration | Important behavior |
+| --- | --- | --- |
+| Paid person search | `ENFORMION_AP_NAME` and `ENFORMION_AP_PASSWORD` | Each deliberate search or results page may incur a charge. Empty credentials disable search. Partial credentials fail startup. Matched entity owners cannot start a new person search. |
+| Brave web research | `BRAVE_SEARCH_API_KEY` | Both person and entity owners can search. Results remain in the current page's memory and are not persisted. |
+| Private property-record collection | `PROPERTY_RECORDS_CHROMIUM` | Set an executable path to installed Chrome or Chromium. The API runs the browser without disabling its sandbox. Without this setting, collection is unavailable. |
+
+`.env.example` contains the Enformion and Brave settings. Add `PROPERTY_RECORDS_CHROMIUM` to your server configuration if you enable property-record collection. The browser needs its platform libraries and writable private temporary storage. The Playwright browser used by UI tests is not an automatically configured application browser.
+
+Property-record collection is limited to saved Union County parcels. Start it from **Research → Fetch property records**. Optional refresh intervals are off by default. See [private property-record checks](docs/private-property-records.md) for source limits, access boundaries, stored observations, and schedule behavior.
+
+Personal follow-up tasks can be created without saving a parcel as a lead. They do not require an SMS provider. The current reminder implementation stores reminder intents and supports explicit simulation only. It does not send SMS. See [follow-up task limits](docs/parcel-follow-up-stubs.md).
+
+## Verify the project
+
+Run Go checks from the repository root:
 
 ```sh
-make migrate-up
+go test ./...
+go vet ./...
 ```
 
-Roll back the latest migration:
+Run UI checks from `ui/`:
 
 ```sh
-make migrate-down
+npm ci
+npm run check
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
 
-Check the current migration version:
+The browser suite starts its own preview on port **5174** and uses explicit API fixtures. It does not require a running application API, a populated database, Google sign-in, or paid providers. Keep that port free. Linux may also need Playwright's browser system dependencies.
 
-```sh
-make migrate-version
-```
+PostgreSQL integration tests use the `postgres` build tag and require explicitly configured, migrated disposable databases. Their expected database names and environment variables differ by package. Never point these tests at your application database. See [review verification](docs/review-verification.md) and the repository's [CI workflow](.github/workflows/go-checks.yml) for the checked commands and database setup.
 
-Check full migration status:
+## Current limits and safety
 
-```sh
-make migrate-status
-```
+- This is a private alpha, not a release-complete product. Configured ingestion does not establish current data, complete county coverage, or source permission.
+- Owner-name labels are text signals, not verified legal entities, estates, heirs, or ownership. Mailing outside North Carolina does not prove residence.
+- Flood, soil, zoning, and road evidence does not establish legal access, permitted use, survey boundaries, or site approval.
+- Saved tax observations are not certified balances or payoff quotes. Missing data is not a zero balance or a clean result.
+- Stop source work on access denial or a challenge. Do not bypass restrictions or reuse another browser's cookies.
+- Shared source evidence and private contact/property records can contain sensitive information. Protect database backups and retained source files.
+- No production cloud platform or deployment configuration is selected by these local development instructions.
+
+## Repository guide
+
+| Path | Contents |
+| --- | --- |
+| `cmd/api/` | Local application API, authentication, and private research worker setup. |
+| `cmd/landman/` | Manual ingestion, repair, replay, and source schedules. |
+| `internal/` | Source clients, job runner, spatial/data storage, authenticated APIs, and private workflow modules. |
+| `ui/` | SvelteKit application and fixture-based browser tests. |
+| `db/migrations/` | Goose SQL migrations for shared evidence and private account records. |
+| `docs/` | Detailed API, source, operation, and verification references. |
+| `plans/` | Scoped designs and release contracts. Completed plans and dated status sections are historical records, not a current feature inventory. |
+
+For diagnosis, see the [Go heap profile guide](.agents/skills/landman-heap-profile/SKILL.md), [browser debugging guide](.agents/skills/landman-ui-cdp/SKILL.md), and [UI evidence guide](.agents/skills/landman-ui-evidence/SKILL.md).
