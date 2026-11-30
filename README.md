@@ -53,13 +53,16 @@ For local development, install:
 | Requirement | Purpose |
 | --- | --- |
 | Go 1.26 or newer | Build and run the API and ingestion executable. |
-| Node.js 22.12 or newer and npm | Install and run the SvelteKit UI. |
+| Node.js 24.x and npm | Install and run the SvelteKit UI. This matches CI and the locked dependency requirements. |
 | Docker Engine and Docker Compose v2 | Run local PostGIS and the migration tool. |
+| Poppler, with `pdftotext` on `PATH` | Parse tax PDFs and run the Go PDF fixture tests. |
 | GNU Make and a POSIX shell | Run the setup commands below. |
 | Google web application credentials | Enable sign-in to the normal application. |
 | A current browser with WebGL graphics support | Use the map. The coverage page provides county navigation when WebGL is unavailable. |
 
-The supplied Compose file uses `postgis/postgis:18-3.6-alpine` and publishes port **5432**. The API uses **8080**. The UI uses **5173**. Keep these ports free for the default setup.
+The supplied Compose file uses `postgis/postgis:18-3.6-alpine`. Its current `5432:5432` mapping publishes the database on all host interfaces. Restrict it to loopback as shown below before starting it. The API uses **8080** and the UI uses **5173**.
+
+Install Poppler through your operating system's package manager. Its package is `poppler-utils` on Debian/Ubuntu and `poppler` on Arch Linux or Homebrew. The API also needs outbound HTTPS access to `accounts.google.com` at startup to read Google's identity configuration. Browser fixture tests do not need this connection.
 
 A clone does **not** include a populated county database, operator tax files, provider credentials, or a hosted demo. Browser tests use small fixtures and can run without live county data or Google credentials.
 
@@ -75,7 +78,9 @@ From the repository root:
 cp .env.example .env
 ```
 
-Keep the supplied local database settings for the default Compose setup. Set these Google sign-in values in `.env`:
+For a fresh local database, replace the example password with a unique, URL-safe password. Update `POSTGRES_PASSWORD` and the password component of both `POSTGRES_URL` and `DATABASE_URL` to match. Keep the default username, database names, and port for these instructions. Changing `.env` does not reset the password in an existing database volume.
+
+Set these Google sign-in values in `.env`:
 
 ```dotenv
 GOOGLE_CLIENT_ID=your-google-web-client-id
@@ -90,11 +95,20 @@ In Google Cloud, create a web application client. Configure:
 - Authorized redirect URI: `http://127.0.0.1:5173/auth/google/callback`.
 - Test users, if the Google application is in Testing.
 
-Replace the example email with your Google account. `AUTH_ALLOWED_EMAILS` is a comma-separated list of approved accounts. It is required even if the account is a Google test user. An empty client ID, client secret, or account list prevents API startup.
+Use the client ID and secret from that Google client. Replace the example email with your Google account. `AUTH_ALLOWED_EMAILS` is a comma-separated list of approved accounts. It is required even if the account is a Google test user. An empty client ID, client secret, or account list prevents API startup.
 
 Keep secrets in the root `.env`. Do not commit them or put them in browser code or `VITE_*` variables. Use `127.0.0.1` consistently; changing between it and `localhost` changes the application origin.
 
 ### 2. Start PostGIS and apply migrations
+
+In `docker-compose.yml`, under `services.postgis`, replace the existing `ports` entry with:
+
+```yaml
+ports:
+  - "127.0.0.1:5432:5432"
+```
+
+Keep the other service settings. Replace the old mapping; do not add a second mapping. This limits the database listener to the local machine. Keep ports 5432, 8080, and 5173 free for this setup.
 
 ```sh
 docker compose up -d --wait postgis
@@ -109,7 +123,7 @@ The connection check waits for the final database listener, not the temporary se
 
 The Makefile and Compose read the root `.env`. Make runs Goose, the SQL migration tool, in a Docker container that shares the PostGIS container's network. A separate local Goose installation is not required. Use `make -s` to suppress recipe output that can contain database connection settings.
 
-The Compose port mapping is currently fixed at `5432:5432`. Changing `POSTGRES_PORT` alone does not change it. If you change the mapping, distinguish the host connection used by Go from the container connection used by the Make database targets. The Make database targets still use port 5432 inside the container.
+The checked-in Compose mapping and the local replacement above both use a fixed host port. Changing `POSTGRES_PORT` alone does not change that mapping. If you change the mapping, distinguish the host connection used by Go from the container connection used by the Make database targets. The Make database targets still use port 5432 inside the container.
 
 ### 3. Start the API
 
@@ -123,7 +137,7 @@ Leave this terminal running. The API listens on `127.0.0.1:8080`. This target lo
 
 ### 4. Start the UI
 
-In a second terminal:
+In a second terminal, start from the repository root:
 
 ```sh
 cd ui
@@ -133,13 +147,13 @@ npm run dev
 
 Open **http://127.0.0.1:5173/** and sign in with an approved Google account.
 
-The browser uses one origin: the same scheme, host, and port. Vite forwards `/api/*` and `/auth/*` to the Go API. Use the UI URL for sign-in, not port 8080. Both processes must be running. Restart the API after changing server credentials or the approved-account list.
+The browser uses one origin: the same scheme, host, and port. Vite forwards `/api/*` and `/auth/*` to the Go API. Use the UI URL for sign-in, not port 8080. Both processes must be running. Restart the API after changing server settings.
 
 ### 5. Load data separately
 
 An empty migrated database can start the application, but it cannot show county parcels until data is imported. Ingestion is not part of API or UI startup.
 
-Build the ingestion executable when needed:
+From the repository root, build the ingestion executable when needed:
 
 ```sh
 go build -o landman ./cmd/landman
@@ -172,9 +186,10 @@ Personal follow-up tasks can be created without saving a parcel as a lead. They 
 
 ## Verify the project
 
-Run Go checks from the repository root:
+Install Poppler first and confirm that `pdftotext` is on `PATH`. Run Go checks from the repository root:
 
 ```sh
+pdftotext -v
 go test ./...
 go vet ./...
 ```
