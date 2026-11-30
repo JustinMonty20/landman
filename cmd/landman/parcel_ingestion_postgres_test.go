@@ -53,7 +53,7 @@ func parcelFixtureDB(t *testing.T) (context.Context, string, *pgxpool.Pool) {
 			t.Error(err)
 		}
 	})
-	for _, table := range []string{"parcels", "parcel_sales", "job_attempts", "quarantined_records", "parcel_evidence_captures", "ingest_captures", "ingest_replay_attempts", "parcel_evidence_observations", "parcel_evidence_current", "parcel_evidence_history", "parcel_derived_handoff", "parcel_geometry_decisions"} {
+	for _, table := range []string{"parcels", "parcel_sales", "job_attempts", "quarantined_records", "parcel_evidence_captures", "ingest_captures", "ingest_replay_attempts", "parcel_evidence_observations", "parcel_evidence_current", "parcel_evidence_rejection_cutoff", "parcel_source_object_identity", "parcel_evidence_history", "parcel_derived_handoff", "parcel_geometry_decisions"} {
 		if _, err := base.Exec(ctx, "CREATE TABLE "+name+"."+table+" (LIKE public."+table+" INCLUDING ALL) WITH (autovacuum_enabled=false)"); err != nil {
 			t.Fatal(err)
 		}
@@ -80,16 +80,18 @@ func parcelFixtureDB(t *testing.T) (context.Context, string, *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	migration, err := os.ReadFile("db/migrations/000037_parcel_owner_labels.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	up, _, ok := strings.Cut(string(migration), "-- +goose Down")
-	if !ok {
-		t.Fatal("owner label migration has no down section")
-	}
-	if _, err := pool.Exec(ctx, up); err != nil {
-		t.Fatal(err)
+	for _, path := range []string{"db/migrations/000037_parcel_owner_labels.sql", "db/migrations/000073_estate_heirs_owner_name.sql"} {
+		migration, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		up, _, ok := strings.Cut(string(migration), "-- +goose Down")
+		if !ok {
+			t.Fatalf("%s has no down section", path)
+		}
+		if _, err := pool.Exec(ctx, up); err != nil {
+			t.Fatalf("apply %s: %v", path, err)
+		}
 	}
 	return ctx, dsn, pool
 }

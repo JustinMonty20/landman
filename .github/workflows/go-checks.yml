@@ -116,6 +116,13 @@ jobs:
         env:
           CRM_TEST_DATABASE_URL: postgres://postgres:disposable@localhost:5432/landman_auth_test_ci?sslmode=disable
         run: go test -race -tags postgres ./internal/parcelcrm -count=1
+      - name: Owner label backfill database tests
+        env:
+          DATABASE_URL: postgres://postgres:disposable@localhost:5432/landman_owner_test_ci?sslmode=disable
+        run: |
+          psql "${DATABASE_URL/landman_owner_test_ci/landman_test}" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE landman_owner_test_ci'
+          "$(go env GOPATH)/bin/goose" -dir db/migrations postgres "$DATABASE_URL" up
+          go test -race -tags postgres ./cmd/owner-label-backfill -count=1
       - name: Create and migrate parcel API test database
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE landman_api_test_ci'

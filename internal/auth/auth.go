@@ -417,8 +417,14 @@ func (s *server) getParcelOwner(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid parcel ID", http.StatusBadRequest)
 		return
 	}
-	var first, second, line1, line2, city, state, postal *string
-	err := s.pool.QueryRow(r.Context(), `SELECT NULLIF(current_name_1,''),NULLIF(current_name_2,''),NULLIF(mailing_line_1,''),NULLIF(mailing_line_2,''),NULLIF(mailing_city,''),NULLIF(mailing_state,''),NULLIF(mailing_postal_code,'') FROM parcels WHERE id=$1::uuid AND county_id='union' AND source_name='union_county_gis'`, id).Scan(&first, &second, &line1, &line2, &city, &state, &postal)
+	var first, second, line1, line2, city, state, postal, estateStatus, estateTerm *string
+	var estateLine *int
+	err := s.pool.QueryRow(r.Context(), `SELECT NULLIF(p.current_name_1,''),NULLIF(p.current_name_2,''),NULLIF(p.mailing_line_1,''),NULLIF(p.mailing_line_2,''),NULLIF(p.mailing_city,''),NULLIF(p.mailing_state,''),NULLIF(p.mailing_postal_code,''),
+	CASE WHEN l.classifier_version=1 THEN l.estate_heirs_name_indicator END,
+	CASE WHEN l.classifier_version=1 THEN l.estate_heirs_matched_term END,
+	CASE WHEN l.classifier_version=1 THEN l.estate_heirs_owner_line END
+	FROM parcels p LEFT JOIN parcel_owner_labels l ON l.parcel_id=p.id
+	WHERE p.id=$1::uuid AND p.county_id='union' AND p.source_name='union_county_gis'`, id).Scan(&first, &second, &line1, &line2, &city, &state, &postal, &estateStatus, &estateTerm, &estateLine)
 	if errors.Is(err, pgx.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -428,7 +434,7 @@ func (s *server) getParcelOwner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"current_name_1": first, "current_name_2": second, "mailing_line_1": line1, "mailing_line_2": line2, "mailing_city": city, "mailing_state": state, "mailing_postal_code": postal})
+	json.NewEncoder(w).Encode(map[string]any{"current_name_1": first, "current_name_2": second, "mailing_line_1": line1, "mailing_line_2": line2, "mailing_city": city, "mailing_state": state, "mailing_postal_code": postal, "estate_heirs_name_indicator": estateStatus, "estate_heirs_matched_term": estateTerm, "estate_heirs_owner_line": estateLine})
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
