@@ -16,7 +16,7 @@ jobs:
       # The merge commit still contains a plan file that the head deleted.
       # QA reads the head, so the file check has to use that tree.
       - name: Checkout PR head
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
