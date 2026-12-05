@@ -1,6 +1,6 @@
 ---
 name: verify-landman-ui
-description: Verify the Landman browser application. Use for ui/, parcel discovery, map layers, parcel details, private favorites, Leads, browser authentication, or Playwright changes.
+description: Verify the Landman browser application. Use for ui/, parcel discovery, map layers, parcel details, private favorites, Leads, notes, follow-up tasks, owner contacts, property records, browser authentication, or Playwright changes.
 ---
 # Verify Landman UI
 
@@ -32,10 +32,14 @@ Run the full browser suite for skill maintenance. For a focused change, select e
 | Authentication and account menu | `auth.spec.ts`, `operator-header.spec.ts` | Signed-out and failed requests cannot reveal the application. Retry and logout work. |
 | County selection and coverage | `discovery.spec.ts`, `coverage.spec.ts` | County selection, locked states, zoom, keyboard actions, and the no-WebGL path agree. WebGL is the browser map graphics interface. |
 | Parcel discovery and lookup | `parcel-finder.spec.ts`, `parcel-finder-stale.spec.ts`, `viewport-priority.spec.ts` | Lookup selects the intended parcel. Older requests cannot replace current results. Map movement updates bounded reads. |
-| Filters and parcel results | `filters.spec.ts`, `discovery-evidence.spec.ts` | Default results, combined filters, clear actions, pages, map counts, and source stamps agree. Invalid input has a visible error. |
+| Filters and parcel results | `filters.spec.ts`, `discovery-evidence.spec.ts`, `estate-heirs.spec.ts` | Default results, combined filters, clear actions, pages, map counts, and source stamps agree. Estate/heirs and vacancy-tier filters use the expected requests. Invalid input has a visible error. |
 | Map layers | `map-layers.spec.ts`, `flood.spec.ts`, `basemap.spec.ts` | Layer visibility stays separate from parcel filters. Stored flood and jurisdiction evidence and local map resources work. |
 | Parcel details and preferences | `parcel-evidence.spec.ts`, `detail-preferences.spec.ts`, `parcel-actions.spec.ts` | Selected evidence sections load. Saved detail fields survive reload. Private owner information stays separate. Research links have the expected targets without an external visit. |
 | Favorites and Leads | `favorites.spec.ts`, `favorites-discovery.spec.ts`, `crm-conflict-retry.spec.ts`, `crm-delete-freshness.spec.ts`, `leads-refresh.spec.ts` | Favorite actions and the private board agree. State changes, pages, exclusions, removal, conflicts, and retries preserve current confirmed data. Board refresh does not remove mounted cards. |
+| Parcel notes | `parcel-notes.spec.ts`, `parcel-notes-identity.spec.ts` | The parcel preview and `/notes` timeline preserve drafts, retries, and current parcel identity. Create, edit, and delete actions reject stale results. |
+| Personal follow-up tasks | `tasks-workflow.spec.ts`, `task-future.spec.ts`, `follow-up-evidence.spec.ts`, `follow-up-regressions.spec.ts` | Parcel tasks and `/tasks` preserve drafts and conflicts. Future times, time-zone transitions, completion, and confirmed clear actions work. Reminder simulation sends no SMS. SMS means Short Message Service. |
+| Owner contacts and research | `owner-contacts.spec.ts` | The Leads owner page and saved-contact popup preserve current owner identity. Saved reads do not start provider actions. Explicit searches, uncertain results, exclusions, removal, keyboard controls, and entity restrictions work with fixtures. |
+| Saved property records | `property-record-checks.spec.ts`, `property-record-corrections.spec.ts`, `property-record-overlap.spec.ts`, `property-record-poll-race.spec.ts`, `property-record-review-conflict.spec.ts` | A favorite's Research tab owns explicit collection, saved facts, change review, and source schedules. `/tasks` lists enabled property checks separately from personal tasks. Polling, conflicts, and retries preserve current data. |
 
 Inspect test assertions before claiming coverage of an action. A file name alone is not evidence. Test files can cover more than one row.
 
@@ -50,8 +54,8 @@ When browser requests or proxy behavior change, also run `verify-landman-api`. I
 ## Boundaries and completion
 
 - Block external county, FEMA, DevNet, map, and authentication requests in fixture tests. FEMA is the Federal Emergency Management Agency.
-- Stored tax evidence and research links are current UI paths. Opening an external tax service or fetching operator tax files is not part of this pass.
+- Verify stored tax evidence, research links, and saved property records with local fixtures. Do not open external services, use paid providers, or fetch operator tax files in this pass.
 - Live Google sign-in, full-county performance, and external data accuracy need separate approval and evidence.
-- Do not claim that favorites and lead states prove notes, reminders, SMS delivery, or subdivision editing. Verify a concrete source entry point before adding those paths.
+- Run the dedicated notes, task, contact, and property-record tests. Favorites and lead-state tests alone do not prove these paths. Reminder simulation does not prove actual SMS delivery. This pass does not verify subdivision editing.
 
 Record the Node version, package-lock state, commands, exits, executed tests, skips, screenshots, and API dependencies. State the limits of fixture and software-rendered map evidence. Keep private records, cookies, and tokens out of artifacts.
