@@ -177,3 +177,7 @@ When the loaded flood release id differs from the parcel flood detail, the flood
 ## Out-of-scope decision
 
 Did not run Playwright or a second database lane. The live drive was the one verify-database import. Owner details and Research placement already matched the skills after #152. Evidence highlights, the estate/heirs request parameter, the county parcel number, and the notes page site address did not, so those skill rows changed.
+
+## Proven correction
+
+The matching list and the finder still print `Parcel ID not recorded` when the county parcel number is missing. The discovery row now names `parcel-notes-identity.spec.ts` for those two controls. The visible-parcel list uses the same words, and no spec asserts that branch, so the row does not claim it. CLI feature files still match source.
