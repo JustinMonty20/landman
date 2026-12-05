@@ -1,10 +1,13 @@
 <script lang="ts">
 import { onMount, tick } from 'svelte';
+import { page } from '$app/state';
 import { Tabs, Toast, createToaster } from '@skeletonlabs/skeleton-svelte';
 import ParcelEvidence from '../lib/ParcelEvidence.svelte';
+import { EvidenceHighlight, type EvidenceState } from '../lib/evidenceHighlight';
 import ParcelNotes from '../lib/ParcelNotes.svelte';
 import ParcelTasks from '../lib/ParcelTasks.svelte';
 import ParcelRecords from '../lib/ParcelRecords.svelte';
+import ParcelRecordSchedule from '../lib/ParcelRecordSchedule.svelte';
 import { noteDrafts, noteEdits, noteRetries } from '../lib/notesState.svelte';
 import { detailGroups, detailFields, defaultDetailFields, parseDetailFields, type DetailField } from '../lib/detailGroups';
 import ParcelMap, { jurisdictionColor, zoningColor } from '../lib/ParcelMap.svelte';
@@ -44,6 +47,21 @@ let panelOpen = $state(true);
 let mapPanelOpen = $state(true);
 let mapTab = $state('filters');
 let evidenceTab = $state('evidence');
+$effect(() => {
+  const linkedParcel = page.url.searchParams.get('parcel');
+  const tab = page.url.searchParams.get('tab');
+  if (linkedParcel === parcelID && (tab === 'tasks' || tab === 'research')) evidenceTab = tab;
+});
+$effect(() => {
+  const id=parcelID, tab=evidenceTab;
+  if (!id || tab!=='research') return;
+  void tick().then(() => {
+    if (id!==parcelID || tab!==evidenceTab) return;
+    [...document.querySelectorAll<HTMLElement>('.parcel-tabs [role="tab"]')]
+      .find(trigger => trigger.textContent?.trim()==='Research')
+      ?.scrollIntoView({block:'nearest',inline:'nearest'});
+  });
+});
 let research = $state<{ id: string; parcelNumber: string | null; coordinates: [number, number] | null }>();
 function updateResearch(id: string, parcelNumber: string | null, coordinates: [number, number] | null) {
   if (id === parcelID) research = { id, parcelNumber, coordinates };
@@ -56,6 +74,11 @@ const layerQuery = $derived(parcelView && viewport ? mapLayerQuery(viewport) : '
 let parcels = $state<ParcelShape[]>([]);
 let parcelError = $state('');
 let parcelID = $state('');
+let evidenceHighlight = $state<EvidenceState>({ status: 'idle' });
+const highlight = new EvidenceHighlight(state => evidenceHighlight = state);
+const selectedEvidence = $derived(evidenceHighlight.status !== 'idle' && evidenceHighlight.selection.parcelID === parcelID ? evidenceHighlight : undefined);
+const highlightGeometry = $derived(selectedEvidence?.status === 'ready' ? selectedEvidence.data : emptyShapes);
+$effect(() => highlight.selectParcel(parcelID));
 type Favorite = {revision:number;favorite:boolean;state_id:string;excluded:boolean;exclusion_reason:string};
 let favorite = $state<Favorite|null>(null);
 let favoriteStatus = $state('');
@@ -181,10 +204,11 @@ const spatialParams = $derived.by(() => {
   if (draftFilters.minAcres !== undefined && draftFilters.minAcres >= 0) params.set('min_acres', String(draftFilters.minAcres));
   if (draftFilters.maxAcres !== undefined && draftFilters.maxAcres >= 0) params.set('max_acres', String(draftFilters.maxAcres));
   if (draftFilters.businessName) params.set('entity_name_indicator', 'matched');
+if (draftFilters.estateHeirs) params.set('estate_heirs_name_indicator', 'matched');
   if (draftFilters.outOfState) params.set('out_of_state_mailing', 'yes');
   if (draftFilters.delinquent) params.set('delinquent', 'true');
   if (draftFilters.foreclosure) params.set('foreclosure', 'true');
-  if (draftFilters.likelyVacant) params.set('likely_vacant', 'true');
+  if (draftFilters.vacancyTier) params.set('vacancy_tier', draftFilters.vacancyTier);
   if (draftFilters.soilType) params.set('soil_type', draftFilters.soilType);
   if (draftFilters.soilUse && draftFilters.soilRating) { params.set('soil_use', draftFilters.soilUse); params.set('soil_rating', draftFilters.soilRating); }
   if (floodCategory) { params.set('flood_category', floodCategory); params.set('flood_contact', floodContact); }
@@ -220,6 +244,11 @@ type QualificationMap = import('geojson').FeatureCollection & {
   generation: { id: string; fetched_at: string; refresh_failed_at: string | null } | null;
   overview: boolean;
 };
+$effect(() => highlight.setVersions({
+  zoning: overlays.zoning ? overlays.zoning.generation?.id ?? null : undefined,
+  roads: overlays.roads ? overlays.roads.generation?.id ?? null : undefined,
+  flood: flood ? flood.release?.id ?? null : undefined
+}));
 type ZoningSelection = { generation_id: string | null; districts: { jurisdiction: string; code: string; description: string; case_reference: string; source_date: string }[] };
 let zoningPoint = $state<{ lon: number; lat: number }>();
 let zoningSelection = $state<ZoningSelection>();
@@ -300,6 +329,7 @@ function inspectParcel(id: string, focus = false) {
   pendingParcelFocus = focus ? id : '';
   parcelFocusError = false;
   if (parcelID !== id) { research = undefined; toaster.dismiss(); }
+highlight.selectParcel(id);
   parcelID = id;
   void readFavorite(id);
   panelOpen = true;
@@ -396,11 +426,8 @@ onMount(() => {
   const linkedParcel = new URL(window.location.href).searchParams.get('parcel');
   if (linkedParcel && /^[0-9a-f-]{36}$/i.test(linkedParcel)) {
     selectCounty('37179'); inspectParcel(linkedParcel, true);
-    if (new URL(window.location.href).searchParams.get('tab') === 'tasks') {
-      evidenceTab = 'tasks';
-    }
   }
-return () => task.abort();
+return () => { task.abort(); highlight.clear(); };
 });
 </script>
 {#snippet countySummary()}
@@ -413,7 +440,7 @@ return () => task.abort();
 </svelte:head>
 <div class="app">
   <main aria-label="Parcel discovery">
-    <section class="map-area" aria-label="County map"><ParcelMap selected={selectedId} {focusRequest} {parcelFocus} onselect={selectCounty} ondetail={(value) => detail = value} onviewport={(value) => viewport = value} onparcel={inspectParcel} onzoning={inspectZoning} parcels={parcelGeometry} flood={floodGeometry} zoning={(jurisdiction ? jurisdictionMap : overlays.zoning) ?? emptyShapes} roads={overlays.roads ?? emptyShapes} {parcelID} /></section>
+    <section class="map-area" aria-label="County map"><ParcelMap selected={selectedId} {focusRequest} {parcelFocus} onselect={selectCounty} ondetail={(value) => detail = value} onviewport={(value) => viewport = value} onparcel={inspectParcel} onzoning={inspectZoning} parcels={parcelGeometry} flood={floodGeometry} zoning={(jurisdiction ? jurisdictionMap : overlays.zoning) ?? emptyShapes} roads={overlays.roads ?? emptyShapes} evidence={highlightGeometry} {parcelID} /></section>
     {#if !parcelView && filterCount > 0 && selected.status === 'configured'}{@render countySummary()}{/if}
     {#if selected.status === 'locked'}<p class="locked-notice" role="status">{selected.name} County is locked. Parcel discovery is not available.</p>{/if}
     {#if parcelView}
@@ -532,7 +559,14 @@ return () => task.abort();
               <button class="btn-icon parcel-action" aria-label="Close parcel details" title="Close parcel details" onclick={() => parcelID = ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m3 3 18 18M21 3 3 21" /></svg></button>
               <button class="btn-icon parcel-action favorite-star" class:active={favorite?.favorite} aria-label={favoriteRead==='failed'?'Retry favorite status':favorite?.favorite ? 'Remove favorite' : 'Favorite parcel'} aria-pressed={!!favorite?.favorite} onclick={toggleFavorite} disabled={favoritePending || favoriteRead==='loading'} title={favoriteRead==='failed'?'Retry favorite status':favorite?.favorite?'Remove favorite':'Favorite parcel'}><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01Z" /></svg></button>
             </div></div>
-            {#if favoriteStatus}<p class="favorite-status" role={favoriteStatus.startsWith('Error') || favoriteStatus.includes('unavailable') ? 'alert':'status'}>{favoriteStatus}</p>{/if}
+            {#if selectedEvidence}
+<section class="evidence-highlight" aria-label="Selected map evidence">
+<p role="status">{selectedEvidence.selection.description} · {selectedEvidence.status === 'loading' ? 'Loading geometry…' : selectedEvidence.status === 'ready' ? 'Highlighted on map.' : selectedEvidence.message}</p>
+{#if selectedEvidence.status === 'ready'}<p><span class="evidence-source-key">Violet: source geometry.</span> {#if selectedEvidence.selection.kind !== 'roads'}<span class="evidence-overlap-key">Green: parcel overlap.</span>{/if} Amber: selected parcel boundary. Use map zoom to inspect surrounding geometry.</p>{/if}
+<button class="btn btn-sm preset-outlined-surface-300-700" onclick={() => highlight.clear()}>Clear evidence highlight</button>
+</section>
+{/if}
+{#if favoriteStatus}<p class="favorite-status" role={favoriteStatus.startsWith('Error') || favoriteStatus.includes('unavailable') ? 'alert':'status'}>{favoriteStatus}</p>{/if}
 <Tabs value={evidenceTab} onValueChange={({ value }) => evidenceTab = value}>
               <Tabs.List class="map-tabs parcel-tabs" aria-label="Parcel evidence views">
                 <Tabs.Trigger class="btn" value="evidence" onfocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}>Evidence</Tabs.Trigger>
@@ -543,7 +577,7 @@ return () => task.abort();
               <Tabs.Content class="parcel-tab-content" value="evidence">
             <div class="detail-editor"><button class="btn btn-sm" aria-expanded={editingDetails} onclick={() => { draftFields = [...groups]; editingDetails = !editingDetails; }}>Choose detail fields</button>
 {#if editingDetails}<form onsubmit={(event) => { event.preventDefault(); saveFields(); }}><fieldset disabled={savingDetails}><legend>Show individual fields in parcel details</legend>{#each detailGroups as group}<div class="field-picker-group"><strong>{group.label}</strong>{#each group.fields as field}<label class="check"><input type="checkbox" class="checkbox" checked={draftFields.includes(field.id)} onchange={() => toggleField(field.id)} />{field.label}</label>{/each}</div>{/each}<button class="btn btn-sm" type="submit">Save details</button></fieldset></form>{/if}<p role="status" aria-live="polite">{preferenceStatus}</p></div>
-<div class="flood-details" aria-live="polite">{#if parcelFocusError}<p role="status">Parcel location is unavailable.</p>{/if}<ParcelEvidence id={parcelID} fields={groups} releaseId={flood?.release?.id} onlocation={focusParcelFromList} onresearch={updateResearch} /></div>
+<div class="flood-details" aria-live="polite">{#if parcelFocusError}<p role="status">Parcel location is unavailable.</p>{/if}<ParcelEvidence id={parcelID} fields={groups} releaseId={flood?.release?.id} highlighted={selectedEvidence?.status === 'ready' ? selectedEvidence.selection : undefined} onevidence={(selection) => void highlight.select(selection)} onlocation={focusParcelFromList} onresearch={updateResearch} /></div>
               </Tabs.Content>
               <Tabs.Content class="parcel-tab-content" value="research">
               <div class="research-content">
@@ -563,6 +597,9 @@ return () => task.abort();
                   {/if}
                 </ul>
                 <p>County parcel number: {currentResearch ? currentResearch.parcelNumber || 'Not recorded' : 'Loading…'}. Both county links open this parcel directly. The tax link opens the 2026 record. An unavailable lookup does not mean the county has no record.</p>
+                {#key parcelID}
+                  {#if evidenceTab==='research' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceAvailable={!!currentResearch?.parcelNumber}/>{/if}
+                {/key}
               </div>
               </Tabs.Content>
               <Tabs.Content class="parcel-tab-content" value="notes">
@@ -572,7 +609,7 @@ return () => task.abort();
               </Tabs.Content>
               <Tabs.Content class="parcel-tab-content" value="tasks">
                 {#key parcelID}
-                  {#if favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true}/>{/if}
+                  {#if evidenceTab==='tasks' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecordSchedule parcel={parcelID} parcelNumber={currentResearch?.parcelNumber??null} excluded={favorite.excluded}/>{/if}
                   <ParcelTasks parcel={parcelID} editable={favoriteRead==='ready' && !favorite?.excluded} oncreated={taskCreated}/>
                 {/key}
               </Tabs.Content>
@@ -610,6 +647,10 @@ return () => task.abort();
 </div>
 <Toast.Group {toaster} class="favorite-toasts">{#snippet children(toast)}<Toast toast={toast} class="favorite-toast"><Toast.Title>Parcel saved</Toast.Title><Toast.Description>Added to your leads board.</Toast.Description><Toast.ActionTrigger onclick={() => {window.location.href='/leads'}}>View board</Toast.ActionTrigger><Toast.CloseTrigger class="favorite-toast-close" aria-label="Dismiss notification" title="Dismiss notification">×</Toast.CloseTrigger></Toast>{/snippet}</Toast.Group>
 <style>
+.evidence-highlight { padding: 8px; margin: 8px 0; border: 1px solid #b79df2; border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.evidence-highlight p { margin: 0 0 8px; }
+.evidence-source-key { color: #b79df2; }
+.evidence-overlap-key { color: #49e0c3; }
 h1 { font-size: 19px; font-weight: 650; }
 .results .pagination { margin-top: auto; }
 .map-controls { max-width: 440px; right: 330px; }

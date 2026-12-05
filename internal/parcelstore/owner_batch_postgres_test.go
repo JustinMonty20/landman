@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestOwnerLabelsBackfillAcrossBatches(t *testing.T) {
+func TestOwnerLabelsBackfillUpgradesLegacyRowsAcrossBatches(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		t.Fatal("DATABASE_URL required")
@@ -36,6 +36,11 @@ func TestOwnerLabelsBackfillAcrossBatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Exec(context.Background(), `DELETE FROM parcels WHERE source_parcel_id LIKE $1||'%'`, prefix)
+	_, err = pool.Exec(ctx, `INSERT INTO parcel_owner_labels(parcel_id,out_of_state_mailing,entity_name_indicator,corporate_name_indicator,classified_at)
+ SELECT id,'unknown','not_detected','not_detected',now() FROM parcels WHERE source_parcel_id LIKE $1||'%'`, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var before, after int64
 	if err := pool.QueryRow(ctx, `SELECT revision FROM parcel_owner_label_revision WHERE id`).Scan(&before); err != nil {
 		t.Fatal(err)
@@ -51,5 +56,14 @@ func TestOwnerLabelsBackfillAcrossBatches(t *testing.T) {
 	err = pool.QueryRow(ctx, `SELECT count(*) FROM parcels p JOIN parcel_owner_labels l ON l.parcel_id=p.id WHERE p.source_parcel_id LIKE $1||'%' AND l.corporate_name_indicator='matched' AND l.out_of_state_mailing='yes'`, prefix).Scan(&count)
 	if err != nil || count != 501 {
 		t.Fatalf("classified %d: %v", count, err)
+	}
+	var upgraded int
+	err = pool.QueryRow(ctx, `SELECT count(*) FROM parcel_owner_labels l JOIN parcels p ON p.id=l.parcel_id WHERE p.source_parcel_id LIKE $1||'%' AND l.classifier_version=1 AND l.estate_heirs_name_indicator='not_detected'`, prefix).Scan(&upgraded)
+	if err != nil || upgraded != 501 {
+		t.Fatalf("existing rows upgraded %d: %v", upgraded, err)
+	}
+	again, _, err := parcelstore.BackfillOwnerLabels(ctx, pool)
+	if err != nil || again != 0 {
+		t.Fatalf("rerun %d: %v", again, err)
 	}
 }

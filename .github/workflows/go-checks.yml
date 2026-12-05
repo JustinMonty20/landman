@@ -14,10 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
         with:
           go-version-file: go.mod
           cache: true
@@ -60,10 +60,10 @@ jobs:
       API_TEST_DATABASE_URL: postgres://postgres:disposable@localhost:5432/landman_api_test_ci?sslmode=disable
       VACANCY_TEST_DATABASE_URL: postgres://postgres:disposable@localhost:5432/landman_api_test_vacancy_ci?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
         with:
           go-version-file: go.mod
           cache: true
@@ -116,6 +116,13 @@ jobs:
         env:
           CRM_TEST_DATABASE_URL: postgres://postgres:disposable@localhost:5432/landman_auth_test_ci?sslmode=disable
         run: go test -race -tags postgres ./internal/parcelcrm -count=1
+      - name: Owner label backfill database tests
+        env:
+          DATABASE_URL: postgres://postgres:disposable@localhost:5432/landman_owner_test_ci?sslmode=disable
+        run: |
+          psql "${DATABASE_URL/landman_owner_test_ci/landman_test}" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE landman_owner_test_ci'
+          "$(go env GOPATH)/bin/goose" -dir db/migrations postgres "$DATABASE_URL" up
+          go test -race -tags postgres ./cmd/owner-label-backfill -count=1
       - name: Create and migrate parcel API test database
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE landman_api_test_ci'
@@ -139,10 +146,10 @@ jobs:
       run:
         working-directory: ui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: npm
@@ -159,7 +166,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser tests
         run: npm run test:e2e
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: ui-test-results

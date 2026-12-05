@@ -1,6 +1,6 @@
 <script lang="ts">
  import { onDestroy } from 'svelte';
- let {parcel, active, onchange}: {parcel:string;active:boolean;onchange?:()=>void} = $props();
+ let {parcel, active, sourceAvailable, onchange}: {parcel:string;active:boolean;sourceAvailable:boolean;onchange?:()=>void} = $props();
  type Money = {state:string;cents?:number;raw?:string};
  type Attempt={source:string;year:number|null;status:string;stage:string;error:string;attempted_at:string};
  type Change={id:number;source:string;year:number|null;field:string;old:unknown;new:unknown;changed_at:string};
@@ -55,13 +55,14 @@ async function reviewChanges(){if(!records||busy||!allChangesDisplayed||!records
  <h3>Saved property records</h3>
  <p>Private website observations. Not a certified tax balance or payoff quote. Records do not refresh when you open this panel.</p>
  {#if status}<p role="status">{status}</p>{/if}
- <button class="btn preset-filled-primary-500" onclick={()=>send('',{})} disabled={!records||busy||records.operation?.status==='queued'||records.operation?.status==='running'}>Fetch property records</button>
+ {#if !sourceAvailable}<p role="status">A county parcel number is required before checking source records.</p>{/if}
+<button class="btn preset-filled-primary-500" onclick={()=>send('',{})} disabled={!sourceAvailable||!records||busy||records.operation?.status==='queued'||records.operation?.status==='running'}>Fetch property records</button>
  {#if records}
   <p role="status">{#if records.operation}Last request: {records.operation.status} · {date(records.operation.created_at)}{:else}No request yet.{/if}</p>
   <fieldset><legend>Optional refresh cadence</legend>
    <label for="record-interval">Days between checks</label>
    <input id="record-interval" type="number" min="1" max="90" step="1" value={minutes/1440} oninput={e=>minutes=Number(e.currentTarget.value)*1440} />
-   <button class="btn preset-outlined-surface-300-700" disabled={busy||minutes<1440||minutes>129600||!Number.isInteger(minutes)} onclick={()=>send('/settings',{enabled:true,interval_minutes:minutes,revision:records?.settings.revision})}>Enable or update</button>
+   <button class="btn preset-outlined-surface-300-700" disabled={!sourceAvailable||busy||minutes<1440||minutes>129600||!Number.isInteger(minutes)} onclick={()=>send('/settings',{enabled:true,interval_minutes:minutes,revision:records?.settings.revision})}>Enable or update</button>
    <button class="btn preset-outlined-surface-300-700" disabled={busy||!records.settings.enabled} onclick={()=>send('/settings',{enabled:false,revision:records?.settings.revision})}>Turn off</button>
    <p>{records.settings.enabled?`Next check: ${date(records.settings.next_due)}`:'Automatic checks are off.'} Checks use a safety interval, not a verified source request rate. Excluded favorites can be checked manually; scheduled checks wait until restored.</p>
    {#if records.settings.spatialest_paused||records.settings.devnet_paused}

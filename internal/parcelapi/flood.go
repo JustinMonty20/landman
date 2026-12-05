@@ -39,11 +39,12 @@ type floodFeature struct {
 }
 
 type floodZone struct {
-	Category string  `json:"category"`
-	Code     string  `json:"code"`
-	Subtype  string  `json:"subtype"`
-	SFHA     string  `json:"sfha"`
-	Acres    float64 `json:"acres,omitempty"`
+	Category  string   `json:"category"`
+	Code      string   `json:"code"`
+	Subtype   string   `json:"subtype"`
+	SFHA      string   `json:"sfha"`
+	Acres     float64  `json:"acres,omitempty"`
+	SourceIDs []string `json:"source_ids,omitempty"`
 }
 
 func (h *Handler) floodMap(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +147,8 @@ func (h *Handler) floodDetail(w http.ResponseWriter, r *http.Request, id string)
 	}
 	var number string
 	var hasShape bool
-	err = tx.QueryRow(ctx, `SELECT source_parcel_id,parcel_boundary_usable(shape) FROM parcels WHERE id=$1 AND county_id=$2 AND source_name=$3`, id, countyID, parcelSource).Scan(&number, &hasShape)
+	var fingerprint string
+	err = tx.QueryRow(ctx, `SELECT source_parcel_id,parcel_boundary_usable(shape),COALESCE(md5(ST_AsEWKB(shape)),'missing') FROM parcels WHERE id=$1 AND county_id=$2 AND source_name=$3`, id, countyID, parcelSource).Scan(&number, &hasShape, &fingerprint)
 	if errors.Is(err, pgx.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -202,7 +204,7 @@ func (h *Handler) floodDetail(w http.ResponseWriter, r *http.Request, id string)
 		unavailable(w)
 		return
 	}
-	respond(w, map[string]any{"status": "available", "parcel_number": number, "release": release, "acres": totals, "zones": zones, "panels": panels})
+	respond(w, map[string]any{"status": "available", "parcel_number": number, "release": release, "acres": totals, "zones": zones, "panels": panels, "geometry_fingerprint": fingerprint})
 }
 
 const floodTotals = `WITH parcel AS MATERIALIZED (SELECT ST_Transform(shape,4269) AS g FROM parcels WHERE id=$1), covered AS (
@@ -215,9 +217,9 @@ const floodTotals = `WITH parcel AS MATERIALIZED (SELECT ST_Transform(shape,4269
 
 func readFloodZones(ctx context.Context, tx pgx.Tx, id, release string) ([]floodZone, error) {
 	rows, err := tx.Query(ctx, `WITH parcel AS MATERIALIZED (SELECT ST_Transform(shape,4269) AS g FROM parcels WHERE id=$1), pieces AS MATERIALIZED (
- SELECT z.zone_code,z.zone_subtype,z.sfha_flag,ST_CollectionExtract(ST_Intersection(z.shape,p.g),3) AS shape
+ SELECT z.source_id,z.zone_code,z.zone_subtype,z.sfha_flag,ST_CollectionExtract(ST_Intersection(z.shape,p.g),3) AS shape
  FROM fema_zones z CROSS JOIN parcel p WHERE z.capture_id=$2 AND z.shape && p.g AND ST_Intersects(z.shape,p.g)
- ) SELECT zone_code,zone_subtype,sfha_flag,`+floodClassSQL+`,ST_Area(ST_Transform(ST_Union(shape),2264))/43560.0 FROM pieces z WHERE ST_Area(shape)>0 GROUP BY zone_code,zone_subtype,sfha_flag ORDER BY zone_code,zone_subtype,sfha_flag`, id, release)
+ ) SELECT zone_code,zone_subtype,sfha_flag,`+floodClassSQL+`,ST_Area(ST_Transform(ST_Union(shape),2264))/43560.0,array_agg(source_id ORDER BY source_id) FROM pieces z WHERE ST_Area(shape)>0 GROUP BY zone_code,zone_subtype,sfha_flag ORDER BY zone_code,zone_subtype,sfha_flag`, id, release)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +227,7 @@ func readFloodZones(ctx context.Context, tx pgx.Tx, id, release string) ([]flood
 	result := []floodZone{}
 	for rows.Next() {
 		var z floodZone
-		if err := rows.Scan(&z.Code, &z.Subtype, &z.SFHA, &z.Category, &z.Acres); err != nil {
+		if err := rows.Scan(&z.Code, &z.Subtype, &z.SFHA, &z.Category, &z.Acres, &z.SourceIDs); err != nil {
 			return nil, err
 		}
 		result = append(result, z)

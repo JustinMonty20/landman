@@ -1,6 +1,6 @@
 ---
 name: verify-landman-api
-description: Verify the Landman Go API, sessions, and private parcel records. Use for cmd/api, internal/auth, internal/parcelapi, internal/parcelcrm, internal/parcelrecords, internal/enformion, internal/bravesearch, API migrations, routes, sessions, parcel detail site address, parcel notes, personal tasks, property record checks, stubbed SMS reminders, owner contact lookups, or transient web research.
+description: Verify the Landman Go API and private parcel data. Use for cmd/api, internal/auth, internal/parcelapi, internal/parcelcrm, internal/parcelrecords, API migrations, routes, or sessions.
 ---
 # Verify Landman API
 
@@ -15,20 +15,20 @@ export AUTH_TEST_DATABASE_URL="$VERIFY_DATABASE_URL"
 go test -race -tags postgres ./internal/auth -count=1 -v
 ```
 
-Require tests to run, not skip. The database name must start with `landman_auth_test_`. Tests use a local signed-token provider. They check identity, session rotation, hashing, expiry, revocation, allowed accounts, callback replay, rejected claims, origin checks, migration rollback, saved detail fields, private owner information, and the authenticated parcel task route. The same command runs `TestContactRouteSessionHostAndOrigin`, `TestResearchAuthenticatedRoute`, and `TestPrivateRecordsHTTPAuthOriginAndIsolation`. The contact route uses a nil Enformion client. The research route points Brave at `httptest` and expects no provider call on the availability GET. The records route uses a records service with no browser. Exit the lane shell to remove its container.
+Require tests to run, not skip. The database name must start with `landman_auth_test_`. Tests use a local signed-token provider. They check identity, session rotation, hashing, expiry, revocation, allowed accounts, callback replay, rejected claims, origin checks, migration rollback, saved detail fields, and private owner information. Exit the lane shell to remove its container.
 
-## Private favorites and lead-state database lane
+## Private favorites, notes, tasks, and contacts database lane
 
 Use a new setup shell with `VERIFY_DB_NAME=landman_auth_test_verify`. Run this package separately from the authentication package:
 
 ```sh
 CRM_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" \
   go test -race -tags postgres ./internal/parcelcrm \
-  -run '^(TestFocusedStateRead|TestBoardIsolationAndRevision|TestReplayAfterRemovalRequiresRevision|TestConcurrentDeleteAndMoveHistory|TestBoundedPagesAndOrigin|TestScratchpadIsolationRetryAndRefresh|TestScratchpadPageAndAccountCascade|TestScratchpadHTTPBoundary|TestTasksOwnershipRetriesAndStub|TestMissedRemovalAndDatabaseOwnership|TestTaskHTTPBoundary|TestConcurrentStubClaimsOnce|TestNonfavoriteTasksAndScopedClear|TestTaskThenFavoritePublicRevision|TestClearLogsOnlyCommittedQueuedReminders|TestClearSerializesWithCreation|TestClearRejectsSameCountChangedTasks|TestContactLookupHistoryIsolationAndFailure|TestContactClaimGuardsAndConcurrentRequests|TestContactReservationOrderIgnoresDisplayTimestamps|TestContactRejectsMalformedRawUTF8BeforeProvider|TestContactsHistoryCursorAndDisabled|TestContactTransportUncertaintyRequiresNewConfirmedAction|TestContactInterruptedClaimRequiresConfirmation|TestContactClaimWaitsForInFlightCompletion|TestContactStorageFailureLogSanitized|TestResearchPrivateTransientAction)$' \
+  -skip '^TestBoardFixtureMeasurement$' \
   -count=1 -v
 ```
 
-Require the database tests to execute. Check account isolation, board and card pages, state creation and changes, default states, exclusions, favorite removal, revision conflicts, retries, and exact-origin checks. Also check parcel notes and personal tasks. Task coverage includes creation without a favorite, ownership, revision conflicts, exclusion canceling queued reminders, scoped clear, and the explicit SMS stub. The stub records a simulated reminder. It does not send SMS. Routes are `GET /api/me/crm/tasks`, `/api/me/parcels/{id}/tasks`, and `/api/me/favorites/{id}/notes`. The contact tests cover `GET` and `POST /api/me/favorites/{id}/contacts`. The research test covers `GET` and `POST /api/me/favorites/{id}/research`. Provider calls in these tests go to `httptest`. Do not call Enformion or Brave. `POST` with `kind` `business` returns HTTP 409 and does not search. These tests exercise stored private records. They do not prove browser behavior or SMS delivery. `TestBoardFixtureMeasurement` uses 1,000 favorites and 50 states; run it only as an explicitly selected local performance check. Do not make it a default pass requirement. Exit this shell to remove its container.
+Require every selected database test to execute. Check account isolation, board pages, lead states, exclusions, favorite removal, revision conflicts, retries, and exact-origin checks. Also check private notes, follow-up tasks, reminder simulation, saved contacts, explicit provider actions, uncertain results, and research links. Contact tests use local provider substitutes. They must not call paid providers. These tests do not prove browser behavior or actual reminder delivery. `TestBoardFixtureMeasurement` uses 1,000 favorites and 50 states; run it only as an explicitly selected local performance check. Do not make it a default pass requirement. Exit this shell to remove its container.
 
 ## Parcel API database lane
 
@@ -36,24 +36,39 @@ Use a new setup shell with `VERIFY_DB_NAME=landman_api_test_verify`. Then run:
 
 ```sh
 export API_TEST_DATABASE_URL="$VERIFY_DATABASE_URL"
-go test -race -tags postgres ./internal/parcelapi -count=1 -v
+go test -race -tags postgres ./internal/parcelapi \
+  -skip '^(TestFloodMapAndParcelEvidence|TestQualificationMapActiveGenerations)$' \
+  -count=1 -v
 ```
 
-Require `TestHTTPPostGIS` and the tax and source database tests to run. An unset URL causes skips and is not a pass. Check list/map agreement, parcel lookup, cursor and source stamps, bounds, response limits, tax active-file selection, missing evidence, soil provenance, qualification layers, jurisdiction filters, and stored flood evidence. Parcel detail includes `site_address` with `line_1`, `line_2`, `city`, `state`, and `postal_code` from the situs columns. `line_1` is the list address. Mailing city stays separate. `TestHTTPPostGIS` checks that physical address. Exit this shell after the fixture tests. Keep it only when the optional process check is explicitly selected.
+Require `TestHTTPPostGIS` and the tax, source, discovery, and owner-label database tests to run. An unset URL causes skips and is not a pass. Check list/map agreement, parcel lookup, cursor and source stamps, bounds, response limits, tax active-file selection, missing evidence, soil provenance, estate/heirs filters, and vacancy tiers. The two excluded map tests use a different database guard. Run them in the next lane. Exit this shell after the fixture tests. Keep it only when the optional process check is explicitly selected.
 
-## Private property records
+## Flood and qualification-map database lane
 
-Read `docs/private-property-records.md`. Use a new setup shell with `VERIFY_DB_NAME=landman_records_test_verify`. The database name must start with `landman_records_test_`. Set `TEST_CHROMIUM` to a local Chromium executable. Do not set `PROPERTY_RECORDS_CHROMIUM` to a live county browser for this lane.
+Use a new setup shell with `VERIFY_DB_NAME=landman_api_test_fema`:
 
 ```sh
-RECORDS_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" \
-  TEST_CHROMIUM="$TEST_CHROMIUM" \
+FEMA_API_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" \
+  go test -race -tags postgres ./internal/parcelapi \
+  -run '^(TestFloodMapAndParcelEvidence|TestQualificationMapActiveGenerations)$' \
+  -count=1 -v
+```
+
+Require both named tests to pass without skips. They reject the ordinary API database name. Check stored flood evidence, list/map agreement, active qualification generations, jurisdiction filters, response limits, and unavailable-source behavior. Exit this shell to remove its container.
+
+## Private property-record database lane
+
+Property records are saved observations from Spatialest and DevNet. They are separate from the four county tax files. Use a new setup shell with `VERIFY_DB_NAME=landman_records_test_verify`. Install the local browser dependencies with the setup commands in `verify-landman-ui` first. Then run:
+
+```sh
+TEST_CHROMIUM=$(cd ui && node --input-type=module -e \
+  'import { chromium } from "@playwright/test"; console.log(chromium.executablePath())')
+test -x "$TEST_CHROMIUM"
+RECORDS_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" TEST_CHROMIUM="$TEST_CHROMIUM" \
   go test -race -tags postgres ./internal/parcelrecords -count=1 -v
 ```
 
-Require the tests to run. A missing `TEST_CHROMIUM` skips the local browser fixtures, and a skip is not a pass. The fixtures use `httptest` or saved files. They do not call Spatialest or DevNet. Check queue settings, account isolation, favorite removal, snapshot and change pages, lease fencing, and source overlap. `TestConcurrentDeleteAndMoveHistory` in the private favorites lane keeps a saved observation and marks the scheduled operation stale.
-
-Routes are `GET /api/me/records/checks`, `GET` and `POST /api/me/favorites/{id}/records`, `PUT /api/me/favorites/{id}/records/settings`, and `POST /api/me/favorites/{id}/records/changes/review`. `POST` without a path returns 202 before collection. A blank `PROPERTY_RECORDS_CHROMIUM` leaves `cmd/api` running and returns 503 for those routes, including a saved-record read. `auth.CheckSchema` does not require the record tables. Migrations `000053` and `000054` create them. Exit this shell to remove its container.
+Require the full local suite to execute without skips. It checks private queues, settings, publication, change review, lease recovery, source limits, and access-denial handling. Browser tests use local HTTP pages. Do not enable the real API worker or contact external property services. Exit this shell to remove its container.
 
 ## Optional real API process
 
@@ -100,16 +115,11 @@ Require HTTP 401 without a session and a clean process exit. Database fixtures v
 
 ```sh
 env -u DATABASE_URL -u AUTH_TEST_DATABASE_URL -u API_TEST_DATABASE_URL \
-  -u CRM_TEST_DATABASE_URL -u ENFORMION_AP_NAME -u ENFORMION_AP_PASSWORD \
-  -u ENFORMION_CLIENT_SESSION_ID -u BRAVE_SEARCH_API_KEY -u BRAVE_API_KEY \
-  go test -race ./internal/auth ./internal/parcelapi ./internal/parcelcrm \
-  ./internal/enformion ./internal/bravesearch -count=1
-go vet ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm \
-  ./internal/enformion ./internal/bravesearch
-go build ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm \
-  ./internal/enformion ./internal/bravesearch
+  -u CRM_TEST_DATABASE_URL \
+  -u RECORDS_TEST_DATABASE_URL \
+  go test -race ./internal/auth ./internal/parcelapi ./internal/parcelcrm ./internal/parcelrecords -count=1
+go vet ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm ./internal/parcelrecords
+go build ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm ./internal/parcelrecords
 ```
 
-Empty `ENFORMION_AP_NAME` and `ENFORMION_AP_PASSWORD` disable person search and leave `cmd/api` listening. Partial or placeholder Enformion credentials stop `cmd/api` before listen. A blank `BRAVE_SEARCH_API_KEY` leaves research `enabled` false. An invalid Brave key stops `cmd/api` before listen. `GET /api/me/favorites/{id}/contacts` and `GET /api/me/favorites/{id}/research` still respond when that client is nil. Do not send a paid search.
-
-Record commands, exits, test execution or skips, and process evidence under ignored `artifacts/verify/`. Use `verify-landman-ui` for proxy or browser changes. Never substitute browser fixture success for API database evidence. Keep secrets and session tokens out of logs.
+Record commands, exits, test execution or skips, and process evidence under ignored `artifacts/verify/`. Check required names against `--- PASS:` lines; a missing or skipped test is not a pass. Offline browser tests can skip without `TEST_CHROMIUM`; the property-record lane must execute them. Use `verify-landman-ui` for proxy or browser changes. Never substitute browser fixture success for API database evidence. Keep secrets and session tokens out of logs.

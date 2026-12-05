@@ -46,7 +46,9 @@ func TestOwnerLabelsParcelTransactionRollback(t *testing.T) {
 	}
 	defer pool.Exec(context.Background(), `DELETE FROM parcels WHERE id=$1`, id)
 	sc, corp := "SC", "ACME INC"
+	estate := "Estate OF Jane"
 	parcel.Owner.CurrentName1 = &corp
+	parcel.Owner.CurrentName2 = &estate
 	parcel.Mailing.State = &sc
 	tx, err = pool.Begin(ctx)
 	if err != nil {
@@ -58,9 +60,9 @@ func TestOwnerLabelsParcelTransactionRollback(t *testing.T) {
 	if err = tx.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	var state, name, mail, entity string
-	err = pool.QueryRow(ctx, `SELECT p.mailing_state,p.current_name_1,l.out_of_state_mailing,l.entity_name_indicator FROM parcels p JOIN parcel_owner_labels l ON l.parcel_id=p.id WHERE p.id=$1`, id).Scan(&state, &name, &mail, &entity)
-	if err != nil || state != "NC" || name != "PERSON" || mail != "no" || entity != "not_detected" {
-		t.Fatalf("rollback: %s %s %s %s %v", state, name, mail, entity, err)
+	var state, name, mail, entity, estateStatus string
+	err = pool.QueryRow(ctx, `SELECT p.mailing_state,p.current_name_1,l.out_of_state_mailing,l.entity_name_indicator,l.estate_heirs_name_indicator FROM parcels p JOIN parcel_owner_labels l ON l.parcel_id=p.id WHERE p.id=$1`, id).Scan(&state, &name, &mail, &entity, &estateStatus)
+	if err != nil || state != "NC" || name != "PERSON" || mail != "no" || entity != "not_detected" || estateStatus != "not_detected" {
+		t.Fatalf("rollback: %s %s %s %s %s %v", state, name, mail, entity, estateStatus, err)
 	}
 }

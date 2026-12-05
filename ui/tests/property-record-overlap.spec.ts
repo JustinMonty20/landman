@@ -7,7 +7,7 @@ for(const surface of ['global','parcel'] as const)
 for(const kind of ['changes','observations'] as const)
 for(const start of ['older-first','poll-first'] as const)
 for(const finish of ['older-first','poll-first'] as const){
- test(`${surface} Tasks ${kind}: ${start} starts, ${finish} finishes`,async({page},testInfo)=>{
+ test(`${surface} Research ${kind}: ${start} starts, ${finish} finishes`,async({page},testInfo)=>{
   const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT??'5174'}`;
   const errors:string[]=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -15,8 +15,8 @@ for(const finish of ['older-first','poll-first'] as const){
   await page.route('**/*',route=>{const u=new URL(route.request().url());return u.origin!==origin||/^\/(api|auth)(\/|$)/.test(u.pathname)?route.abort():route.continue()});
   await page.route('**/api/me',r=>r.fulfill({json:{id:'fixture',name:'Buyer',email:'buyer@example.test'}}));
   await page.route('**/api/me/crm/tasks*',r=>r.fulfill({json:{items:[],next:''}}));
-  await page.route('**/api/me/records/checks*',r=>r.fulfill({json:{items:[{parcel_id:parcel,parcel_number:'00012345',address:'Fixture',enabled:false,unreviewed_changes:8}],next:''}}));
-  if(surface==='parcel'){
+  await page.route('**/api/me/records/checks*',r=>r.fulfill({json:{items:[{parcel_id:parcel,parcel_number:'00012345',address:'Fixture',enabled:true,revision:2,interval_minutes:1440,excluded:false,next_due:stamp,spatialest_paused:false,devnet_paused:false,latest_status:"",latest_at:null,unreviewed_changes:8}],next:''}}));
+  {
    await page.route('**/api/coverage*',r=>r.fulfill({json:{counties:[]}}));
    await page.route(`**/api/me/favorites/${parcel}`,r=>r.fulfill({json:{parcel_id:parcel,revision:1,favorite:true,excluded:false,state_id:'11111111-1111-4111-8111-111111111111'}}));
    await page.route(`**/api/me/favorites/${parcel}/notes*`,r=>r.fulfill({json:{items:[],next:''}}));
@@ -43,9 +43,9 @@ for(const finish of ['older-first','poll-first'] as const){
    const s=snapshots(max).filter(x=>!query.has('before')||x.id<Number(query.get('before')));
    await r.fulfill({json:{settings:{enabled:false,interval_minutes:null,next_due:null,revision:1,reviewed_change_id:0,spatialest_paused:false,devnet_paused:false,spatialest_last_success_at:null,devnet_last_success_at:null},operation:{id:'fixture',status:reads===1?'running':'complete',trigger:'manual',created_at:stamp},attempts:[],changes:c.slice(0,5),next_change:c.length>5?c[4].id:0,snapshots:s.slice(0,5),next_snapshot:s.length>5?s[4].id:0,latest_change_id:max,unreviewed_changes:max}});
   });
-  await page.goto(surface==='global'?'/tasks':`/?parcel=${parcel}&tab=tasks`);
-  const panel=surface==='global'?page.getByRole('region',{name:'Property record checks'}):page.getByRole('region',{name:'Private property records'});
-  if(surface==='global')await panel.locator('summary').first().click();
+  if(surface==='global'){await page.goto('/tasks');await page.getByRole('link',{name:'Open parcel Research'}).click()}else await page.goto(`/?parcel=${parcel}&tab=research`);
+  const panel=page.getByRole('region',{name:'Private property records'});
+
   const older=panel.getByRole('button',{name:olderName});
   const rows=kind==='changes'?panel.locator('ul.changes li'):page.locator('.record-panel > details');
   await expect(rows).toHaveCount(5);

@@ -79,8 +79,8 @@ func TestPrivateRecordsHTTPAuthOriginAndIsolation(t *testing.T) {
 			t.Fatalf("invalid JSON accepted %d", r.Code)
 		}
 	}
-	if r := request("GET", "/api/me/records/checks", "", "", first); r.Code != 200 || !strings.Contains(r.Body.String(), `"enabled":false`) || !strings.Contains(r.Body.String(), p) {
-		t.Fatalf("off checks discoverable %d %s", r.Code, r.Body.String())
+	if r := request("GET", "/api/me/records/checks", "", "", first); r.Code != 200 || strings.Contains(r.Body.String(), p) {
+		t.Fatalf("off check listed %d %s", r.Code, r.Body.String())
 	}
 	if r := request("GET", "/api/me/records/checks?after=unsafe", "", "", first); r.Code != 400 {
 		t.Fatalf("unsafe list cursor %d", r.Code)
@@ -88,7 +88,10 @@ func TestPrivateRecordsHTTPAuthOriginAndIsolation(t *testing.T) {
 	if r := request("POST", endpoint, `{}`, testOrigin, first); r.Code != 202 {
 		t.Fatalf("accepted action %d %s", r.Code, r.Body.String())
 	}
-	if r := request("GET", "/api/me/records/checks", "", "", second); r.Code != 200 || strings.Contains(r.Body.String(), `"latest_status":"queued"`) {
+	if r := request("GET", "/api/me/records/checks", "", "", first); r.Code != 200 || strings.Contains(r.Body.String(), p) {
+		t.Fatalf("manual check listed as schedule %d %s", r.Code, r.Body.String())
+	}
+	if r := request("GET", "/api/me/records/checks", "", "", second); r.Code != 200 || strings.Contains(r.Body.String(), p) {
 		t.Fatalf("cross-account list %d %s", r.Code, r.Body.String())
 	}
 	if r := request("GET", endpoint, "", "", second); r.Code != 200 || strings.Contains(r.Body.String(), `"operation":{"id"`) {
@@ -102,6 +105,9 @@ func TestPrivateRecordsHTTPAuthOriginAndIsolation(t *testing.T) {
 	}
 	if r := request("PUT", endpoint+"/settings", `{"enabled":true,"interval_minutes":1440,"revision":1}`, testOrigin, first); r.Code != 200 {
 		t.Fatalf("schedule %d %s", r.Code, r.Body.String())
+	}
+	if r := request("GET", "/api/me/records/checks", "", "", first); r.Code != 200 || !strings.Contains(r.Body.String(), p) || !strings.Contains(r.Body.String(), `"revision":2`) || strings.Contains(r.Body.String(), `"snapshots"`) {
+		t.Fatalf("enabled summary missing or leaked facts %d %s", r.Code, r.Body.String())
 	}
 	if r := request("PUT", endpoint+"/settings", `{"enabled":true,"interval_minutes":1440,"revision":1}`, testOrigin, first); r.Code != 409 {
 		t.Fatalf("stale revision %d", r.Code)
@@ -138,6 +144,15 @@ func TestPrivateRecordsHTTPAuthOriginAndIsolation(t *testing.T) {
 	}
 	if r := request("POST", endpoint+"/changes/review", review, testOrigin, first); r.Code != 409 {
 		t.Fatalf("stale review %d", r.Code)
+	}
+	if r := request("PUT", endpoint+"/settings", `{"enabled":false,"revision":3}`, testOrigin, first); r.Code != 200 {
+		t.Fatalf("disable schedule %d %s", r.Code, r.Body.String())
+	}
+	if r := request("GET", "/api/me/records/checks", "", "", first); r.Code != 200 || strings.Contains(r.Body.String(), p) {
+		t.Fatalf("disabled schedule listed %d %s", r.Code, r.Body.String())
+	}
+	if r := request("GET", endpoint, "", "", first); r.Code != 200 || !strings.Contains(r.Body.String(), `"identity.PHYSSTRADD"`) || !strings.Contains(r.Body.String(), `"revision":4`) {
+		t.Fatalf("saved observations missing after disable %d %s", r.Code, r.Body.String())
 	}
 	// Removing access must not disclose saved metadata through a previously known parcel UUID.
 	if _, e := f.pool.Exec(ctx, `UPDATE user_parcels SET favorite=false,revision=revision+1 WHERE user_id=$1 AND parcel_id=$2`, a.ID, p); e != nil {

@@ -106,6 +106,8 @@ GIS stdout is empty. Stderr includes job, attempt, and stage logs; quiet output 
 
 The classifier prints `pass`, `fail`, or `inconclusive: county-source-slow`. It writes the same verdict with `seededSales`, `fullImport`, and `sales` in `drive-outcome.json`. Its exit 2 becomes shell exit 1 under `go run`. Read the JSON and verdict, not only that shell status. An HTTP 502 from USDA is not proof of county slowness.
 
+An empty `PID` uses the OBJECTID fallback key. Its vacancy tier stays unknown until independent source evidence establishes an unambiguous parcel identity.
+
 ## Cleanup and evidence
 
 Run cleanup after the last drive, including any correction check. Confirm the named evidence files still exist. Stop only a CLI PID this run started. Remove only this run's recorded container and volume:
