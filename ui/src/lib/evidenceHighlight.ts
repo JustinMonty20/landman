@@ -1,6 +1,8 @@
 import type { FeatureCollection } from 'geojson';
 import { readMapData } from './flood';
 
+export const evidenceFeatureLimit = 64;
+
 type SelectionBase = { parcelID: string; version: string; fingerprint: string; ids: string[]; description: string };
 export type EvidenceSelection = SelectionBase & (
   | { kind: 'zoning' | 'jurisdiction'; layer: number }
@@ -97,6 +99,10 @@ export class EvidenceHighlight {
   async select(selection: EvidenceSelection): Promise<void> {
     if (selection.parcelID !== this.parcelID) return;
     this.clear();
+    if (selection.ids.length > evidenceFeatureLimit) {
+      this.set({ status: 'error', selection, message: 'Evidence geometry exceeds the map display limit.' });
+      return;
+    }
     if (!this.compatible(selection)) {
       this.set({ status: 'error', selection, message: changedMessage });
       return;

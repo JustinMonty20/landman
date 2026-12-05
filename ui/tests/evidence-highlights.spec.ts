@@ -29,7 +29,7 @@ function response(url: URL) {
 
 async function fixture(page: Page, baseURL: string, evidence?: (route: Route, url: URL) => Promise<void>) {
   const reads: URL[] = [], writes: string[] = [], unexpected: string[] = [], errors: string[] = [];
-  const state = { zoningVersion: zoning, floodVersion: flood, stale: false, missingIDs: false };
+  const state = { zoningVersion: zoning, floodVersion: flood, stale: false, missingIDs: false, manyFloodFeatures: false };
   page.on('pageerror', error => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/*', route => {
@@ -57,7 +57,7 @@ async function fixture(page: Page, baseURL: string, evidence?: (route: Route, ur
       jurisdictions: [{ layer_id: 195, source_id: 33, name: 'Fixture Town' }], freshness: { ...fresh, stale: state.stale } });
     if (url.pathname.endsWith('/roads')) return fulfill({ available: true, state: 'nearest', generation_id: roads, geometry_fingerprint: fingerprint, distance_feet: 0, ties: [{ source_id: 44, Name: 'West Road' }, { source_id: 55, Name: 'East Road' }], freshness: fresh });
     if (url.pathname.endsWith('/flood')) return fulfill({ status: 'available', release, geometry_fingerprint: fingerprint, acres: { parcel: 2, unknown: 0, floodway: .2 }, zones: [
-      { code: 'AE', subtype: '', sfha: 'T', acres: 1, source_ids: ['ae-1', 'ae-2'] },
+      { code: 'AE', subtype: '', sfha: 'T', acres: 1, source_ids: state.manyFloodFeatures ? Array.from({ length: 65 }, (_, i) => `ae-${i}`) : ['ae-1', 'ae-2'] },
       { code: 'AE', subtype: 'FLOODWAY', sfha: 'T', acres: .2, source_ids: ['way-1'] }
     ], panels: [] });
     if (/\/parcels\/[a-f0-9-]+$/.test(url.pathname)) return fulfill({ location: { coordinates: [-80.7, 34.89] }, parcel: { parcel_number: url.pathname.endsWith(first) ? 'FIRST' : 'SECOND', address: 'Fixture Way', mapped_acres: '2', updated_at: '2026-09-15' }, source: 'union_county_gis', owner_labels: null, sales: [] });
@@ -192,9 +192,16 @@ test('missing, stale, failed, and mismatched geometry has a clear explanation', 
   await page.getByRole('button', { name: 'Close parcel details' }).click(); await page.getByRole('button', { name: /SECOND/ }).click();
   await expect(page.getByRole('region', { name: 'Zoning', exact: true })).toContainText('Stale evidence. Current geometry is unavailable.');
   await expect(action).toHaveCount(0);
-  data.state.stale = false; data.state.missingIDs = true;
+  data.state.stale = false; data.state.missingIDs = true; data.state.manyFloodFeatures = true;
   await page.getByRole('button', { name: 'Close parcel details' }).click(); await page.getByRole('button', { name: /FIRST · Fixture Way/ }).click();
   await expect(page.getByRole('region', { name: 'Zoning', exact: true })).toContainText('Geometry identity is unavailable.');
+  const oversized = page.getByRole('button', { name: 'Highlight flood AE · subtype not recorded', exact: true });
+  await expect(oversized).toBeDisabled();
+  const floodPanel = page.getByRole('region', { name: 'FEMA flood mapping' });
+  await expect(floodPanel).toContainText('more than 64 source features. Geometry exceeds the map display limit.');
+  await oversized.scrollIntoViewIfNeeded(); await expect(oversized).toBeVisible();
+  expect(await floodPanel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('06-contributor-limit.png'), fullPage: true });
   expect(data.writes).toEqual([]); expect(data.errors).toEqual([]);
 });
 

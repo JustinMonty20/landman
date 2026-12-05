@@ -117,6 +117,17 @@ test('wrong parcel, version, fingerprint, contributors, or roles cannot be displ
   }
 });
 
+test('oversized selections show a display limit without making a request', async () => {
+  let state: EvidenceState = { status: 'idle' };
+  let requests = 0;
+  const highlight = new EvidenceHighlight(value => state = value, async () => { requests++; return geometry(first); });
+  highlight.selectParcel(first.parcelID);
+  await highlight.select({ ...first, ids: Array.from({ length: 65 }, (_, i) => String(i + 1)) });
+  assert.equal(state.status, 'error');
+  assert.ok(errorMessage(state).includes('display limit'));
+  assert.equal(requests, 0);
+});
+
 test('missing geometry, stale evidence, display limits, and failed reads explain the failure', async () => {
   for (const [code, message] of [['422', 'Stored geometry is unavailable'], ['409', 'Evidence changed or is stale'], ['413', 'display limit'], ['503', 'could not be loaded']]) {
     let state: EvidenceState = { status: 'idle' };

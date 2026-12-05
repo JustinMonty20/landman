@@ -1,7 +1,7 @@
 <script lang="ts">
 import { readMapData, type FloodDetail } from './flood';
 import type { DetailField } from './detailGroups';
-import { sameEvidence, type EvidenceSelection } from './evidenceHighlight';
+import { evidenceFeatureLimit, sameEvidence, type EvidenceSelection } from './evidenceHighlight';
 let { id, fields, releaseId, highlighted, onevidence, onlocation, onresearch }: { id: string; fields: DetailField[]; releaseId?: string; highlighted?: EvidenceSelection; onevidence: (selection: EvidenceSelection) => void; onlocation: (id: string, point: [number, number] | null) => void; onresearch: (id: string, parcelNumber: string | null, coordinates: [number, number] | null) => void } = $props();
 type Section<T> = { status: 'loading' } | { status: 'unavailable' } | { status: 'ready'; data: T };
 type Facts = { location?: { coordinates: [number, number] } | null; parcel: { parcel_number: string | null; address: string | null; mapped_acres: string | null; updated_at: string }; source: string; owner_labels: null | { entity_name_indicator: string | null; estate_heirs_name_indicator: string | null; estate_heirs_matched_term: string | null; estate_heirs_owner_line: number | null }; valuation?: { land: string | null; improvement: string | null; total: string | null; assessed: string | null }; sales: { date: string | null; amount: string | null; deed_book: string | null; deed_page: string | null }[] };
@@ -56,6 +56,7 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
 </script>
 {#snippet mapAction(value: EvidenceSelection | undefined, stale = false)}
 {#if stale}<small>Stale evidence. Current geometry is unavailable.</small>
+{:else if value && value.ids.length > evidenceFeatureLimit}<button class="btn btn-sm preset-outlined-surface-300-700 evidence-map-action" aria-label={`Highlight ${value.description}`} disabled>Show on map</button><small>This result has more than {evidenceFeatureLimit} source features. Geometry exceeds the map display limit.</small>
 {:else if value}<button class="btn btn-sm preset-outlined-surface-300-700 evidence-map-action" aria-label={`Highlight ${value.description}`} aria-pressed={sameEvidence(highlighted, value)} onclick={() => onevidence(value)}>Show on map</button>
 {:else}<small>Geometry identity is unavailable.</small>{/if}
 {/snippet}
