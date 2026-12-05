@@ -226,6 +226,7 @@ PostgreSQL integration tests use the `postgres` build tag and require explicitly
 | `cmd/api/` | Local application API, authentication, and private research worker setup. |
 | `cmd/landman/` | Manual ingestion, repair, replay, and source schedules. |
 | `internal/` | Source clients, job runner, spatial/data storage, authenticated APIs, and private workflow modules. |
+| [`infra/terraform/`](infra/terraform/README.md) | Initial AWS Terraform configuration. No resources are deployed. |
 | `ui/` | SvelteKit application and fixture-based browser tests. |
 | `db/migrations/` | Goose SQL migrations for shared evidence and private account records. |
 | `docs/` | Detailed API, source, operation, and verification references. |
