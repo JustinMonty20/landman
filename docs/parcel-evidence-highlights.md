@@ -1,5 +1,13 @@
 # Parcel evidence geometry
 
+## Buyer controls
+
+Select **Show on map** beside a mapped zoning district, jurisdiction, flood result, or nearest-road result. A nearest-road selection includes all tied features. A flood result can include multiple contributing source features.
+
+The selected evidence uses a separate map source. Violet shows source geometry. Green shows polygon overlap with the parcel. Amber shows the selected parcel boundary. The normal overlay can remain hidden. The selection does not change layer switches, filters, the map position, matching parcels, or private records. Use the map zoom controls to inspect geometry outside the current view.
+
+Use **Clear evidence highlight** to remove the selection. A new parcel selection also removes it. Late responses cannot restore a cleared or replaced selection. A source-version mismatch removes the geometry and shows an explanation. Missing geometry, stale evidence, request failures, and display limits also have text explanations.
+
 ## Stored read
 
 Use `GET /api/v1/parcels/{id}/evidence` with an authenticated application session. The endpoint reads stored data only. It does not contact county or FEMA services. It does not change discovery filters, assessments, or private records.

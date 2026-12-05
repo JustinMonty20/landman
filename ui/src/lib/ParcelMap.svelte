@@ -13,7 +13,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { counties, countyBounds, countyGeometry, mapDetail, type CountyId, type MapDetail } from './counties';
 
-let { selected, focusRequest, parcelFocus, onselect, ondetail, onviewport, onparcel, onzoning, parcels, flood, zoning, roads, parcelID }: {
+let { selected, focusRequest, parcelFocus, onselect, ondetail, onviewport, onparcel, onzoning, parcels, flood, zoning, roads, evidence, parcelID }: {
   selected: CountyId;
   focusRequest: number;
   parcelFocus?: { point: [number, number] };
@@ -26,6 +26,7 @@ let { selected, focusRequest, parcelFocus, onselect, ondetail, onviewport, onpar
   flood: FeatureCollection;
   zoning: FeatureCollection;
   roads: FeatureCollection;
+  evidence: FeatureCollection;
   parcelID: string;
 } = $props();
 let container: HTMLDivElement;
@@ -125,10 +126,17 @@ onMount(() => {
       } });
       map.addSource('roads', { type: 'geojson', data: emptyShapes });
       map.addLayer({ id: 'roads', type: 'line', source: 'roads', paint: { 'line-color': '#ff996b', 'line-width': 2 } });
+      map.addSource('evidence', { type: 'geojson', data: emptyShapes });
+      map.addLayer({ id: 'evidence-source-fill', type: 'fill', source: 'evidence', filter: ['all', ['==', ['get', 'role'], 'source'], ['!=', ['get', 'kind'], 'roads']], paint: { 'fill-color': '#b79df2', 'fill-opacity': 0.12 } });
+      map.addLayer({ id: 'evidence-source-outline', type: 'line', source: 'evidence', filter: ['all', ['==', ['get', 'role'], 'source'], ['!=', ['get', 'kind'], 'roads']], paint: { 'line-color': '#b79df2', 'line-width': 3, 'line-dasharray': [3, 2] } });
+      map.addLayer({ id: 'evidence-overlap-fill', type: 'fill', source: 'evidence', filter: ['==', ['get', 'role'], 'overlap'], paint: { 'fill-color': '#49e0c3', 'fill-opacity': 0.4 } });
+      map.addLayer({ id: 'evidence-overlap-outline', type: 'line', source: 'evidence', filter: ['==', ['get', 'role'], 'overlap'], paint: { 'line-color': '#49e0c3', 'line-width': 2 } });
+      map.addLayer({ id: 'evidence-road', type: 'line', source: 'evidence', filter: ['all', ['==', ['get', 'role'], 'source'], ['==', ['get', 'kind'], 'roads']], paint: { 'line-color': '#b79df2', 'line-width': 5 } });
       map.addSource('parcels', { type: 'geojson', data: emptyShapes });
       map.addLayer({ id: 'parcel-hit', type: 'fill', source: 'parcels', paint: { 'fill-opacity': 0 } });
       map.addLayer({ id: 'parcel-outline', type: 'line', source: 'parcels', paint: { 'line-color': ['case', ['get', 'match'], '#72b8ff', '#c4cbd2'], 'line-width': ['case', ['get', 'match'], 2, 1] } });
       map.addLayer({ id: 'parcel-selected', type: 'line', source: 'parcels', filter: ['==', ['get', 'id'], ''], paint: { 'line-color': '#edba71', 'line-width': 3 } });
+      map.addLayer({ id: 'evidence-parcel-boundary', type: 'line', source: 'evidence', filter: ['==', ['get', 'role'], 'parcel'], paint: { 'line-color': '#edba71', 'line-width': 4 } });
       map.on('click', (event) => {
         if (!map) return;
         const hit = map.queryRenderedFeatures(event.point, { layers: ['parcel-hit'] })[0];
@@ -165,6 +173,10 @@ $effect(() => {
   (map.getSource('parcels') as GeoJSONSource).setData(parcels);
   (map.getSource('flood-zones') as GeoJSONSource).setData(flood);
   map.setFilter('parcel-selected', ['==', ['get', 'id'], parcelID]);
+});
+$effect(() => {
+  if (!ready || !map) return;
+  (map.getSource('evidence') as GeoJSONSource).setData(evidence);
 });
 $effect(() => {
   if (!ready || !map) return;
