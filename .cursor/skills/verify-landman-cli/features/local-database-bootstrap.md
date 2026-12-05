@@ -12,8 +12,7 @@ An operator can start PostGIS, create the `landman` database, and apply goose mi
 ## How to get to it (user POV)
 
 - Verification follows the verify database launch in `live-gis.md`.
-- The README sections "Start local PostGIS", "Create, drop, or reset the local database", and "Run migrations" are the operator path. That path uses `docker compose` and the container `landman-postgis`. Verification does not take it.
-- The README start snippet copies `.env.example` onto `.env` and runs `docker compose up -d postgis` without `--wait`. Verification does neither.
+- The README section "Start PostGIS and apply migrations" describes the operator path. It uses `docker compose up -d --wait postgis` and the container `landman-postgis`. Verification uses its own container and does not copy or load operator settings.
 
 ## Driving it with make and the landman binary
 
@@ -41,7 +40,7 @@ Preconditions:
 - `verify_make db-drop` drops the database named `landman` on the explicit verification container. The helper rejects a missing verification container override. Raw `make db-drop` can load `.env` and select the operator database; do not use it here.
 - `verify_make db-create` does not pass `ON_ERROR_STOP`. A SQL error in the bootstrap script can still exit 0. Treat a later read of the `landman` database as the proof that create worked.
 - The bootstrap SQL creates a database named `landman`. It cannot create a different name. Isolation is the container, not a second database name.
-- Host port `5432` in `docker-compose.yml` is fixed. `POSTGRES_PORT` in `.env` does not change that mapping. The README sentence that says to update the URLs after changing `POSTGRES_PORT` describes a port Compose does not publish.
+- Host port `5432` in `docker-compose.yml` is fixed. The README states that `POSTGRES_PORT` does not change that mapping. The verification container uses its separate loopback port.
 - `parcel_shape_parts` is a temporary table dropped on commit. A schema check after bootstrap, and a schema check after import, must not require it.
 - `parcel_sales` exists after migrate. The seed loads the kept slots for its parcel ids. `SavePart` upserts each parcel and its kept slots on the import transaction and deletes omitted sequences. `SaveSales` alone does not delete. The reset check is the `check-loaded` census.
 - `capture-seed` rewrites `seed.sql` from the county. This bootstrap loads the file already in the repo. Do not run `capture-seed` as part of the reset.

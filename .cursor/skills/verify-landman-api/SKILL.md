@@ -1,6 +1,6 @@
 ---
 name: verify-landman-api
-description: Verify the Landman Go API, sessions, and private parcel records. Use for cmd/api, internal/auth, internal/parcelapi, internal/parcelcrm, API migrations, routes, or sessions.
+description: Verify the Landman Go API and private parcel data. Use for cmd/api, internal/auth, internal/parcelapi, internal/parcelcrm, internal/parcelrecords, API migrations, routes, or sessions.
 ---
 # Verify Landman API
 
@@ -17,18 +17,18 @@ go test -race -tags postgres ./internal/auth -count=1 -v
 
 Require tests to run, not skip. The database name must start with `landman_auth_test_`. Tests use a local signed-token provider. They check identity, session rotation, hashing, expiry, revocation, allowed accounts, callback replay, rejected claims, origin checks, migration rollback, saved detail fields, and private owner information. Exit the lane shell to remove its container.
 
-## Private favorites and lead-state database lane
+## Private favorites, notes, tasks, and contacts database lane
 
 Use a new setup shell with `VERIFY_DB_NAME=landman_auth_test_verify`. Run this package separately from the authentication package:
 
 ```sh
 CRM_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" \
   go test -race -tags postgres ./internal/parcelcrm \
-  -run '^(TestFocusedStateRead|TestBoardIsolationAndRevision|TestReplayAfterRemovalRequiresRevision|TestConcurrentDeleteAndMoveHistory|TestBoundedPagesAndOrigin)$' \
+  -skip '^TestBoardFixtureMeasurement$' \
   -count=1 -v
 ```
 
-Require the database tests to execute. Check account isolation, board and card pages, state creation and changes, default states, exclusions, favorite removal, revision conflicts, retries, and exact-origin checks. These tests exercise stored private records. They do not prove browser behavior or reminder delivery. `TestBoardFixtureMeasurement` uses 1,000 favorites and 50 states; run it only as an explicitly selected local performance check. Do not make it a default pass requirement. Exit this shell to remove its container.
+Require every selected database test to execute. Check account isolation, board pages, lead states, exclusions, favorite removal, revision conflicts, retries, and exact-origin checks. Also check private notes, follow-up tasks, reminder simulation, saved contacts, explicit provider actions, uncertain results, and research links. Contact tests use local provider substitutes. They must not call paid providers. These tests do not prove browser behavior or actual reminder delivery. `TestBoardFixtureMeasurement` uses 1,000 favorites and 50 states; run it only as an explicitly selected local performance check. Do not make it a default pass requirement. Exit this shell to remove its container.
 
 ## Parcel API database lane
 
@@ -36,10 +36,39 @@ Use a new setup shell with `VERIFY_DB_NAME=landman_api_test_verify`. Then run:
 
 ```sh
 export API_TEST_DATABASE_URL="$VERIFY_DATABASE_URL"
-go test -race -tags postgres ./internal/parcelapi -count=1 -v
+go test -race -tags postgres ./internal/parcelapi \
+  -skip '^(TestFloodMapAndParcelEvidence|TestQualificationMapActiveGenerations)$' \
+  -count=1 -v
 ```
 
-Require `TestHTTPPostGIS` and the tax and source database tests to run. An unset URL causes skips and is not a pass. Check list/map agreement, parcel lookup, cursor and source stamps, bounds, response limits, tax active-file selection, missing evidence, soil provenance, qualification layers, jurisdiction filters, and stored flood evidence. Exit this shell after the fixture tests. Keep it only when the optional process check is explicitly selected.
+Require `TestHTTPPostGIS` and the tax, source, discovery, and owner-label database tests to run. An unset URL causes skips and is not a pass. Check list/map agreement, parcel lookup, cursor and source stamps, bounds, response limits, tax active-file selection, missing evidence, soil provenance, estate/heirs filters, and vacancy tiers. The two excluded map tests use a different database guard. Run them in the next lane. Exit this shell after the fixture tests. Keep it only when the optional process check is explicitly selected.
+
+## Flood and qualification-map database lane
+
+Use a new setup shell with `VERIFY_DB_NAME=landman_api_test_fema`:
+
+```sh
+FEMA_API_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" \
+  go test -race -tags postgres ./internal/parcelapi \
+  -run '^(TestFloodMapAndParcelEvidence|TestQualificationMapActiveGenerations)$' \
+  -count=1 -v
+```
+
+Require both named tests to pass without skips. They reject the ordinary API database name. Check stored flood evidence, list/map agreement, active qualification generations, jurisdiction filters, response limits, and unavailable-source behavior. Exit this shell to remove its container.
+
+## Private property-record database lane
+
+Property records are saved observations from Spatialest and DevNet. They are separate from the four county tax files. Use a new setup shell with `VERIFY_DB_NAME=landman_records_test_verify`. Install the local browser dependencies with the setup commands in `verify-landman-ui` first. Then run:
+
+```sh
+TEST_CHROMIUM=$(cd ui && node --input-type=module -e \
+  'import { chromium } from "@playwright/test"; console.log(chromium.executablePath())')
+test -x "$TEST_CHROMIUM"
+RECORDS_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" TEST_CHROMIUM="$TEST_CHROMIUM" \
+  go test -race -tags postgres ./internal/parcelrecords -count=1 -v
+```
+
+Require the full local suite to execute without skips. It checks private queues, settings, publication, change review, lease recovery, source limits, and access-denial handling. Browser tests use local HTTP pages. Do not enable the real API worker or contact external property services. Exit this shell to remove its container.
 
 ## Optional real API process
 
@@ -87,9 +116,10 @@ Require HTTP 401 without a session and a clean process exit. Database fixtures v
 ```sh
 env -u DATABASE_URL -u AUTH_TEST_DATABASE_URL -u API_TEST_DATABASE_URL \
   -u CRM_TEST_DATABASE_URL \
-  go test -race ./internal/auth ./internal/parcelapi ./internal/parcelcrm -count=1
-go vet ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm
-go build ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm
+  -u RECORDS_TEST_DATABASE_URL \
+  go test -race ./internal/auth ./internal/parcelapi ./internal/parcelcrm ./internal/parcelrecords -count=1
+go vet ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm ./internal/parcelrecords
+go build ./cmd/api ./internal/auth ./internal/parcelapi ./internal/parcelcrm ./internal/parcelrecords
 ```
 
-Record commands, exits, test execution or skips, and process evidence under ignored `artifacts/verify/`. Use `verify-landman-ui` for proxy or browser changes. Never substitute browser fixture success for API database evidence. Keep secrets and session tokens out of logs.
+Record commands, exits, test execution or skips, and process evidence under ignored `artifacts/verify/`. Check required names against `--- PASS:` lines; a missing or skipped test is not a pass. Offline browser tests can skip without `TEST_CHROMIUM`; the property-record lane must execute them. Use `verify-landman-ui` for proxy or browser changes. Never substitute browser fixture success for API database evidence. Keep secrets and session tokens out of logs.
