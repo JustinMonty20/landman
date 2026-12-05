@@ -18,8 +18,8 @@ export type FloodRelease = { id: string; issued_at: string; observed_at: string 
 export type FloodMap = FeatureCollection & { release: FloodRelease | null; overview: boolean };
 export type FloodDetail = { parcel_number: string; release: FloodRelease | null } & (
   | { status: 'no_release' | 'missing_geometry' }
-  | { status: 'available'; acres: { parcel: number; unknown: number; floodway: number };
-      zones: { code: string; subtype: string; sfha: string; acres: number }[];
+  | { status: 'available'; geometry_fingerprint?: string; acres: { parcel: number; unknown: number; floodway: number };
+      zones: { code: string; subtype: string; sfha: string; acres: number; source_ids?: string[] }[];
       panels: { number: string; effective_date: string | null }[] }
 );
 
