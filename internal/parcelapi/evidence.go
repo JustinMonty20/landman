@@ -29,7 +29,7 @@ type evidenceSelection struct {
 
 func parseEvidence(q url.Values) (evidenceSelection, error) {
 	s := evidenceSelection{Kind: q.Get("kind"), Version: q.Get("version"), Fingerprint: q.Get("geometry")}
-	fail := errors.New("Invalid evidence selection")
+	fail := errors.New("invalid evidence selection")
 	for key, values := range q {
 		switch key {
 		case "kind", "version", "geometry", "layer":
