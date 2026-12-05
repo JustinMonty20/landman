@@ -35,11 +35,11 @@ Preconditions:
 
 ## Gotchas
 
-- Soil runs before parcel fetch progress. Soil progress is `captured <so-far>/<count> records`. The last page has equal counts. Parcel capture ends at `Parcel capture complete:`. Neither line is publication or screening. Quiet output is not proof of completion.
+- Soil runs before parcel fetch progress. Soil progress is `captured <so-far>/<count> records`. The last page has equal counts. `Parcel capture complete:` ends parcel capture, not publication or screening. Quiet output is not proof of completion.
 - The runner's two commands each have a ten-minute outer deadline. The combined bare command has separate step deadlines; use the tax skill for that path.
 - Quarantined parcel records can leave prior parcel values unchanged. `success_with_quarantine` is non-clean and stops that source's derived work.
 - A parcel command without an active soil set can publish parcels and then fail with pending screening. The seed alone does not supply an active soil set.
 - `classify` reports `inconclusive: county-source-slow` only for its existing deadline and timed-probe conditions. USDA HTTP 502 is an external drive failure, not a slow-county pass. Keep the helper verdict distinct from the maintenance outcome `blocked`.
 - Qualification is a separate stored-input command or calendar. The GIS classifier does not prove qualification correctness; run the qualification recipe separately.
-- Likely vacancy is provisional. Missing tax data is not zero debt. The GIS journey does not verify tax ingestion.
+- Parcel and soil import do not publish a vacancy tier. `union.gis.vacancy_assessments` does that after admitted structure and assessed-value generations. Missing tax data is not zero debt. The GIS journey does not verify tax ingestion or vacancy publication.
 - `make run` loads `.env`. Never use it for verification. Keep verify database overrides on every database Make command.

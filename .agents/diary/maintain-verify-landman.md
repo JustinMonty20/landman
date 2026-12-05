@@ -153,3 +153,27 @@ The parcel command spent its ten minute deadline on publication of 118206 parcel
 ## Out-of-scope decision
 
 Did not run `./internal/parcelrecords` or a `landman_records_test_verify` container. This pass keeps one verify database and does not call Spatialest or DevNet. The records lane is mapped and left unrun.
+
+## Out-of-scope decision
+
+Merged `origin/main` at goose 73, including #145 through #154. Kept #152 where it already described the vacancy columns, the Leads owner page, and property records on Research. Kept the GIS runner and the `go run` exit 2 shell status, which still match the helper.
+
+## Live proof
+
+On 2026-12-05, `landman-verify-postgis` on `127.0.0.1:55432` was reset and migrated to goose 73. `check-schema` printed `schema: ok`. The existing seed loaded without a refresh: `loaded: ok`, census `parcels=36`, `07102010` `year_built=0`, `07102051` `year_built=1961`. Probe metadata for layers 215 and 197 returned HTTP 200 in 202 ms and 76 ms. The one-page samples returned HTTP 200 in 484 ms and 974 ms. Soil captured `11250/11250` and finished `success`. Screening finished `success` in 17.95s. Parcel capture logged `Parcel capture complete: 118206 records`. The parcel command then finished `interrupted`, `processed=0`, elapsed `10m0.015s`, with `required union.gis.parcels: context deadline exceeded` during publication. `classify` printed `fail`, with `seededSales` `not-run` and `fullImport` `missed`. No Enformion, Brave, Spatialest, or DevNet call was made. `landman-postgis` was not present. Evidence is `artifacts/verify/20261205T212742Z-maintain`, which is gitignored.
+
+## Product gap
+
+`./landman run union.gis.parcels` spent its ten minute deadline inside publication after capturing 118206 records. The attempt ended `interrupted` with `processed=0`. This pass does not change product code.
+
+## Product gap
+
+`docs/parcel-api.md` still documents `likely_vacant=true` on the list and map routes. `internal/parcelapi` accepts `vacancy_tier` and rejects `likely_vacant`. This pass does not edit that document.
+
+## Product gap
+
+When the loaded flood release id differs from the parcel flood detail, the flood section replaces the zone list and Show on map with "FEMA data changed. Refresh map to compare releases." The highlight banner can still say "Evidence versions differ. Select current evidence." while those buttons stay hidden. This pass does not change the UI.
+
+## Out-of-scope decision
+
+Did not run Playwright or a second database lane. The live drive was the one verify-database import. Owner details and Research placement already matched the skills after #152. Evidence highlights, the estate/heirs request parameter, the county parcel number, and the notes page site address did not, so those skill rows changed.
