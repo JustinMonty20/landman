@@ -853,6 +853,15 @@ func (h *Handler) mapView(w http.ResponseWriter, r *http.Request) {
 	respond(w, map[string]any{"mode": "features", "features": features, "context_count": total, "match_count": matches, "source_stamp": s})
 }
 func (h *Handler) detailRoute(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/evidence") {
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/parcels/"), "/evidence")
+		if !uuidPattern.MatchString(id) {
+			http.NotFound(w, r)
+			return
+		}
+		h.evidenceGeometry(w, r, id)
+		return
+	}
 	if e := parse(r.URL.Query()); e != nil {
 		bad(w, e)
 		return
