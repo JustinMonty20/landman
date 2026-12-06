@@ -745,25 +745,6 @@ func (s Service) ProcessPending(ctx context.Context) error {
 	return e
 }
 
-// Run periodically scans enabled preferences, then processes one bounded operation at a time.
-func (s Service) Run(ctx context.Context) {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-	for {
-		if e := s.EnqueueDue(ctx); e != nil && ctx.Err() == nil {
-			log.Printf("private records: stage=due-scan error=%v", e)
-		}
-		if e := s.ProcessPending(ctx); e != nil && ctx.Err() == nil {
-			log.Printf("private records: stage=process error=%v", e)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
 // CheckCard is a database-only summary of an enabled property-record schedule.
 type CheckCard struct {
 	ParcelID          string     `json:"parcel_id"`
