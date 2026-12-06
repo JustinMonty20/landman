@@ -18,6 +18,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const cleanupAllowance = 5 * time.Second
+
 type config struct {
 	database       string
 	browser        string
@@ -31,7 +33,7 @@ func loadConfig(args []string, getenv func(string) string, output io.Writer) (co
 	flags := flag.NewFlagSet("property-records", flag.ContinueOnError)
 	flags.SetOutput(output)
 	flags.IntVar(&c.limit, "max-operations", 1, "Maximum queued operations to claim before exit (1-100).")
-	flags.DurationVar(&c.timeout, "timeout", 10*time.Minute, "Maximum task duration, including startup and source work.")
+	flags.DurationVar(&c.timeout, "timeout", 10*time.Minute, "Maximum task duration, plus at most 5s for cleanup.")
 	if err := flags.Parse(args); err != nil {
 		return c, err
 	}
@@ -70,7 +72,14 @@ func run(parent context.Context, c config) error {
 	}
 	startup, stopStartup := context.WithTimeout(ctx, 20*time.Second)
 	defer stopStartup()
-	pool, err := pgxpool.New(startup, c.database)
+	poolConfig, err := pgxpool.ParseConfig(c.database)
+	if err != nil {
+		return errors.New("invalid database configuration")
+	}
+	// These worker-only limits also bound SQL issued by detached finalizers.
+	poolConfig.ConnConfig.RuntimeParams["statement_timeout"] = "5000"
+	poolConfig.ConnConfig.RuntimeParams["lock_timeout"] = "2000"
+	pool, err := pgxpool.NewWithConfig(startup, poolConfig)
 	if err != nil {
 		return errors.New("invalid database configuration")
 	}
@@ -103,16 +112,43 @@ func run(parent context.Context, c config) error {
 	return nil
 }
 
+// boundCleanup terminates a task whose detached cleanup cannot finish. Leases
+// remain recoverable; this process cannot wait indefinitely for the database.
+func boundCleanup(ctx context.Context) func() {
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-done:
+			return
+		case <-ctx.Done():
+		}
+		timer := time.NewTimer(cleanupAllowance)
+		defer timer.Stop()
+		select {
+		case <-done:
+			return
+		case <-timer.C:
+			log.Print("private records: stage=cleanup-timeout lease_recovery_required=true")
+			os.Exit(1)
+		}
+	}()
+	return func() { close(done) }
+}
+
 func main() {
 	c, err := loadConfig(os.Args[1:], os.Getenv, os.Stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return
 	}
 	if err == nil {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		ctx, cancel := context.WithTimeout(signals, c.timeout)
+		defer cancel()
+		stopGuard := boundCleanup(ctx)
+		defer stopGuard()
 		err = run(ctx, c)
-		if ctx.Err() != nil {
+		if signals.Err() != nil {
 			log.Print("private records: stage=stopped")
 			return
 		}

@@ -19,12 +19,14 @@ cleanup() {
 trap cleanup EXIT
 
 build=false
+race_worker=false
 repeats=1
 for option in "$@"; do
   case "$option" in
     --build) build=true ;;
     --measure) repeats=25 ;;
-    *) echo 'Usage: fargate-images.sh [--build] [--measure]' >&2; exit 2 ;;
+    --race-worker) race_worker=true ;;
+    *) echo 'Usage: fargate-images.sh [--build] [--measure] [--race-worker]' >&2; exit 2 ;;
   esac
 done
 if [[ $build == true ]]; then
@@ -46,6 +48,9 @@ grep -q 'DATABASE_URL is required' "$evidence/missing-config.log"
 unset DATABASE_URL RECORDS_TEST_DATABASE_URL TEST_CHROMIUM
 CGO_ENABLED=0 go test -c -tags postgres -o "$evidence/bin/records.test" ./internal/parcelrecords
 CGO_ENABLED=0 go test -c -tags postgres -o "$evidence/bin/worker.test" ./cmd/property-records
+if [[ $race_worker == true ]]; then
+  CGO_ENABLED=1 go test -c -race -tags postgres -o "$evidence/bin/worker-race.test" ./cmd/property-records
+fi
 CGO_ENABLED=0 GOBIN="$evidence/bin" go install github.com/pressly/goose/v3/cmd/goose@v3.30.0
 CGO_ENABLED=0 go test -c -o "$evidence/bin/union.test" ./internal/connector/union
 CGO_ENABLED=0 go test -c -tags postgres -o "$evidence/bin/landman.test" ./cmd/landman
@@ -80,7 +85,13 @@ result=$("$docker" inspect -f '{{.State.ExitCode}}' "$check")
 "$docker" inspect "$check" > "$evidence/browser-container.json"
 if [[ $result != 0 ]]; then echo "Browser fixture tests failed: $result" >&2; exit "$result"; fi
 "$docker" rm -v "$check" >/dev/null
-"$docker" run "${common[@]}" --network "$network" -e RECORDS_TEST_DATABASE_URL="$container_dsn" -v "$evidence/bin:/checks:ro" --entrypoint /checks/worker.test "$records" -test.v -test.timeout 1m
+"$docker" run "${common[@]}" --network "$network" -e RECORDS_TEST_DATABASE_URL="$container_dsn" -e TEST_PROPERTY_RECORDS_EXECUTABLE=/usr/local/bin/property-records -v "$evidence/bin:/checks:ro" --entrypoint /checks/worker.test "$records" -test.v -test.timeout 1m 2>&1 | tee "$evidence/worker-tests.log"
+if [[ $race_worker == true ]]; then
+  "$docker" create --name "$check" "$records" >/dev/null
+  "$docker" cp "$check:/usr/local/bin/property-records" "$evidence/bin/property-records"
+  "$docker" rm -v "$check" >/dev/null
+  "$docker" run "${common[@]}" --user 10001:10001 --network "$network" -e RECORDS_TEST_DATABASE_URL="$container_dsn" -e TEST_PROPERTY_RECORDS_EXECUTABLE=/checks/property-records -v "$evidence/bin:/checks:ro" --entrypoint /checks/worker-race.test debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 -test.v -test.timeout 1m 2>&1 | tee "$evidence/deadline-race.log"
+fi
 started=$(date +%s%N)
 "$docker" run "${common[@]}" --network "$network" -e DATABASE_URL="$container_dsn" -e PROPERTY_RECORDS_DISABLE_SANDBOX=true "$records" --timeout=20s
 finished=$(date +%s%N)

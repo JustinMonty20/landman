@@ -47,15 +47,12 @@ func TestWorkerClaimsPausedOperationWithoutAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := parcelrecords.Service{DB: pool}
-	if _, err := service.Read(ctx, user, parcel, 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `UPDATE user_parcel_record_settings SET spatialest_paused=true,devnet_paused=true WHERE user_id=$1 AND parcel_id=$2`, user, parcel); err != nil {
-		t.Fatal(err)
-	}
 	op, err := service.Request(ctx, user, parcel)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if tag, err := pool.Exec(ctx, `UPDATE user_parcel_record_settings SET spatialest_paused=true,devnet_paused=true WHERE user_id=$1 AND parcel_id=$2`, user, parcel); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("pause both fixture sources: rows=%d err=%v", tag.RowsAffected(), err)
 	}
 	c := config{database: dsn, browser: "/not-used-for-paused-sources", limit: 1, timeout: 10 * time.Second}
 	if err := run(ctx, c); err != nil {
@@ -65,6 +62,10 @@ func TestWorkerClaimsPausedOperationWithoutAPI(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT status FROM user_parcel_record_operations WHERE id=$1`, op.ID).Scan(&status); err != nil || status != "partial" {
 		t.Fatalf("status=%s err=%v", status, err)
 	}
+	var attempts int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM user_parcel_record_attempts WHERE operation_id=$1`, op.ID).Scan(&attempts); err != nil || attempts != 0 {
+		t.Fatalf("paused sources produced attempts: count=%d err=%v", attempts, err)
+	}
 	if err := run(ctx, c); err != nil {
 		t.Fatalf("empty queue: %v", err)
 	}
@@ -73,4 +74,7 @@ func TestWorkerClaimsPausedOperationWithoutAPI(t *testing.T) {
 	if err := run(stopped, c); err == nil {
 		t.Fatal("canceled worker succeeded")
 	}
+	t.Run("blocked-finalization", func(t *testing.T) {
+		testWorkerDeadline(t, dsn, pool, service, user, parcel, c)
+	})
 }

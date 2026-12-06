@@ -224,7 +224,7 @@ PostgreSQL integration tests use the `postgres` build tag and require explicitly
 
 | Path | Contents |
 | --- | --- |
-| `cmd/api/` | Local application API, authentication, and private research worker setup. |
+| `cmd/api/` | Local application API and authentication setup. |
 | `cmd/landman/` | Manual ingestion, repair, replay, and source schedules. |
 | `cmd/property-records/` | Bounded private property-record worker, independent of the API. |
 | `internal/` | Source clients, job runner, spatial/data storage, authenticated APIs, and private workflow modules. |
