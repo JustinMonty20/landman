@@ -176,9 +176,10 @@ The UI and API can start without these services. Their controls remain unavailab
 | --- | --- | --- |
 | Paid person search | `ENFORMION_AP_NAME` and `ENFORMION_AP_PASSWORD` | Each deliberate search or results page may incur a charge. Empty credentials disable search. Partial credentials fail startup. Matched entity owners cannot start a new person search. |
 | Brave web research | `BRAVE_SEARCH_API_KEY` | Both person and entity owners can search. Results remain in the current page's memory and are not persisted. |
-| Private property-record collection | `PROPERTY_RECORDS_CHROMIUM` | Set an executable path to installed Chrome or Chromium. The API runs the browser without disabling its sandbox. Without this setting, collection is unavailable. |
+| Private property-record requests | `PROPERTY_RECORDS_ENABLED=true` on the API | Enable only when an independent property-record worker is available. The API saves requests but does not run Chromium. |
+| Private property-record worker | `PROPERTY_RECORDS_CHROMIUM` | Set an executable path to Chrome or Chromium for `cmd/property-records`. Sandbox protection stays enabled unless the worker explicitly accepts the documented Fargate exception. |
 
-`.env.example` contains the Enformion and Brave settings. Add `PROPERTY_RECORDS_CHROMIUM` to your server configuration if you enable property-record collection. The browser needs its platform libraries and writable private temporary storage. The Playwright browser used by UI tests is not an automatically configured application browser.
+`.env.example` contains the Enformion, Brave, and property-record settings. Run `cmd/property-records` separately with database and browser settings. Configure task launches and recovery before deployment. The browser needs its platform libraries and writable private temporary storage. The Playwright browser used by UI tests is not an automatically configured application browser. See [Fargate images](containers/README.md) for builds, local checks, and the approved sandbox-disabled Fargate configuration.
 
 Property-record collection is limited to saved Union County parcels. Start it from **Research → Fetch property records**. Optional refresh intervals are off by default. See [private property-record checks](docs/private-property-records.md) for source limits, access boundaries, stored observations, and schedule behavior.
 
@@ -225,6 +226,7 @@ PostgreSQL integration tests use the `postgres` build tag and require explicitly
 | --- | --- |
 | `cmd/api/` | Local application API, authentication, and private research worker setup. |
 | `cmd/landman/` | Manual ingestion, repair, replay, and source schedules. |
+| `cmd/property-records/` | Bounded private property-record worker, independent of the API. |
 | `internal/` | Source clients, job runner, spatial/data storage, authenticated APIs, and private workflow modules. |
 | [`infra/terraform/`](infra/terraform/README.md) | Initial AWS Terraform configuration. No resources are deployed. |
 | `ui/` | SvelteKit application and fixture-based browser tests. |

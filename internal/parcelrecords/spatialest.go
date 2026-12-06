@@ -304,6 +304,8 @@ func parseSpatial(raw []byte, pid string) (SpatialFacts, error) {
 type SpatialestReader struct {
 	Executable string
 	PageURL    string
+	// DisableSandbox accepts the documented Fargate security trade-off. The default keeps protection enabled.
+	DisableSandbox bool
 }
 
 func (r SpatialestReader) Read(ctx context.Context, pid string) ([]byte, SpatialFacts, error) {

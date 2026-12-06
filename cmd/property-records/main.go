@@ -9,20 +9,21 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
-	"github.com/JustinMonty20/landman/internal/auth"
 	"github.com/JustinMonty20/landman/internal/jobs"
 	"github.com/JustinMonty20/landman/internal/parcelrecords"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type config struct {
-	database string
-	browser  string
-	limit    int
-	timeout  time.Duration
+	database       string
+	browser        string
+	limit          int
+	timeout        time.Duration
+	disableSandbox bool
 }
 
 func loadConfig(args []string, getenv func(string) string, output io.Writer) (config, error) {
@@ -43,6 +44,13 @@ func loadConfig(args []string, getenv func(string) string, output io.Writer) (co
 	if c.timeout <= 0 || c.timeout > 12*time.Hour {
 		return c, errors.New("timeout must be greater than zero and at most 12h")
 	}
+	if value := getenv("PROPERTY_RECORDS_DISABLE_SANDBOX"); value != "" {
+		var err error
+		c.disableSandbox, err = strconv.ParseBool(value)
+		if err != nil {
+			return c, errors.New("PROPERTY_RECORDS_DISABLE_SANDBOX must be a boolean")
+		}
+	}
 	c.database = getenv("DATABASE_URL")
 	if c.database == "" {
 		return c, errors.New("DATABASE_URL is required")
@@ -57,6 +65,9 @@ func loadConfig(args []string, getenv func(string) string, output io.Writer) (co
 func run(parent context.Context, c config) error {
 	ctx, cancel := context.WithTimeout(parent, c.timeout)
 	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	startup, stopStartup := context.WithTimeout(ctx, 20*time.Second)
 	defer stopStartup()
 	pool, err := pgxpool.New(startup, c.database)
@@ -64,9 +75,6 @@ func run(parent context.Context, c config) error {
 		return errors.New("invalid database configuration")
 	}
 	defer pool.Close()
-	if err := auth.CheckSchema(startup, pool); err != nil {
-		return fmt.Errorf("check property-record schema: %w", err)
-	}
 	runner, err := jobs.NewRunner(pool)
 	if err != nil {
 		return fmt.Errorf("create property-record job runner: %w", err)
@@ -75,8 +83,8 @@ func run(parent context.Context, c config) error {
 		return fmt.Errorf("recover interrupted property-record jobs: %w", err)
 	}
 	stopStartup()
-	service := parcelrecords.Service{DB: pool, Runner: runner, Spatialest: parcelrecords.SpatialestReader{Executable: c.browser}}
-	log.Printf("private records: stage=start operations_limit=%d timeout=%s", c.limit, c.timeout)
+	service := parcelrecords.Service{DB: pool, Runner: runner, Spatialest: parcelrecords.SpatialestReader{Executable: c.browser, DisableSandbox: c.disableSandbox}}
+	log.Printf("private records: stage=start operations_limit=%d timeout=%s browser_sandbox_disabled=%t", c.limit, c.timeout, c.disableSandbox)
 	if err := service.EnqueueDue(ctx); err != nil {
 		return fmt.Errorf("enqueue due property-record settings: %w", err)
 	}
@@ -104,7 +112,7 @@ func main() {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		err = run(ctx, c)
-		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		if ctx.Err() != nil {
 			log.Print("private records: stage=stopped")
 			return
 		}

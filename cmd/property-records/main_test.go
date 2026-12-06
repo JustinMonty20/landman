@@ -27,6 +27,8 @@ func TestConfig(t *testing.T) {
 		{"defaults", nil, valid, ""},
 		{"bounded", []string{"--max-operations=3", "--timeout=1m"}, valid, ""},
 		{"empty", nil, nil, "DATABASE_URL"},
+		{"sandbox-invalid", nil, map[string]string{"PROPERTY_RECORDS_DISABLE_SANDBOX": "invalid"}, "DISABLE_SANDBOX"},
+		{"sandbox-off", nil, map[string]string{"DATABASE_URL": valid["DATABASE_URL"], "PROPERTY_RECORDS_CHROMIUM": browser, "PROPERTY_RECORDS_DISABLE_SANDBOX": "true"}, ""},
 		{"browser", nil, map[string]string{"DATABASE_URL": "postgres://disposable"}, "CHROMIUM"},
 		{"zero", []string{"--max-operations=0"}, valid, "max-operations"},
 		{"large", []string{"--max-operations=101"}, valid, "max-operations"},
@@ -41,6 +43,9 @@ func TestConfig(t *testing.T) {
 					t.Fatalf("got %v, want %s", err, tc.want)
 				}
 				return
+			}
+			if c.disableSandbox != (tc.name == "sandbox-off") {
+				t.Fatalf("sandbox config: %+v", c)
 			}
 			if err != nil || c.database != valid["DATABASE_URL"] || c.browser != browser {
 				t.Fatalf("config=%+v err=%v", c, err)

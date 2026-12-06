@@ -745,7 +745,6 @@ func (s Service) ProcessPending(ctx context.Context) error {
 	return e
 }
 
-
 // CheckCard is a database-only summary of an enabled property-record schedule.
 type CheckCard struct {
 	ParcelID          string     `json:"parcel_id"`

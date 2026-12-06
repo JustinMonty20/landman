@@ -56,11 +56,20 @@ func (r SpatialestReader) navigate(parent context.Context, pid string) (body []b
 	}()
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
-	opts := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
-	opts = append(opts, chromedp.ExecPath(r.Executable), chromedp.UserDataDir(profile), chromedp.Flag("headless", true), chromedp.Flag("no-first-run", true), chromedp.Flag("no-sandbox", false))
+	// Keep Chromium's web security and site-isolation settings. The library's
+	// automation defaults disable protections that this reader does not need to remove.
+	opts := []chromedp.ExecAllocatorOption{
+		chromedp.ExecPath(r.Executable), chromedp.UserDataDir(profile),
+		chromedp.Headless, chromedp.NoFirstRun, chromedp.NoDefaultBrowserCheck,
+		chromedp.Flag("disable-background-networking", true),
+		chromedp.Flag("disable-dev-shm-usage", true),
+		chromedp.Flag("disable-extensions", true), chromedp.Flag("disable-sync", true),
+		chromedp.Flag("no-sandbox", r.DisableSandbox),
+	}
 	alloc, stopAlloc := chromedp.NewExecAllocator(ctx, opts...)
 	defer stopAlloc()
-	browser, stopBrowser := chromedp.NewContext(alloc)
+	browserParent, cancelBrowser := context.WithCancel(alloc)
+	browser, stopBrowser := chromedp.NewContext(browserParent)
 	var paused sync.WaitGroup
 	var pauseMu sync.Mutex
 	closing := false
@@ -68,8 +77,16 @@ func (r SpatialestReader) navigate(parent context.Context, pid string) (body []b
 		pauseMu.Lock()
 		closing = true
 		pauseMu.Unlock()
-		_ = chromedp.Cancel(browser)
-		stopBrowser()
+		started := chromedp.FromContext(browser).Browser != nil
+		if started {
+			_ = chromedp.Cancel(browser)
+		}
+		cancelBrowser()
+		// The library's wait function blocks if the executable could not start.
+		// The allocator still waits for any process that did start.
+		if started {
+			stopBrowser()
+		}
 		paused.Wait()
 	}()
 	type response struct {
@@ -159,7 +176,7 @@ func (r SpatialestReader) navigate(parent context.Context, pid string) (body []b
 			}
 		}
 	})
-	startup := time.AfterFunc(12*time.Second, stopBrowser)
+	startup := time.AfterFunc(12*time.Second, cancelBrowser)
 	e = chromedp.Run(browser, network.Enable().WithMaxResourceBufferSize(2<<20+1).WithMaxTotalBufferSize(8<<20), fetch.Enable().WithPatterns([]*fetch.RequestPattern{{URLPattern: "*", RequestStage: fetch.RequestStageRequest}}))
 	startup.Stop()
 	if e != nil {
