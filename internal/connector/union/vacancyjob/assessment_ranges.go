@@ -58,13 +58,14 @@ func (p *publisher) prepareAssessmentRanges(ctx context.Context, capture ingest.
 		return raw, nil
 	}
 	count := func(where string) (int64, error) {
+		receipt := index + 1
 		raw, err := next(url.Values{"f": {"json"}, "where": {where}, "returnCountOnly": {"true"}})
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("read assessment count where=%q at receipt %d: %w", where, receipt, err)
 		}
 		v := gjson.GetBytes(raw, "count")
 		if v.Type != gjson.Number || v.Raw != strconv.FormatInt(v.Int(), 10) || v.Int() < 0 || v.Int() > union.AssessmentRowLimit {
-			return 0, errors.New("invalid assessment partition count")
+			return 0, fmt.Errorf("invalid assessment partition count: where=%q receipt=%d", where, receipt)
 		}
 		return v.Int(), nil
 	}
@@ -72,52 +73,58 @@ func (p *publisher) prepareAssessmentRanges(ctx context.Context, capture ingest.
 	if err != nil {
 		return err
 	}
-	var walk func(int64, int64, int64) error
-	walk = func(lo, hi, expected int64) error {
+	var walk func(int64, int64, int64, string) error
+	walk = func(lo, hi, expected int64, expectedFrom string) error {
 		where := union.AssessmentWhere(lo, hi)
 		n, err := count(where)
 		if err != nil {
 			return err
 		}
+		countReceipt := index
 		if n != expected {
-			return errors.New("assessment partition count drift")
+			return fmt.Errorf("assessment partition count drift: OBJECTID range %d–%d: got=%d (receipt=%d), expected=%d (%s); parcel_number=unavailable (count-only responses)", lo, hi, n, countReceipt, expected, expectedFrom)
 		}
 		if n > 2000 {
 			if lo == hi {
-				return errors.New("indivisible assessment range exceeds page limit")
+				return fmt.Errorf("indivisible assessment range exceeds page limit: OBJECTID=%d count=%d receipt=%d; parcel_number=unavailable (count-only response)", lo, n, countReceipt)
 			}
 			mid := lo + (hi-lo)/2
 			left, err := count(union.AssessmentWhere(lo, mid))
 			if err != nil {
 				return err
 			}
+			leftReceipt := index
 			if left > n {
-				return errors.New("assessment partition sum mismatch")
+				return fmt.Errorf("assessment partition sum mismatch: OBJECTID range %d–%d: parent=%d (receipt=%d), left %d–%d=%d (receipt=%d) exceeds parent; parcel_number=unavailable (count-only responses)", lo, hi, n, countReceipt, lo, mid, left, leftReceipt)
 			}
-			if err := walk(lo, mid, left); err != nil {
+			if err := walk(lo, mid, left, fmt.Sprintf("receipt=%d", leftReceipt)); err != nil {
 				return err
 			}
-			return walk(mid+1, hi, n-left)
+			return walk(mid+1, hi, n-left, fmt.Sprintf("parent=%d (receipt=%d) minus left=%d (receipt=%d)", n, countReceipt, left, leftReceipt))
 		}
 		raw, err := next(url.Values{"f": {"json"}, "where": {where}, "returnGeometry": {"false"}, "outFields": {"*"}, "resultRecordCount": {"2000"}})
 		if err != nil {
 			return err
 		}
+		pageReceipt := index
 		features, err := union.DecodeAssessmentPage(raw)
-		if err != nil || int64(len(features)) != n {
-			return errors.New("assessment partition page count mismatch")
+		if err != nil {
+			return fmt.Errorf("decode assessment page in OBJECTID range %d–%d at receipt %d: %w", lo, hi, pageReceipt, err)
+		}
+		if int64(len(features)) != n {
+			return fmt.Errorf("assessment partition page count mismatch: OBJECTID range %d–%d: rows=%d (receipt=%d), expected=%d (receipt=%d)", lo, hi, len(features), pageReceipt, n, countReceipt)
 		}
 		for i, feature := range features {
 			oid, err := union.AssessmentObjectID(feature)
 			if err != nil {
-				return fmt.Errorf("read assessment identity at partition %d–%d row %d: %w", lo, hi, i+1, err)
+				return fmt.Errorf("read assessment identity at partition %d–%d row %d: %w", lo, hi, i+1, union.AssessmentRowError(feature, err))
 			}
 			if oid < lo || oid > hi {
-				return fmt.Errorf("assessment OBJECTID %d outside partition %d–%d", oid, lo, hi)
+				return union.AssessmentRowError(feature, fmt.Errorf("assessment OBJECTID %d outside partition %d–%d", oid, lo, hi))
 			}
 			row, err := parseAssessment(feature)
 			if err != nil {
-				return fmt.Errorf("decode assessment OBJECTID %d at partition %d–%d row %d: %w", oid, lo, hi, i+1, err)
+				return fmt.Errorf("decode assessment OBJECTID %d at partition %d–%d row %d: %w", oid, lo, hi, i+1, union.AssessmentRowError(feature, err))
 			}
 			if row.ObjectID != strconv.FormatInt(oid, 10) {
 				return errors.New("assessment published OBJECTID differs from partition identity")
@@ -129,11 +136,11 @@ func (p *publisher) prepareAssessmentRanges(ctx context.Context, capture ingest.
 			return err
 		}
 		if after != n {
-			return errors.New("assessment partition count drift")
+			return fmt.Errorf("assessment partition count drift after page capture: OBJECTID range %d–%d: got=%d (receipt=%d), expected=%d (receipt=%d); parcel_number=unavailable (count-only responses)", lo, hi, after, index, n, countReceipt)
 		}
 		return nil
 	}
-	if err := walk(0, math.MaxInt64, total); err != nil {
+	if err := walk(0, math.MaxInt64, total, "receipt=1"); err != nil {
 		return err
 	}
 	final, err := count("1=1")
@@ -141,7 +148,7 @@ func (p *publisher) prepareAssessmentRanges(ctx context.Context, capture ingest.
 		return err
 	}
 	if final != total || index != len(m.Receipts) || len(p.assessments) != int(total) {
-		return errors.New("incomplete assessment partition capture")
+		return fmt.Errorf("incomplete assessment partition capture: initial_count=%d (receipt=1), final_count=%d (receipt=%d), rows=%d expected_rows=%d, consumed_receipts=%d expected_receipts=%d; parcel_number=unavailable (capture-level checks)", total, final, index, len(p.assessments), total, index, len(m.Receipts))
 	}
 	p.count = int(total)
 	return nil

@@ -113,7 +113,7 @@ func TestAssessmentCaptureReportsPageAndRowFailures(t *testing.T) {
 		split            bool
 	}{
 		{"decoder", `{"features":[],"features":[]}`, "decode assessment page for OBJECTID range 0–9223372036854775807: duplicate assessment features", false},
-		{"identity", `{"features":[{"attributes":{}}]}`, "read assessment identity in range 0–9223372036854775807, row 1: missing assessment OBJECTID", false},
+		{"identity", `{"features":[{"attributes":{}}]}`, `read assessment identity in range 0–9223372036854775807, row 1: assessment row OBJECTID=unavailable parcel_number="unavailable": missing assessment OBJECTID`, false},
 		{"outside range", `{"features":[{"attributes":{"OBJECTID":4611686018427387904}}]}`, "assessment OBJECTID 4611686018427387904 at row 1 is outside range 0–4611686018427387903", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

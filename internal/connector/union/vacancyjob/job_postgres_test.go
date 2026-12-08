@@ -85,6 +85,10 @@ func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
 		if r.URL.Query().Get("returnCountOnly") == "true" {
+			if version == 6 && r.URL.Query().Get("where") != "1=1" {
+				fmt.Fprint(w, `{"count":3}`)
+				return
+			}
 			fmt.Fprint(w, `{"count":2}`)
 			return
 		}
@@ -97,6 +101,8 @@ func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
 			fmt.Fprint(w, `{ "features": [ {"attributes":{"market_building":0,"assess_category":"AV","parcel_year":2027,"parcel_number":"001","OBJECTID":1}}, {"attributes":{"OBJECTID":1,"parcel_number":"001","parcel_year":2027,"assess_category":"AV","market_building":0}} ] }`)
 		case 4:
 			fmt.Fprint(w, `{malformed`)
+		case 7:
+			fmt.Fprint(w, `{"features":[{"attributes":{"OBJECTID":1,"parcel_number":"001","market_building":-1}},{"attributes":{"OBJECTID":1,"parcel_number":"001","market_building":-1}}]}`)
 		case 5:
 			w.WriteHeader(http.StatusForbidden)
 			fmt.Fprint(w, `{"features":[{"attributes":{"OBJECTID":1,"parcel_number":"001","market_building":0}},{"attributes":{"OBJECTID":1,"parcel_number":"001","market_building":0}}]}`)
@@ -158,6 +164,38 @@ func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
 	var acceptedAfterEquivalent string
 	if err := pool.QueryRow(ctx, `SELECT capture_id::text FROM vacancy_latest_observations WHERE source_name='union_assessed_value_0'`).Scan(&acceptedAfterEquivalent); err != nil {
 		t.Fatal(err)
+	}
+	version = 6
+	countErr := run()
+	if countErr == nil {
+		t.Fatal("count drift accepted")
+	}
+	var failedCapture, failedAttempt string
+	if err := pool.QueryRow(ctx, `SELECT id::text, attempt_id::text FROM ingest_captures WHERE source_name='union_assessed_value_0' AND published_at IS NULL ORDER BY observed_at DESC LIMIT 1`).Scan(&failedCapture, &failedAttempt); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"job=" + AssessedValueID, "attempt=" + failedAttempt, "source=union_assessed_value_0", "retained_capture=" + failedCapture, "receipts=2", "global=2 (receipt=1)", "root=3 (receipt=2)", "parcel_number=unavailable"} {
+		if !strings.Contains(countErr.Error(), want) {
+			t.Errorf("missing %q in count failure: %v", want, countErr)
+		}
+	}
+	beforeCountReplay := requests
+	_, _, replayErr := runner.Run(ctx, jobs.Definition{ID: AssessedValueID, Kind: jobs.AttemptReplay, Run: func(ctx context.Context) (jobs.Result, error) { return jobs.Result{}, job.Replay(ctx, failedCapture) }})
+	if replayErr == nil || !strings.Contains(replayErr.Error(), "global=2 (receipt=1), root=3 (receipt=2)") || requests != beforeCountReplay {
+		t.Fatalf("count replay lost diagnostics or contacted source: %v", replayErr)
+	}
+	if query(`SELECT count(*) FROM vacancy_live_generations`) != 3 {
+		t.Fatal("count failure published")
+	}
+	version = 7
+	rowErr := run()
+	for _, want := range []string{"process assessment row 1", `OBJECTID=1 parcel_number="001"`, "invalid market_building"} {
+		if rowErr == nil || !strings.Contains(rowErr.Error(), want) {
+			t.Errorf("missing %q in row failure: %v", want, rowErr)
+		}
+	}
+	if query(`SELECT count(*) FROM vacancy_live_generations`) != 3 {
+		t.Fatal("row failure published")
 	}
 	version = 2
 	if err := run(); err == nil {

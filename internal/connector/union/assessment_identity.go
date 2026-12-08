@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -44,6 +45,65 @@ func DecodeAssessmentPage(body []byte) ([]json.RawMessage, error) {
 		return nil, errors.New("invalid assessment page ending or missing features")
 	}
 	return features, nil
+}
+
+// AssessmentRowError adds bounded record identifiers without logging the source row.
+// Missing, ambiguous, or unsafe identifiers are reported as unavailable.
+func AssessmentRowError(feature []byte, cause error) error {
+	if cause == nil {
+		return nil
+	}
+	objectID := "unavailable"
+	if id, err := AssessmentObjectID(feature); err == nil {
+		objectID = strconv.FormatInt(id, 10)
+	}
+	parcel := "unavailable"
+	attrs := assessmentDiagnosticMember(feature, "attributes", true)
+	raw := assessmentDiagnosticMember(attrs, "parcel_number", false)
+	var value string
+	if json.Unmarshal(raw, &value) == nil {
+		if len(value) > 0 && len(value) <= 64 && strings.IndexFunc(value, func(r rune) bool {
+			return !(r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r == '-' || r == '_' || r == '.' || r == '/')
+		}) == -1 {
+			parcel = value
+		}
+	} else if id, err := strconv.ParseInt(string(raw), 10, 64); err == nil && id >= 0 && string(raw) == strconv.FormatInt(id, 10) {
+		parcel = strconv.FormatInt(id, 10)
+	}
+	return fmt.Errorf("assessment row OBJECTID=%s parcel_number=%q: %w", objectID, parcel, cause)
+}
+
+func assessmentDiagnosticMember(raw []byte, name string, foldCase bool) json.RawMessage {
+	if !json.Valid(raw) {
+		return nil
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	start, err := d.Token()
+	if err != nil || start != json.Delim('{') {
+		return nil
+	}
+	var member json.RawMessage
+	seen := false
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return nil
+		}
+		var value json.RawMessage
+		if err := d.Decode(&value); err != nil {
+			return nil
+		}
+		if strings.EqualFold(key.(string), name) {
+			if seen {
+				return nil
+			}
+			seen = true
+			if foldCase || key == name {
+				member = value
+			}
+		}
+	}
+	return member
 }
 
 // AssessmentObjectID reads the same decoded identity that publication uses, rejecting

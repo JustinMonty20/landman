@@ -105,4 +105,31 @@ func TestLegacyAssessmentRangeReplayOffline(t *testing.T) {
 	if err := (&publisher{layer: union.AssessedValueLayer}).prepareAssessmentRanges(ctx, record(9)); err == nil {
 		t.Fatal("incomplete legacy sequence accepted")
 	}
+	for _, tc := range []struct {
+		name    string
+		receipt int
+		body    string
+		wants   []string
+	}{
+		{"root drift", 2, `{"count":2003}`, []string{"OBJECTID range 0–9223372036854775807", "got=2003 (receipt=2), expected=2002 (receipt=1)"}},
+		{"split mismatch", 3, `{"count":2003}`, []string{"partition sum mismatch", "parent=2002 (receipt=2)", "left 0–4611686018427387903=2003 (receipt=3) exceeds parent"}},
+		{"left recount drift", 4, `{"count":1000}`, []string{"OBJECTID range 0–4611686018427387903", "got=1000 (receipt=4), expected=1001 (receipt=3)"}},
+		{"post-page drift", 6, `{"count":1000}`, []string{"count drift after page capture", "OBJECTID range 0–4611686018427387903", "got=1000 (receipt=6), expected=1001 (receipt=4)"}},
+		{"inferred right drift", 7, `{"count":1000}`, []string{"OBJECTID range 4611686018427387904–9223372036854775807", "got=1000 (receipt=7), expected=1001 (parent=2002 (receipt=2) minus left=1001 (receipt=3))"}},
+		{"page shortfall", 5, `{"features":[]}`, []string{"partition page count mismatch", "OBJECTID range 0–4611686018427387903", "rows=0 (receipt=5), expected=1001 (receipt=4)"}},
+		{"final drift", 10, `{"count":2003}`, []string{"initial_count=2002 (receipt=1), final_count=2003 (receipt=10)", "rows=2002 expected_rows=2002", "consumed_receipts=10 expected_receipts=10"}},
+		{"unrecognized parcel field", 5, strings.ReplaceAll(page(1), "parcel_number", "PARCEL_NUMBER"), []string{`OBJECTID=1 parcel_number="unavailable"`, "assessment missing parcel number"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := sequence[tc.receipt-1].body
+			sequence[tc.receipt-1].body = tc.body
+			defer func() { sequence[tc.receipt-1].body = old }()
+			err := (&publisher{layer: union.AssessedValueLayer}).Prepare(ctx, record(10))
+			for _, want := range tc.wants {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("missing %q in legacy replay failure: %v", want, err)
+				}
+			}
+		})
+	}
 }
