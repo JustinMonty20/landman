@@ -55,7 +55,7 @@ func uniqueAssessmentObject(raw []byte) (map[string]json.RawMessage, error) {
 		key := token.(string)
 		folded := strings.ToLower(key)
 		if seen[folded] {
-			return nil, fmt.Errorf("duplicate statistics key %q", key)
+			return nil, errors.New("duplicate assessment object key")
 		}
 		seen[folded] = true
 		var value json.RawMessage
@@ -127,7 +127,7 @@ func decodeAssessmentStatistics(raw []byte, branch bool) (assessmentStatistics, 
 		if string(attrs["min_objectid"]) != "null" || string(attrs["max_objectid"]) != "null" {
 			return result, errors.New("empty statistics require null bounds")
 		}
-	} else if string(attrs["min_objectid"]) == "null" || string(attrs["max_objectid"]) == "null" || result.high < result.low {
+	} else if string(attrs["min_objectid"]) == "null" || string(attrs["max_objectid"]) == "null" || result.high < result.low || result.count == 1 && result.low != result.high {
 		return result, errors.New("invalid statistics bounds")
 	}
 	return result, nil
@@ -138,7 +138,11 @@ func sameAssessmentBounds(a, b assessmentStatistics) bool {
 }
 
 // PlanAssessmentStatistics admits every range before paging, including empty leaves.
-func PlanAssessmentStatistics(total int64, request func(url.Values) ([]byte, error), report func(assessmentPlanningProgress)) (AssessmentProgram, error) {
+func PlanAssessmentStatistics(total int64, request func(url.Values) ([]byte, error)) (AssessmentProgram, error) {
+	return planAssessmentStatistics(total, request, nil)
+}
+
+func planAssessmentStatistics(total int64, request func(url.Values) ([]byte, error), report func(assessmentPlanningProgress)) (AssessmentProgram, error) {
 	if total < 0 || total > AssessmentRowLimit {
 		return AssessmentProgram{}, errors.New("assessment count exceeds safe gate")
 	}
@@ -236,8 +240,27 @@ func ReadAssessmentStatistics(program AssessmentProgram, request func(url.Values
 	if program.root == nil {
 		return errors.New("assessment program not admitted")
 	}
+	if emit == nil {
+		return errors.New("assessment feature callback required")
+	}
 	root := program.root.rangeEvidence
 	initial := assessmentStatistics{count: program.total, low: root.low, high: root.high}
+	var observedMin, observedMax int64
+	var observedRows int64
+	checkedEmit := func(feature []byte) error {
+		id, err := AssessmentObjectID(feature)
+		if err != nil {
+			return AssessmentRowError(feature, err)
+		}
+		if observedRows == 0 || id < observedMin {
+			observedMin = id
+		}
+		if observedRows == 0 || id > observedMax {
+			observedMax = id
+		}
+		observedRows++
+		return emit(feature)
+	}
 	if program.total == 0 {
 		initial.low, initial.high = 0, 0
 	}
@@ -281,10 +304,10 @@ func ReadAssessmentStatistics(program AssessmentProgram, request func(url.Values
 		for i, feature := range features {
 			envelope, err := uniqueAssessmentObject(feature)
 			if err != nil {
-				return nil, fmt.Errorf("assessment page feature %d: %w", i+1, err)
+				return nil, AssessmentRowError(feature, fmt.Errorf("assessment page feature %d: %w", i+1, err))
 			}
 			if _, err := uniqueAssessmentObject(envelope["attributes"]); err != nil {
-				return nil, fmt.Errorf("assessment page feature %d attributes: %w", i+1, err)
+				return nil, AssessmentRowError(feature, fmt.Errorf("assessment page feature %d attributes: %w", i+1, err))
 			}
 		}
 		return raw, nil
@@ -306,8 +329,11 @@ func ReadAssessmentStatistics(program AssessmentProgram, request func(url.Values
 		}
 		return final.count, nil
 	}
-	if err := ReadAssessmentProgram(program, page, countWithFinal, emit, verified); err != nil {
+	if err := ReadAssessmentProgram(program, page, countWithFinal, checkedEmit, verified); err != nil {
 		return fmt.Errorf("assessment receipt %d: %w", receipt, err)
+	}
+	if observedRows != program.total || observedRows > 0 && (observedMin != initial.low || observedMax != initial.high) {
+		return fmt.Errorf("assessment observed OBJECTID bounds mismatch after receipt %d: root count=%d bounds=%d–%d, downloaded rows=%d bounds=%d–%d; parcel_number=unavailable (capture-level check)", receipt, program.total, initial.low, initial.high, observedRows, observedMin, observedMax)
 	}
 	return nil
 }

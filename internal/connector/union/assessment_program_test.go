@@ -165,7 +165,7 @@ func TestAssessmentOverBudgetNeverPages(t *testing.T) {
 		}
 		return statisticsFixture(249*2001, ids[0], ids[len(ids)-1], &assessmentRange{low: lo, high: hi, count: count(lo, hi)}, count(lo, mid), count(mid+1, hi)), nil
 	}
-	_, err := PlanAssessmentStatistics(249*2001, request, nil)
+	_, err := PlanAssessmentStatistics(249*2001, request)
 	if err == nil || !strings.Contains(err.Error(), "receipt limit") || pages != 0 {
 		t.Fatalf("admission=%v calls=%d pages=%d", err, calls, pages)
 	}
@@ -225,7 +225,7 @@ func TestAssessmentProgramReceiptAccounting(t *testing.T) {
 
 func TestAssessmentCountProgressBeforeAdmission(t *testing.T) {
 	var requests int
-	_, err := PlanAssessmentStatistics(2001, func(q url.Values) ([]byte, error) { requests++; return statisticsFixture(2001, 7, 7, nil, 0, 0), nil }, nil)
+	_, err := PlanAssessmentStatistics(2001, func(q url.Values) ([]byte, error) { requests++; return statisticsFixture(2001, 7, 7, nil, 0, 0), nil })
 	if err == nil || !strings.Contains(err.Error(), "indivisible") || requests != 1 {
 		t.Fatalf("singleton admitted: %v requests=%d", err, requests)
 	}
@@ -238,14 +238,14 @@ func TestAssessmentInvalidTenthCountReportsValidatedProgress(t *testing.T) {
 			return []byte(`{"features":[{"attributes":{"row_count":2001.5}}]}`), nil
 		}
 		return statisticsFixture(2001, 1, 3, nil, 0, 0), nil
-	}, nil)
+	})
 	if err == nil || !strings.Contains(err.Error(), "receipt 3") || requests != 2 {
 		t.Fatalf("malformed branch admitted: %v requests=%d", err, requests)
 	}
 }
 func TestAssessmentRejectedSplitDoesNotCreditRows(t *testing.T) {
 	var progress assessmentPlanningProgress
-	_, err := PlanAssessmentStatistics(2001, func(q url.Values) ([]byte, error) {
+	_, err := planAssessmentStatistics(2001, func(q url.Values) ([]byte, error) {
 		if strings.Contains(q.Get("outStatistics"), "parent_count") {
 			return statisticsFixture(2001, 1, 3, &assessmentRange{low: 1, high: 3, count: 2001}, 1, 1), nil
 		}

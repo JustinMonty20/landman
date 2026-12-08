@@ -86,6 +86,9 @@ func TestAssessmentRangeCaptureReplay(t *testing.T) {
 				case "quoted OID":
 					fmt.Fprintf(w, `{"attributes":{"OBJECTID":"%d","parcel_number":"001"}}`, oid)
 					continue
+				case "duplicate field":
+					fmt.Fprintf(w, `{"attributes":{"OBJECTID":%d,"parcel_number":"001","assess_category":"AV","\u0061ssess_category":"AV"}}`, oid)
+					continue
 				}
 			}
 			fmt.Fprintf(w, `{"attributes":{"OBJECTID":%d,"parcel_number":"001","assess_category":"AV","market_building":0}}`, oid)
@@ -294,9 +297,95 @@ func TestAssessmentRangeCaptureReplay(t *testing.T) {
 			}
 		})
 	}
-	for _, mode = range []string{"wrong OID", "duplicate OID", "duplicate envelope", "conflicting arrays", "quoted OID"} {
+	for _, mode = range []string{"wrong OID", "duplicate OID", "duplicate envelope", "conflicting arrays", "quoted OID", "duplicate field"} {
 		if _, err := capture(); err == nil {
 			t.Fatalf("%s accepted during capture", mode)
+		} else if mode == "duplicate field" && (!strings.Contains(err.Error(), "OBJECTID=9223372036854775807") || !strings.Contains(err.Error(), `parcel_number="001"`)) {
+			t.Fatalf("known row identifiers omitted from duplicate-field failure: %v", err)
 		}
+	}
+}
+
+func TestAssessmentStatisticsCaptureReplayBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		total        int
+		min, max     int64
+		page         string
+		invalidRoot  bool
+		invalidFinal bool
+		wantError    string
+		wantReceipts int
+	}{
+		{"singleton root", 1, 1, 2, `{"features":[{"attributes":{"OBJECTID":1,"parcel_number":"001"}}]}`, true, false, "invalid statistics bounds", 2},
+		{"singleton final", 1, 1, 1, `{"features":[{"attributes":{"OBJECTID":1,"parcel_number":"001"}}]}`, false, true, "invalid statistics bounds", 5},
+		{"missing observed max", 2, 1, 2, `{"features":[{"attributes":{"OBJECTID":1,"parcel_number":"001"}},{"attributes":{"OBJECTID":1,"parcel_number":"001"}}]}`, false, false, "observed OBJECTID bounds mismatch", 5},
+		{"missing signed upper max", 2, 1, math.MaxInt64, `{"features":[{"attributes":{"OBJECTID":1,"parcel_number":"001"}},{"attributes":{"OBJECTID":1,"parcel_number":"001"}}]}`, false, false, "observed OBJECTID bounds mismatch", 5},
+		{"signed upper max present", 2, 1, math.MaxInt64, fmt.Sprintf(`{"features":[{"attributes":{"OBJECTID":1,"parcel_number":"001"}},{"attributes":{"OBJECTID":%d,"parcel_number":"001"}}]}`, int64(math.MaxInt64)), false, false, "", 5},
+		{"empty", 0, 0, 0, "", false, false, "", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			dir := t.TempDir()
+			if err := os.Chmod(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			store, err := taxartifact.NewLocal(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			statisticsCalls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				switch {
+				case q.Get("outStatistics") != "":
+					statisticsCalls++
+					lo, hi := tc.min, tc.max
+					if tc.invalidRoot && statisticsCalls == 1 || tc.invalidFinal && statisticsCalls == 2 {
+						hi++
+					}
+					if tc.total == 0 {
+						fmt.Fprint(w, `{"features":[{"attributes":{"row_count":0,"min_objectid":null,"max_objectid":null}}]}`)
+					} else {
+						fmt.Fprintf(w, `{"features":[{"attributes":{"row_count":%d,"min_objectid":%d,"max_objectid":%d}}]}`, tc.total, lo, hi)
+					}
+				case q.Get("returnCountOnly") == "true":
+					fmt.Fprintf(w, `{"count":%d}`, tc.total)
+				default:
+					fmt.Fprint(w, tc.page)
+				}
+			}))
+			defer server.Close()
+			source, err := union.NewGISSource(union.GISSourceConfig{BaseURL: server.URL + "/server/rest/services/OperationalLayers/MapServer/215/query", RateLimit: 1000})
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorder, err := ingest.NewRecorder(store, "union_assessed_value_0", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, liveErr := source.CaptureVacancyLayer(ctx, union.AssessedValueLayer, func(u string, b []byte, crs, status int, complete bool) error {
+				return recorder.RecordHTTP(ctx, u, union.AssessmentStatisticsRevision, crs, status, complete, strings.NewReader(string(b)))
+			})
+			if (liveErr != nil) != (tc.wantError != "") || liveErr != nil && !strings.Contains(liveErr.Error(), tc.wantError) {
+				t.Fatalf("live capture: %v", liveErr)
+			}
+			if err := recorder.BindAttempt(AssessedValueID, "00000000-0000-0000-0000-000000000001", "full_scan", 0); err != nil {
+				t.Fatal(err)
+			}
+			verified, err := recorder.Verify(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			beforeReplay := statisticsCalls
+			pub := &publisher{layer: union.AssessedValueLayer}
+			replayErr := pub.Prepare(ctx, verified)
+			if (replayErr != nil) != (tc.wantError != "") || replayErr != nil && !strings.Contains(replayErr.Error(), tc.wantError) || statisticsCalls != beforeReplay || len(verified.Manifest().Receipts) != tc.wantReceipts {
+				t.Fatalf("replay=%v requests=%d receipts=%d", replayErr, statisticsCalls-beforeReplay, len(verified.Manifest().Receipts))
+			}
+			if tc.wantError == "" && len(pub.assessments) != tc.total {
+				t.Fatalf("retained %d rows, want %d", len(pub.assessments), tc.total)
+			}
+		})
 	}
 }

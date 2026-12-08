@@ -123,7 +123,7 @@ func TestAssessmentCountAboveOldGateReachesPartitionCheck(t *testing.T) {
 }
 func TestAssessmentCaptureReportsPageAndRowFailures(t *testing.T) {
 	for _, tc := range []struct{ name, page, want string }{
-		{"decoder", `{"features":[],"features":[]}`, "duplicate statistics key"},
+		{"decoder", `{"features":[],"features":[]}`, "duplicate assessment object key"},
 		{"identity", `{"features":[{"attributes":{}}]}`, "missing assessment OBJECTID"},
 		{"outside range", `{"features":[{"attributes":{"OBJECTID":2}}]}`, "outside range 1–1"},
 	} {

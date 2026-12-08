@@ -53,7 +53,7 @@ func (s *GISSource) CaptureAssessmentRanges(ctx context.Context, base *url.URL, 
 	logPlanning := func(requests int, progress assessmentPlanningProgress) {
 		log.Printf("%s: Count ranges: checked %d/%d rows; requests=%d/%d; resolved leaves=%d; resolved rows=%d", label, verifiedRows, total, requests, AssessmentRangeLimit, progress.resolvedLeaves, progress.resolvedRows)
 	}
-	program, err := PlanAssessmentStatistics(total, query, func(progress assessmentPlanningProgress) {
+	program, err := planAssessmentStatistics(total, query, func(progress assessmentPlanningProgress) {
 		census = progress
 		if progress.requests%10 == 0 {
 			logPlanning(progress.requests, progress)

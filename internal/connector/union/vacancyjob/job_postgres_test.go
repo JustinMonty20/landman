@@ -89,7 +89,11 @@ func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
 			if version == 6 {
 				n = 3
 			}
-			fmt.Fprintf(w, `{"features":[{"attributes":{"row_count":%d,"min_objectid":1,"max_objectid":1}}]}`, n)
+			maxID := 1
+			if version == 8 {
+				maxID = 2
+			}
+			fmt.Fprintf(w, `{"features":[{"attributes":{"row_count":%d,"min_objectid":1,"max_objectid":%d}}]}`, n, maxID)
 			return
 		}
 		if r.URL.Query().Get("returnCountOnly") == "true" {
@@ -97,7 +101,7 @@ func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
 			return
 		}
 		switch version {
-		case 0:
+		case 0, 8:
 			fmt.Fprint(w, `{"features":[{"attributes":{"OBJECTID":1,"parcel_number":"001","parcel_year":2027,"assess_category":"AV","market_building":0}},{"attributes":{"OBJECTID":1,"parcel_number":"001","parcel_year":2027,"assess_category":"AV","market_building":0}}]}`)
 		case 1:
 			fmt.Fprint(w, `{"features":[{"attributes":{"OBJECTID":1,"parcel_number":"001","parcel_year":2027,"assess_category":"AV","market_building":1}},{"attributes":{"OBJECTID":1,"parcel_number":"001","parcel_year":2027,"assess_category":"PY","market_building":0}}]}`)
@@ -200,6 +204,19 @@ func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
 	}
 	if query(`SELECT count(*) FROM vacancy_live_generations`) != 3 {
 		t.Fatal("row failure published")
+	}
+	version = 8
+	boundsErr := run()
+	if boundsErr == nil || !strings.Contains(boundsErr.Error(), "observed OBJECTID bounds mismatch") || query(`SELECT count(*) FROM vacancy_live_generations`) != 3 {
+		t.Fatalf("missing downloaded maximum published: %v", boundsErr)
+	}
+	var boundsCapture string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM ingest_captures WHERE source_name='union_assessed_value_0' AND published_at IS NULL ORDER BY observed_at DESC LIMIT 1`).Scan(&boundsCapture); err != nil {
+		t.Fatal(err)
+	}
+	beforeBoundsReplay := requests
+	if err := job.Replay(ctx, boundsCapture); err == nil || !strings.Contains(err.Error(), "observed OBJECTID bounds mismatch") || beforeBoundsReplay != requests || query(`SELECT count(*) FROM vacancy_live_generations`) != 3 {
+		t.Fatalf("false maximum accepted by offline replay: %v", err)
 	}
 	version = 2
 	if err := run(); err == nil {

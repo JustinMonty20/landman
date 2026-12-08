@@ -76,7 +76,7 @@ func TestAssessmentStatisticsAdmissionAndReads(t *testing.T) {
 				}
 				return []byte(out + `]}`), nil
 			}
-			p, err := PlanAssessmentStatistics(n, request, nil)
+			p, err := PlanAssessmentStatistics(n, request)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,7 +130,7 @@ func TestAssessmentStatisticsRejectsMalformedAndMovingSource(t *testing.T) {
 			return nil, cause
 		}
 		return statisticsFixture(2001, 1, 2, nil, 0, 0), nil
-	}, nil)
+	})
 	if !errors.Is(err, cause) {
 		t.Fatalf("lost cause: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestAssessmentStatisticsRejectsMalformedAndMovingSource(t *testing.T) {
 						if change == "after paging count" {
 							return statisticsFixture(2, 1, 3, nil, 0, 0), nil
 						}
-						return statisticsFixture(1, 1, 3, nil, 0, 0), nil
+						return statisticsFixture(1, 2, 2, nil, 0, 0), nil
 					}
 					return statisticsFixture(1, 1, 1, nil, 0, 0), nil
 				}
@@ -155,7 +155,7 @@ func TestAssessmentStatisticsRejectsMalformedAndMovingSource(t *testing.T) {
 				pages++
 				return []byte(`{"features":[{"attributes":{"OBJECTID":1}}]}`), nil
 			}
-			p, err := PlanAssessmentStatistics(1, req, nil)
+			p, err := PlanAssessmentStatistics(1, req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -192,7 +192,7 @@ func TestAssessmentStatisticsRejectsIndivisibleAndChildDrift(t *testing.T) {
 				}
 				return statisticsFixture(2001, 1, 3, nil, 0, 0), nil
 			}
-			_, err := PlanAssessmentStatistics(2001, req, nil)
+			_, err := PlanAssessmentStatistics(2001, req)
 			if err == nil || pages != 0 {
 				t.Fatalf("accepted %s: %v pages=%d", mode, err, pages)
 			}
@@ -224,12 +224,89 @@ func TestAssessmentStatisticsRequestCountComparedToCountFirst(t *testing.T) {
 			return statisticsFixture(int64(len(ids)), r.low, r.high, &r, count(AssessmentWhere(r.low, mid)), count(AssessmentWhere(mid+1, r.high))), nil
 		}
 		return statisticsFixture(int64(len(ids)), ids[0], ids[len(ids)-1], nil, 0, 0), nil
-	}, nil)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("narrow-ID planning requests: old count-first=%d plus initial global, new statistics=%d plus initial global", old, newer)
 	if newer != 2 || old <= newer {
 		t.Fatal("planning request comparison incorrect")
+	}
+}
+
+func TestAssessmentStatisticsRejectsImpossibleSingletonAtEveryReceipt(t *testing.T) {
+	impossible := statisticsFixture(1, 1, 2, nil, 0, 0)
+	for _, branch := range []bool{false, true} {
+		body := impossible
+		if branch {
+			body = statisticsFixture(1, 1, 2, &assessmentRange{low: 1, high: 2, count: 1}, 1, 0)
+		}
+		if _, err := decodeAssessmentStatistics(body, branch); err == nil || !strings.Contains(err.Error(), "bounds") {
+			t.Fatalf("impossible singleton branch=%t: %v", branch, err)
+		}
+	}
+	if _, err := PlanAssessmentStatistics(1, func(url.Values) ([]byte, error) { return impossible, nil }); err == nil || !strings.Contains(err.Error(), "bounds") {
+		t.Fatalf("root singleton admitted: %v", err)
+	}
+	call := 0
+	request := func(q url.Values) ([]byte, error) {
+		if q.Get("outStatistics") != "" {
+			call++
+			if call == 2 {
+				return impossible, nil
+			}
+			return statisticsFixture(1, 1, 1, nil, 0, 0), nil
+		}
+		if q.Get("returnCountOnly") != "" {
+			return []byte(`{"count":1}`), nil
+		}
+		return []byte(`{"features":[{"attributes":{"OBJECTID":1}}]}`), nil
+	}
+	program, err := PlanAssessmentStatistics(1, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ReadAssessmentStatistics(program, request, func([]byte) error { return nil }, nil); err == nil || !strings.Contains(err.Error(), "bounds") {
+		t.Fatalf("final singleton admitted: %v", err)
+	}
+}
+
+func TestAssessmentStatisticsRejectsDownloadedExtremaMismatch(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		count       int64
+		low, high   int64
+		page        string
+		wantFailure bool
+	}{
+		{"missing max", 2, 1, 2, `{"features":[{"attributes":{"OBJECTID":1}},{"attributes":{"OBJECTID":1}}]}`, true},
+		{"missing signed upper max", 2, 1, math.MaxInt64, `{"features":[{"attributes":{"OBJECTID":1}},{"attributes":{"OBJECTID":1}}]}`, true},
+		{"signed upper max present", 2, 1, math.MaxInt64, fmt.Sprintf(`{"features":[{"attributes":{"OBJECTID":1}},{"attributes":{"OBJECTID":%d}}]}`, int64(math.MaxInt64)), false},
+		{"empty", 0, 0, 0, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pages := 0
+			request := func(q url.Values) ([]byte, error) {
+				if q.Get("outStatistics") != "" {
+					return statisticsFixture(tc.count, tc.low, tc.high, nil, 0, 0), nil
+				}
+				if q.Get("returnCountOnly") != "" {
+					return []byte(fmt.Sprintf(`{"count":%d}`, tc.count)), nil
+				}
+				pages++
+				return []byte(tc.page), nil
+			}
+			program, err := PlanAssessmentStatistics(tc.count, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = ReadAssessmentStatistics(program, request, func([]byte) error { return nil }, nil)
+			if (err != nil) != tc.wantFailure || tc.wantFailure && !strings.Contains(err.Error(), "observed OBJECTID bounds mismatch") {
+				t.Fatalf("rows=%d bounds=%d–%d: %v", tc.count, tc.low, tc.high, err)
+			}
+			if tc.count == 0 && pages != 0 {
+				t.Fatal("empty capture requested a page")
+			}
+		})
 	}
 }

@@ -102,7 +102,7 @@ func (p *publisher) prepareAssessmentCapture(ctx context.Context, capture ingest
 	}
 	if revision == union.AssessmentStatisticsRevision {
 		var program union.AssessmentProgram
-		program, err = union.PlanAssessmentStatistics(total, next, nil)
+		program, err = union.PlanAssessmentStatistics(total, next)
 		if err == nil {
 			err = union.ReadAssessmentStatistics(program, next, emit, nil)
 		}
