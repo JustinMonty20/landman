@@ -79,7 +79,7 @@ func TestAssessmentVerifiedProgress(t *testing.T) {
 					}
 				case q.Has("resultRecordCount"):
 					if right && fail == "page" {
-						http.Error(w, "failed", 502)
+						http.Error(w, "failed", http.StatusBadGateway)
 						return
 					}
 					oid := int64(1)
