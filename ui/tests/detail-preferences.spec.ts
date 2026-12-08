@@ -1,12 +1,10 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 const first = 'a0000000-0000-4000-8000-000000000001';
 const second = 'a0000000-0000-4000-8000-000000000002';
 const origin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 
-test('saved compact groups persist across parcels and reload, including empty selection', async ({ page }, testInfo) => {
+async function mockEvidence(page: Page, stored: string[], mapRelease = 'current-release') {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  let stored = ['mapped_acres', 'soil_septic'];
-  let mapRelease = 'current-release';
   const requests: string[] = [];
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -35,10 +33,24 @@ if (path.endsWith('/tax')) return route.fulfill({ json: { bills: [{ year: 2025, 
     if (path === '/api/v1/flood/map') return route.fulfill({ json: { type: 'FeatureCollection', features: [], release: { id: mapRelease, issued_at: '2026-01-01', observed_at: '2026-01-01' } } });
     return route.abort();
   });
-  await page.goto('/?county=37179');
+  return {
+    requests,
+    get stored() { return stored; },
+    setMapRelease(release: string) { mapRelease = release; }
+  };
+}
+
+async function selectFirstParcel(page: Page) {
   await page.getByRole('combobox', { name: 'Flood category' }).selectOption('sfha');
   await page.getByRole('button', { name: /FIRST · Fixture Way/ }).click();
-  const panel = page.getByRole('region', { name: 'Parcel evidence' });
+  return page.getByRole('region', { name: 'Parcel evidence' });
+}
+
+test('saved compact groups persist across parcels and reload, including empty selection', async ({ page }, testInfo) => {
+  const fixture = await mockEvidence(page, ['mapped_acres', 'soil_septic']);
+  const { requests } = fixture;
+  await page.goto('/?county=37179');
+  const panel = await selectFirstParcel(page);
   await expect(panel).toContainText('Parcel');
   await expect(panel).toContainText('FIRST');
 await panel.getByRole('tab', { name: 'Research' }).click();
@@ -94,13 +106,20 @@ await panel.getByRole('checkbox', { name: 'Parcel land value' }).uncheck();
   await expect(panel.getByRole('region', { name: 'Tax and foreclosure' })).toHaveCount(0);
   await expect(panel.getByRole('region', { name: 'Land and value' })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('empty-detail.png') });
-  expect(stored).toEqual([]);
+  expect(fixture.stored).toEqual([]);
   await panel.getByRole('button', { name: 'Choose detail fields' }).click();
   await panel.getByRole('checkbox', { name: 'Mapped acreage', exact: true }).check();
   await panel.getByRole('button', { name: 'Save details' }).click();
   await expect(panel.getByRole('region', { name: 'Land and value' })).toContainText('<0.01 acres');
-  expect(stored).toEqual(['mapped_acres']);
+  expect(fixture.stored).toEqual(['mapped_acres']);
   await page.screenshot({ path: testInfo.outputPath('added-field.png') });
+});
+
+test('selected evidence shows source details and compares flood releases', async ({ page }, testInfo) => {
+  const fixture = await mockEvidence(page, ['mapped_acres']);
+  await page.goto('/?county=37179');
+  const panel = await selectFirstParcel(page);
+  await expect(panel.getByRole('region', { name: 'Land and value' })).toContainText('<0.01 acres');
   await panel.getByRole('button', { name: 'Choose detail fields' }).click();
   for (const field of ['Parcel improvement value', 'Parcel assessed value', 'Sales history', 'Reported delinquent total', 'Tax bills', 'Foreclosure records', 'Septic field rating', 'Zoning district', 'Jurisdiction', 'Unmapped acreage', 'Nearest road name', 'Road status', 'Unknown coverage acreage', 'Mapped flood zones']) {
     await panel.getByRole('checkbox', { name: field, exact: true }).check();
@@ -121,55 +140,57 @@ await panel.getByRole('checkbox', { name: 'Parcel land value' }).uncheck();
   await panel.getByText('Stored sale records (1)').click();
   await panel.getByText('Case and pipeline details').click();
   await page.screenshot({ path: testInfo.outputPath('populated-evidence.png'), fullPage: true });
-  mapRelease = 'old-release';
+  fixture.setMapRelease('old-release');
   await page.reload();
-  await page.getByRole('combobox', { name: 'Flood category' }).selectOption('sfha');
-  await page.getByRole('button', { name: /FIRST · Fixture Way/ }).click();
+  await selectFirstParcel(page);
   await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).toContainText('AE sfha');
   await expect(panel).toContainText('FEMA archive 2024-01-01');
   await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).toContainText('<0.01 acres');
   await page.screenshot({ path: testInfo.outputPath('matching-flood-release.png'), fullPage: true });
+});
 
-async function only(label: string) {
-  await panel.getByRole('button', { name: 'Choose detail fields' }).click();
-  const checks = panel.getByRole('checkbox');
-  for (let i = 0; i < await checks.count(); i++) {
-    const check = checks.nth(i);
-    if (await check.isChecked()) await check.uncheck();
+test('individual detail fields do not display unselected evidence', async ({ page }, testInfo) => {
+  await mockEvidence(page, [], 'old-release');
+  await page.goto('/?county=37179');
+  const panel = await selectFirstParcel(page);
+
+  async function only(label: string) {
+    await panel.getByRole('button', { name: 'Choose detail fields' }).click();
+    const checked = panel.getByRole('checkbox', { checked: true });
+    while (await checked.count()) await checked.first().uncheck();
+    if (label) await panel.getByRole('checkbox', { name: label, exact: true }).check();
+    await panel.getByRole('button', { name: 'Save details' }).click();
   }
-  if (label) await panel.getByRole('checkbox', { name: label, exact: true }).check();
-  await panel.getByRole('button', { name: 'Save details' }).click();
-}
-await only('Zoning district');
-await expect(panel.getByRole('region', { name: 'Zoning' })).toContainText('R-40');
-await expect(panel.getByRole('region', { name: 'Zoning' })).not.toContainText('Jurisdiction');
-await only('Nearest road name');
-await panel.getByText('Road status, ties and source').click();
-await expect(panel.getByRole('region', { name: 'Mapped roads' })).toContainText('Oak Lane');
-await expect(panel.getByRole('region', { name: 'Mapped roads' })).not.toContainText('private');
-await only('Road status');
-await panel.getByText('Road status, ties and source').click();
-await expect(panel.getByRole('region', { name: 'Mapped roads' })).toContainText('private');
-await expect(panel.getByRole('region', { name: 'Mapped roads' })).not.toContainText('Oak Lane');
-await only('Mapped flood zones');
-await panel.getByText('FEMA source and zero-area checks').click();
-await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).toContainText('AE sfha');
-await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).not.toContainText('Coverage gap');
-await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).not.toContainText('Floodway');
-await only('');
-for (const name of ['Land and value', 'Ownership and sales', 'Tax and foreclosure', 'Vacancy screening', 'Soil screening', 'Zoning', 'Mapped roads', 'FEMA flood mapping']) {
-  await expect(panel.getByRole('region', { name })).toHaveCount(0);
-}
-await only('Parcel total value');
-await expect(panel.getByRole('region', { name: 'Land and value' })).toContainText('$123,000.00');
-await panel.getByRole('region', { name: 'Land and value' }).scrollIntoViewIfNeeded();
-await page.screenshot({ path: testInfo.outputPath('valuation-visible.png') });
-await panel.getByRole('button', { name: 'Choose detail fields' }).click();
-for (const label of ['Mapped acreage', 'Parcel land value', 'Parcel improvement value', 'Parcel assessed value']) await panel.getByRole('checkbox', { name: label, exact: true }).check();
-await panel.getByRole('button', { name: 'Save details' }).click();
-const valueGroup = panel.getByRole('region', { name: 'Land and value' });
-for (const label of ['Mapped acreage', 'Parcel land value', 'Parcel improvement value', 'Parcel total value', 'Parcel assessed value']) await expect(valueGroup).toContainText(label);
-await valueGroup.scrollIntoViewIfNeeded();
-await page.screenshot({ path: testInfo.outputPath('grouped-valuation-visible.png') });
 
+  await only('Zoning district');
+  await expect(panel.getByRole('region', { name: 'Zoning' })).toContainText('R-40');
+  await expect(panel.getByRole('region', { name: 'Zoning' })).not.toContainText('Jurisdiction');
+  await only('Nearest road name');
+  await panel.getByText('Road status, ties and source').click();
+  await expect(panel.getByRole('region', { name: 'Mapped roads' })).toContainText('Oak Lane');
+  await expect(panel.getByRole('region', { name: 'Mapped roads' })).not.toContainText('private');
+  await only('Road status');
+  await panel.getByText('Road status, ties and source').click();
+  await expect(panel.getByRole('region', { name: 'Mapped roads' })).toContainText('private');
+  await expect(panel.getByRole('region', { name: 'Mapped roads' })).not.toContainText('Oak Lane');
+  await only('Mapped flood zones');
+  await panel.getByText('FEMA source and zero-area checks').click();
+  await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).toContainText('AE sfha');
+  await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).not.toContainText('Coverage gap');
+  await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).not.toContainText('Floodway');
+  await only('');
+  for (const name of ['Land and value', 'Ownership and sales', 'Tax and foreclosure', 'Vacancy screening', 'Soil screening', 'Zoning', 'Mapped roads', 'FEMA flood mapping']) {
+    await expect(panel.getByRole('region', { name })).toHaveCount(0);
+  }
+  await only('Parcel total value');
+  await expect(panel.getByRole('region', { name: 'Land and value' })).toContainText('$123,000.00');
+  await panel.getByRole('region', { name: 'Land and value' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('valuation-visible.png') });
+  await panel.getByRole('button', { name: 'Choose detail fields' }).click();
+  for (const label of ['Mapped acreage', 'Parcel land value', 'Parcel improvement value', 'Parcel assessed value']) await panel.getByRole('checkbox', { name: label, exact: true }).check();
+  await panel.getByRole('button', { name: 'Save details' }).click();
+  const valueGroup = panel.getByRole('region', { name: 'Land and value' });
+  for (const label of ['Mapped acreage', 'Parcel land value', 'Parcel improvement value', 'Parcel total value', 'Parcel assessed value']) await expect(valueGroup).toContainText(label);
+  await valueGroup.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('grouped-valuation-visible.png') });
 });
