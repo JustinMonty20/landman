@@ -66,6 +66,65 @@ The later `vacancy_tier` migration must replace the planned `tax_owed` view's `p
 
 **Later cloud input.** After the operator chooses the cloud platform and runtime, design a bucket-upload action that invokes the same stable job through `jobs.Runner.Run`. Select S3 explicitly in that deployment. Define upload identity, event retries, idempotence, ordering, and access controls in that later change. Do not add cloud event or deployment code now.
 
+## Approved AWS upload-triggered tax ingestion
+
+### Status and scope
+
+The operator selected AWS `us-east-1` and approved an event-driven Union tax upload workflow. This section defines the cloud input mode. It supersedes earlier instructions to select a cloud platform or design an unspecified upload trigger. The dated local-mode sections and completed implementation checklists remain historical records. Preserve the existing manual local-file command.
+
+This is a plan-only update. It does not implement the trigger, add Terraform resources, authorize an apply, or claim that the current executable accepts S3 input paths. PostgreSQL stays available. The workflow must operate while the Go API VM is stopped.
+
+### Batch input
+
+- Upload the four operator-supplied files to a new private S3 prefix, such as `tax-input/union/<batch-id>/`. A prefix is the S3 object-key path used as a folder. Never combine files from different batch prefixes.
+- Require one file for each role: delinquent CSV, billing ZIP, foreclosure-sales PDF, and foreclosure-pipeline PDF or PPTX. Define and document the accepted object names before implementation. Do not infer a role from an arbitrary extension alone.
+- Wait for all four completed uploads. Do not require the operator to upload a separate manifest or press an import button. Incomplete batches remain waiting and do not start ingestion.
+- Generate an input manifest after readiness checks. A manifest identifies the exact inputs for one run. At claim time, pin county, batch ID, bucket, object keys, object version IDs, and sizes. An ordinary upload without SHA-256 metadata is eligible. Do not require an operator checksum or manifest. Preserve any S3 checksum with its algorithm and full-object or composite type; neither an ETag nor a composite checksum is a verified full-byte SHA-256. During retention, the task computes each file's full-byte SHA-256, verifies the retained bytes, and records the digest against the pinned input before publishing that file.
+- Enable object versioning and bind the job to the accepted versions. Do not read whichever object happens to be latest when the task starts. After a batch is claimed, replacement files require a new batch prefix.
+- Keep known county URLs as source provenance. The operator supplies files, not source URLs. Do not claim that S3 upload time or application import time is a county publication date. Do not automate county downloads or bypass source denials.
+
+### Event-driven execution
+
+```mermaid
+flowchart LR
+    Upload[Four files in a private Union batch prefix] --> Event[S3 object-created event]
+    Event --> Bus[EventBridge rule]
+    Bus --> Check[Lambda readiness and launch handler]
+    Check --> Batch[(PostgreSQL batch claim and input manifest)]
+    Batch --> Task[On-demand ECS Fargate task]
+    Task --> Runner[jobs.Runner.Run: union.tax]
+    Runner --> Evidence[Verified private S3 evidence]
+    Runner --> Tax[(Typed tax publications and attempt history)]
+```
+
+- Route completed object-created events through EventBridge to a small Lambda handler. Filter to the input bucket and Union input prefix. Folder markers, unrelated objects, and retained output artifacts must not start jobs. Normal operation uses events, not a timer that scans the bucket.
+- The Lambda handler checks the four required objects and records a durable batch claim before starting Fargate. It performs bounded metadata checks, not full tax parsing. Missing inputs cause a waiting result. A later upload event repeats the readiness check.
+- Treat events as duplicated and potentially out of order. Use a database-enforced batch identity and a stable launch token. Concurrent handlers must not create separate logical imports for the same accepted manifest.
+- Launch the shared application image with a tax-specific ingestion command. Download only the pinned input versions to bounded temporary staging. Select S3 explicitly as the retained-artifact store. Temporary task disk is not durable evidence storage. Do not fall back to local artifact storage after an S3 failure.
+- Invoke the source-specific work through `jobs.Runner.Run` with stable job ID `union.tax`. Keep parsing and storage in the county job module, not the trigger or executable configuration. Do not create four independent source jobs.
+- Preserve the order: delinquent, billing, foreclosure sales, then foreclosure pipeline. Preserve existing limits, complete-file validation, stable parcel links, unchanged-file handling, and unmatched-record reconciliation. Keep each file publication atomic. The four-file batch is not one database transaction; a later file failure does not undo an earlier successful file publication.
+- Preserve cross-process job exclusion. A different complete batch that encounters an active `union.tax` job must remain eligible for later execution, not disappear after an overlap skip. Define batch ordering and stale-input protection before implementation so delayed events cannot silently replace newer accepted evidence.
+- The launch path does not call the Go API. Runtime IAM roles permit only the required input versions, evidence writes, configuration, logs, task launch, and private database access. No public worker or database inbound access is required.
+
+### Failure recovery and operating evidence
+
+- Distinguish waiting, launch-pending, running, succeeded, and failed batches. Record the manifest identity, launch token, ECS task reference, job ID, and attempt ID where available. Task launch acceptance is not import success.
+- Retain pending launch work if a process stops after claiming a batch. Recover failed or uncertain task launches with the same launch identity and database claim checks. Do not assume that an ECS timeout means no task started.
+- Configure separate failure retention, alerts, and explicit redrive for EventBridge target-delivery failures and exhausted Lambda asynchronous invocations. Redrive means resubmitting retained failed work. EventBridge delivery success does not prove that the handler ran successfully. A handler failure before the PostgreSQL claim must remain recoverable even though no batch claim or import attempt exists. Recover dispatch without another upload. Repeated events for a completed batch must not start another publication. An intentional retry of a failed batch must reuse its pinned inputs and preserve file-level idempotence.
+- Record import outcomes separately from event delivery, Lambda execution, and task startup. Alert on exhausted event delivery, exhausted Lambda execution, stranded launch claims, task startup failure, import failure, and cancellation. Log IDs, stages, counts, and safe failure reasons; keep credentials and source records out of logs.
+- Preserve prior active data when a file fails validation or publication. Missing, corrupt, oversized, or mismatched inputs are failures, not empty replacement datasets. Keep parcel, soil, zoning, roads, FEMA, and private property-record schedules unchanged.
+
+### Verification before deployment
+
+- [ ] Use synthetic files and local event fixtures to test all upload orders, incomplete batches, separate batch prefixes, unrelated objects, duplicate events, concurrent final uploads, and events received after completion.
+- [ ] Verify pinned versions, full-byte SHA-256 computed during retention, replaced objects, missing versions, invalid formats, malformed or oversized files, denied access, and explicit S3 selection without local fallback. Test ordinary uploads without SHA-256 metadata and multipart uploads with composite checksums. Neither needs an operator checksum or manifest; verified full-byte digests must be recorded before file publication.
+- [ ] Use disposable PostGIS to verify one logical batch claim, launch retries, uncertain launch responses, process interruption, duplicate tasks, runner exclusion, waiting later batches, and stale-input protection.
+- [ ] Verify all four files run through `union.tax` in order. Test same-hash relinking, complete-file retirement, a later-file failure after earlier success, retry of the failed batch, and stable parcel and tax identities.
+- [ ] Test EventBridge target-delivery failure and exhausted Lambda asynchronous execution separately. Fail the handler after event delivery but before its PostgreSQL claim, retain the failed invocation, alert, and redrive without another upload. Verify one logical import after recovery. Also test a failure after the claim and before task launch. Keep event delivery, Lambda execution, launch, and import failures separately visible.
+- [ ] With the API stopped, verify an incomplete upload starts no task, the fourth completed upload starts ingestion, and outcomes reach PostgreSQL. Live AWS verification is a separate authorized deployment check; routine tests use fixtures.
+- [ ] Verify private bucket access, restricted IAM roles, private database connectivity, bounded staging, and no event loop from retained artifacts. Measure event-to-start latency, run time, bytes, and memory against existing job limits.
+- [ ] Before enabling the trigger, document accepted object names, bucket and prefix settings, batch ordering, retry controls, retention, alerts, and the operator procedure for a failed batch. Follow `docs/review-verification.md` for implementation review.
+
 ## Raw file artifact storage
 
 All downloaded tax source files are retained as exact, immutable versions in the selected artifact store before parsing. Keep artifacts outside Git and application-instance memory; large files must be processed with bounded memory using streaming and/or temporary disk. Record source identity, discovered publication/version, URL, retrieval time, byte size, SHA-256, object reference, and validation result, linked to the resulting dataset import, so an import can be reproduced or compared with a later file. Typed tax tables remain the query surface; the raw artifacts are retained evidence, not a replacement database. The file-source code owns staging and artifact references; the job runner does not know about the store. Use local disk for the first single-instance tax runs. Keep S3 inactive until the operator selects cloud infrastructure. Select S3 explicitly for a later shared deployment. Local disk does not meet the shared, multi-instance durability requirement. Select one backend for the artifact-store interface at composition time through configuration; keep the file parsers, typed tax stores, and `jobs.Runner` independent of S3. A small artifact-store contract is justified by these two implementations. Store a portable artifact key, byte count, SHA-256, and source metadata with each import, not an S3 URL as the database identity. Do not write cloud credentials or absolute local paths into code or import records. Build the artifact store and import-evidence table before tax-3. Keep the five typed tax table schemas unchanged. Link active typed rows to their import through the existing county, source, URL, SHA-256, and fetch-time fields. Record an import even when it has no matched parcel rows.
