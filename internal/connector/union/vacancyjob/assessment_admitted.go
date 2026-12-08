@@ -15,6 +15,14 @@ import (
 )
 
 func (p *publisher) prepareAdmittedAssessment(ctx context.Context, capture ingest.VerifiedCapture) error {
+	return p.prepareAssessmentCapture(ctx, capture, union.AssessmentProtocolRevision)
+}
+
+func (p *publisher) prepareStatisticsAssessment(ctx context.Context, capture ingest.VerifiedCapture) error {
+	return p.prepareAssessmentCapture(ctx, capture, union.AssessmentStatisticsRevision)
+}
+
+func (p *publisher) prepareAssessmentCapture(ctx context.Context, capture ingest.VerifiedCapture, revision string) error {
 	m := capture.Manifest()
 	if len(m.Receipts) > union.AssessmentRangeLimit {
 		return errors.New("assessment partition receipt limit")
@@ -24,19 +32,19 @@ func (p *publisher) prepareAdmittedAssessment(ctx context.Context, capture inges
 	var target string
 	next := func(q url.Values) ([]byte, error) {
 		if index >= len(m.Receipts) {
-			return nil, errors.New("missing assessment partition receipt")
+			return nil, fmt.Errorf("missing assessment partition receipt %d for query %s", index+1, q.Encode())
 		}
 		r := m.Receipts[index]
 		u, err := url.Parse(r.Request)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || !strings.HasSuffix(u.Path, "/Property_Tax_Live/Assessed_Value/MapServer/0/query") || u.RawQuery != q.Encode() || r.Revision != union.AssessmentProtocolRevision || r.CRS != 0 || r.HTTPStatus < 200 || r.HTTPStatus >= 300 || !r.ResponseComplete {
-			return nil, errors.New("unsupported assessment partition receipt")
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || !strings.HasSuffix(u.Path, "/Property_Tax_Live/Assessed_Value/MapServer/0/query") || u.RawQuery != q.Encode() || r.Revision != revision || r.CRS != 0 || r.HTTPStatus < 200 || r.HTTPStatus >= 300 || !r.ResponseComplete {
+			return nil, fmt.Errorf("unsupported assessment partition receipt %d for query %s", index+1, q.Encode())
 		}
 		endpoint := u.Scheme + "://" + u.Host + u.Path
 		if target == "" {
 			target = endpoint
 			p.sourceURL = endpoint
 		} else if target != endpoint {
-			return nil, errors.New("assessment partition target drift")
+			return nil, fmt.Errorf("assessment partition target drift at receipt %d", index+1)
 		}
 		body, err := capture.Open(ctx, index)
 		if err != nil {
@@ -60,15 +68,24 @@ func (p *publisher) prepareAdmittedAssessment(ctx context.Context, capture inges
 		}
 		return union.AssessmentCount(raw)
 	}
-	total, err := count(url.Values{"f": {"json"}, "where": {"1=1"}, "returnCountOnly": {"true"}})
+	var total int64
+	var err error
+	if revision == union.AssessmentStatisticsRevision {
+		raw, readErr := next(url.Values{"f": {"json"}, "where": {"1=1"}, "returnCountOnly": {"true"}})
+		if readErr != nil {
+			return readErr
+		}
+		total, err = union.AssessmentInitialCount(raw)
+		if err != nil {
+			return fmt.Errorf("initial assessment count receipt 1: %w", err)
+		}
+	} else {
+		total, err = count(url.Values{"f": {"json"}, "where": {"1=1"}, "returnCountOnly": {"true"}})
+	}
 	if err != nil {
 		return err
 	}
-	program, err := union.PlanAssessment(total, count)
-	if err != nil {
-		return err
-	}
-	err = union.ReadAssessmentProgram(program, next, count, func(feature []byte) error {
+	emit := func(feature []byte) error {
 		oid, err := union.AssessmentObjectID(feature)
 		if err != nil {
 			return err
@@ -82,7 +99,20 @@ func (p *publisher) prepareAdmittedAssessment(ctx context.Context, capture inges
 		}
 		p.assessments = append(p.assessments, row)
 		return nil
-	}, nil)
+	}
+	if revision == union.AssessmentStatisticsRevision {
+		var program union.AssessmentProgram
+		program, err = union.PlanAssessmentStatistics(total, next, nil)
+		if err == nil {
+			err = union.ReadAssessmentStatistics(program, next, emit, nil)
+		}
+	} else {
+		var program union.AssessmentProgram
+		program, err = union.PlanAssessment(total, count)
+		if err == nil {
+			err = union.ReadAssessmentProgram(program, next, count, emit, nil)
+		}
+	}
 	if err != nil {
 		return err
 	}

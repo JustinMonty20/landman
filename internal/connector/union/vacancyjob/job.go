@@ -76,7 +76,7 @@ func (j Job) Import(ctx context.Context) (jobs.Result, error) {
 	n, err := j.Source.CaptureVacancyLayer(ctx, j.Layer, func(request string, body []byte, crs, status int, complete bool) error {
 		revision := ""
 		if j.Layer == union.AssessedValueLayer {
-			revision = union.AssessmentProtocolRevision
+			revision = union.AssessmentStatisticsRevision
 		}
 		return recorder.RecordHTTP(ctx, request, revision, crs, status, complete, bytes.NewReader(body))
 	})
@@ -155,6 +155,13 @@ func (p *publisher) Prepare(ctx context.Context, capture ingest.VerifiedCapture)
 		return errors.New("invalid vacancy capture manifest")
 	}
 	if p.layer == union.AssessedValueLayer {
+		if m.Receipts[0].Revision == union.AssessmentStatisticsRevision {
+			if err := p.prepareStatisticsAssessment(ctx, capture); err != nil {
+				return err
+			}
+			p.parserAdmissionVerified = true
+			return nil
+		}
 		if m.Receipts[0].Revision == union.AssessmentProtocolRevision {
 			if err := p.prepareAdmittedAssessment(ctx, capture); err != nil {
 				return err

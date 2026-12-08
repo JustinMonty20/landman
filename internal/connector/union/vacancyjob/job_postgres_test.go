@@ -84,11 +84,15 @@ func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
 	requests := 0
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
-		if r.URL.Query().Get("returnCountOnly") == "true" {
-			if version == 6 && r.URL.Query().Get("where") != "1=1" {
-				fmt.Fprint(w, `{"count":3}`)
-				return
+		if r.URL.Query().Get("outStatistics") != "" {
+			n := 2
+			if version == 6 {
+				n = 3
 			}
+			fmt.Fprintf(w, `{"features":[{"attributes":{"row_count":%d,"min_objectid":1,"max_objectid":1}}]}`, n)
+			return
+		}
+		if r.URL.Query().Get("returnCountOnly") == "true" {
 			fmt.Fprint(w, `{"count":2}`)
 			return
 		}

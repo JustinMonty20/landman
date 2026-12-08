@@ -105,6 +105,10 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 		if strings.Contains(r.URL.Path, "/171/query") {
 			name = "structures-"
 		}
+		if r.URL.Query().Get("outStatistics") != "" {
+			fmt.Fprint(w, `{"features":[{"attributes":{"row_count":1,"min_objectid":1,"max_objectid":1}}]}`)
+			return
+		}
 		if r.URL.Query().Get("returnCountOnly") == "true" {
 			name += "count"
 		} else if r.URL.Query().Get("returnIdsOnly") == "true" {
@@ -195,6 +199,38 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 		}
 		if _, err = pool.Exec(ctx, validation, generation, capture, sourceName, hash, sourceURL, status, statuses, year); err != nil {
 			t.Fatal(err)
+		}
+		if item.layer == union.AssessedValueLayer {
+			var contract int
+			if err = pool.QueryRow(ctx, `SELECT capture_contract_version FROM vacancy_live_validation WHERE generation_id=$1::uuid`, generation).Scan(&contract); err != nil || contract != 1 {
+				t.Fatalf("v2 admission contract=%d error=%v", contract, err)
+			}
+			for _, change := range []struct{ name, sql string }{
+				{"mixed revision", `jsonb_set(convert_from(manifest,'UTF8')::jsonb,'{receipts,2,revision}','"assessment-count-first-v1"'::jsonb)`},
+				{"malformed final", `jsonb_set(convert_from(manifest,'UTF8')::jsonb,'{receipts,4,request}','"https://example.test/wrong/query"'::jsonb)`},
+			} {
+				t.Run(change.name, func(t *testing.T) {
+					tx, e := pool.Begin(ctx)
+					if e != nil {
+						t.Fatal(e)
+					}
+					defer tx.Rollback(ctx)
+					var c string
+					sql := `WITH altered AS (SELECT (` + change.sql + `)::text AS data FROM ingest_captures WHERE id=$1::uuid) INSERT INTO ingest_captures(source_name,observed_at,manifest,manifest_sha256,storage_mode,published_at) SELECT 'union_assessed_value_0',now(),convert_to(data,'UTF8'),digest(convert_to(data,'UTF8'),'sha256'),'local',now() FROM altered RETURNING id::text`
+					if e = tx.QueryRow(ctx, sql, capture).Scan(&c); e != nil {
+						t.Fatal(e)
+					}
+					var g string
+					e = tx.QueryRow(ctx, `INSERT INTO vacancy_live_generations(source_name,capture_id,retrieved_at,observed_count,validation_note,normalized_sha256,normalizer_version,parser_admission_verified,parser_manifest_sha256) SELECT 'union_assessed_value_0',$1::uuid,now(),1,'synthetic rejection only',$2,'vacancy-rows-v1',true,manifest_sha256 FROM ingest_captures WHERE id=$1::uuid RETURNING id::text`, c, hash).Scan(&g)
+					if e != nil {
+						t.Fatal(e)
+					}
+					_, e = tx.Exec(ctx, validation, g, c, sourceName, hash, sourceURL, status, statuses, year)
+					if e == nil || !strings.Contains(e.Error(), "current capture protocol") {
+						t.Fatalf("%s admitted: %v", change.name, e)
+					}
+				})
+			}
 		}
 		run()
 		var distinct, validated int

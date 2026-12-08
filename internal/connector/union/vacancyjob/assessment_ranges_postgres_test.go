@@ -62,8 +62,8 @@ func TestAssessmentRangesAtomicAndOffline(t *testing.T) {
 		requests++
 		q := r.URL.Query()
 		where := q.Get("where")
-		left := where == "1=1" || where == union.AssessmentWhere(0, math.MaxInt64) || where == union.AssessmentWhere(0, math.MaxInt64/2)
-		right := where == "1=1" || where == union.AssessmentWhere(0, math.MaxInt64) || where == union.AssessmentWhere(math.MaxInt64/2+1, math.MaxInt64)
+		left := where == "1=1" || where == union.AssessmentWhere(1, math.MaxInt64) || where == union.AssessmentWhere(1, math.MaxInt64/2+1)
+		right := where == "1=1" || where == union.AssessmentWhere(1, math.MaxInt64) || where == union.AssessmentWhere(math.MaxInt64/2+2, math.MaxInt64)
 		if !left && !right {
 			http.Error(w, "unsupported", 400)
 			return
@@ -74,6 +74,14 @@ func TestAssessmentRangesAtomicAndOffline(t *testing.T) {
 		}
 		if right {
 			n += 1001
+		}
+		if q.Get("outStatistics") != "" {
+			if strings.Contains(q.Get("outStatistics"), "parent_count") {
+				fmt.Fprint(w, `{"features":[{"attributes":{"row_count":2002,"min_objectid":1,"max_objectid":9223372036854775807,"parent_count":2002,"left_count":1001,"right_count":1001}}]}`)
+			} else {
+				fmt.Fprint(w, `{"features":[{"attributes":{"row_count":2002,"min_objectid":1,"max_objectid":9223372036854775807}}]}`)
+			}
+			return
 		}
 		if q.Get("returnCountOnly") == "true" {
 			fmt.Fprintf(w, `{"count":%d}`, n)
