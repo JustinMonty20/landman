@@ -48,21 +48,11 @@ func TestAssessmentProgressIncludesAttemptAndRequestCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		where := r.URL.Query().Get("where")
-		if where == "1=1" {
-			fmt.Fprint(w, `{"count":2001}`)
+		if r.URL.Query().Get("outStatistics") != "" {
+			fmt.Fprint(w, `{"features":[{"attributes":{"row_count":2001,"min_objectid":1,"max_objectid":1}}]}`)
 			return
 		}
-		var lo, hi int64
-		if _, err := fmt.Sscanf(where, "OBJECTID >= %d AND OBJECTID <= %d", &lo, &hi); err != nil {
-			t.Error(err)
-			return
-		}
-		if lo <= 1 && 1 <= hi {
-			fmt.Fprint(w, `{"count":2001}`)
-		} else {
-			fmt.Fprint(w, `{"count":0}`)
-		}
+		fmt.Fprint(w, `{"count":2001}`)
 	}))
 	defer server.Close()
 	source, err := union.NewGISSource(union.GISSourceConfig{BaseURL: server.URL + "/server/rest/services/OperationalLayers/MapServer/215/query", RateLimit: 1000})
@@ -76,15 +66,15 @@ func TestAssessmentProgressIncludesAttemptAndRequestCount(t *testing.T) {
 	t.Cleanup(func() { logger.SetOutput(previous) })
 	job := Job{Source: source, Pool: pool, Artifacts: store, Layer: union.AssessedValueLayer}
 	_, _, err = runner.Run(ctx, jobs.Definition{ID: AssessedValueID, Run: job.Import})
-	if err == nil {
-		t.Fatal("expected indivisible range failure")
+	if err == nil || !strings.Contains(err.Error(), "indivisible") {
+		t.Fatalf("expected indivisible range failure: %v", err)
 	}
 	start := regexp.MustCompile(`Capture county records attempt=([a-f0-9-]{36})`).FindStringSubmatch(output.String())
 	if len(start) != 2 {
 		t.Fatal("missing capture attempt ID")
 	}
-	want := "attempt=" + start[1] + ": Count ranges: checked 0/2001 rows; requests=10/2048; resolved leaves=0; resolved rows=0"
+	want := "attempt=" + start[1] + ": Capture 2001 source rows by OBJECTID range"
 	if !strings.Contains(output.String(), want) {
-		t.Fatalf("missing attempt-linked progress line: %s", want)
+		t.Fatalf("missing attempt-linked capture stage: %s", output.String())
 	}
 }

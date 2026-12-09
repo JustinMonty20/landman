@@ -76,7 +76,7 @@ func (j Job) Import(ctx context.Context) (jobs.Result, error) {
 	n, err := j.Source.CaptureVacancyLayer(ctx, j.Layer, func(request string, body []byte, crs, status int, complete bool) error {
 		revision := ""
 		if j.Layer == union.AssessedValueLayer {
-			revision = union.AssessmentProtocolRevision
+			revision = union.AssessmentStatisticsRevision
 		}
 		return recorder.RecordHTTP(ctx, request, revision, crs, status, complete, bytes.NewReader(body))
 	})
@@ -86,7 +86,10 @@ func (j Job) Import(ctx context.Context) (jobs.Result, error) {
 		if len(recorder.Manifest().Receipts) > 0 {
 			sealCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
-			_, sealErr := (ingest.Engine{Pool: j.Pool, Store: j.Artifacts}).Seal(sealCtx, recorder)
+			captureID, sealErr := (ingest.Engine{Pool: j.Pool, Store: j.Artifacts}).Seal(sealCtx, recorder)
+			if sealErr == nil {
+				err = fmt.Errorf("job=%s attempt=%s source=%s retained_capture=%s receipts=%d: %w", id, attempt, source, captureID, len(recorder.Manifest().Receipts), err)
+			}
 			return jobs.Result{}, errors.Join(err, sealErr)
 		}
 		return jobs.Result{}, err
@@ -152,6 +155,13 @@ func (p *publisher) Prepare(ctx context.Context, capture ingest.VerifiedCapture)
 		return errors.New("invalid vacancy capture manifest")
 	}
 	if p.layer == union.AssessedValueLayer {
+		if m.Receipts[0].Revision == union.AssessmentStatisticsRevision {
+			if err := p.prepareStatisticsAssessment(ctx, capture); err != nil {
+				return err
+			}
+			p.parserAdmissionVerified = true
+			return nil
+		}
 		if m.Receipts[0].Revision == union.AssessmentProtocolRevision {
 			if err := p.prepareAdmittedAssessment(ctx, capture); err != nil {
 				return err
@@ -334,11 +344,11 @@ func (p *publisher) Prepare(ctx context.Context, capture ingest.VerifiedCapture)
 			} else {
 				oid, e := union.AssessmentObjectID(feature)
 				if e != nil {
-					return fmt.Errorf("decode assessment identity at receipt %d row %d: %w", i+1, n+1, e)
+					return fmt.Errorf("decode assessment identity at receipt %d row %d: %w", i+1, n+1, union.AssessmentRowError(feature, e))
 				}
 				v, e := parseAssessment(feature)
 				if e != nil {
-					return fmt.Errorf("decode assessment OBJECTID %d at receipt %d row %d: %w", oid, i+1, n+1, e)
+					return fmt.Errorf("decode assessment OBJECTID %d at receipt %d row %d: %w", oid, i+1, n+1, union.AssessmentRowError(feature, e))
 				}
 				p.assessments = append(p.assessments, v)
 			}

@@ -2,9 +2,13 @@
 
 ## Database upgrade
 
-The vacancy migrations use versions 55–72. Versions 48–54 remain the migrations from `main` for favorites, profile photos, notes, tasks, owner contacts, and private property records. Apply the vacancy migrations after the current `main` schema. They do not delete private parcel work.
+The vacancy migrations use versions 55–72 and additive version 74. Version 73 is an unrelated owner-label migration. Versions 48–54 remain the migrations from `main` for favorites, profile photos, notes, tasks, owner contacts, and private property records. Apply the vacancy migrations after the current `main` schema. They do not delete private parcel work.
 
 Earlier PR-only fixtures used different vacancy migration numbers. The historical replay test maps those numbers only in its disposable database. Do not use that test procedure to change an operator database.
+
+## Current assessed-value capture protocol
+
+New live captures use `assessment-statistics-v2`: retain bounded HTTP response bytes and exact revision-tagged request/response receipts, then replay the same root-statistics, combined branch-count, page, post-page count, and final-statistics sequence offline. Observed root OBJECTID minimum and maximum bound the exhaustive inclusive range tree; completed downloaded rows must also attain both bounds. Count-first-v1 and untagged historical captures retain their original offline replay parsers, not a new live path. Pages remain capped at 2,000 rows; row, receipt, response-byte, aggregate-byte, and deadline gates remain. Count and bounds agreement do not establish a snapshot, county coverage, or operator approval. The reported 20,000-row page limit is unverified for capture; larger pages and retries are deferred.
 
 ## Source admission
 

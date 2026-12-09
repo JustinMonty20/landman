@@ -1,0 +1,1 @@
+- **Out-of-scope decision:** Kept assessed-value pages at 2,000 and did not add retries. County metadata advertises 20,000, but larger pages and retry behavior have not been validated live; neither is authorized for this capture change.

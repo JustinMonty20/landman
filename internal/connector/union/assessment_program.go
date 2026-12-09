@@ -13,7 +13,10 @@ import (
 // AssessmentProtocolRevision identifies count-first, admitted range captures.
 const AssessmentProtocolRevision = "assessment-count-first-v1"
 
-type assessmentRange struct{ low, high, count int64 }
+type assessmentRange struct {
+	low, high, count int64
+	receipt          int
+}
 type assessmentPlanningProgress struct {
 	requests       int
 	resolvedLeaves int
@@ -60,11 +63,11 @@ func planAssessment(total int64, count func(url.Values) (int64, error), report f
 	progress := assessmentPlanningProgress{requests: initialGlobalCountReceipts}
 	query := func(lo, hi int64) (int64, error) {
 		if receipts >= AssessmentRangeLimit {
-			return 0, errors.New("assessment partition receipt limit")
+			return 0, fmt.Errorf("assessment partition receipt limit: before OBJECTID range %d–%d: receipts=%d limit=%d", lo, hi, receipts, AssessmentRangeLimit)
 		}
 		n, err := count(assessmentCountQuery(AssessmentWhere(lo, hi)))
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("count assessment OBJECTID range %d–%d at request %d: %w", lo, hi, receipts+1, err)
 		}
 		receipts++
 		progress.requests++
@@ -87,7 +90,7 @@ func planAssessment(total int64, count func(url.Values) (int64, error), report f
 	}
 	if rootCount != total {
 		publish()
-		return AssessmentProgram{}, errors.New("assessment partition count drift")
+		return AssessmentProgram{}, fmt.Errorf("assessment partition count drift: OBJECTID range 0–%d: global=%d (receipt=1), root=%d (receipt=%d); parcel_number=unavailable (count-only responses)", math.MaxInt64, total, rootCount, receipts)
 	}
 	credit(rootCount)
 	publish()
@@ -98,36 +101,38 @@ func planAssessment(total int64, count func(url.Values) (int64, error), report f
 			return node, nil
 		}
 		if r.low == r.high {
-			return nil, errors.New("indivisible assessment range exceeds page limit")
+			return nil, fmt.Errorf("indivisible assessment range exceeds page limit: OBJECTID=%d count=%d receipt=%d; parcel_number=unavailable (count-only response)", r.low, r.count, r.receipt)
 		}
 		mid := r.low + (r.high-r.low)/2
 		left, err := query(r.low, mid)
 		if err != nil {
 			return nil, err
 		}
+		leftReceipt := receipts
 		publish()
 		right, err := query(mid+1, r.high)
 		if err != nil {
 			return nil, err
 		}
+		rightReceipt := receipts
 		if left > r.count || right > r.count || left+right != r.count {
 			publish()
-			return nil, errors.New("assessment partition sum mismatch")
+			return nil, fmt.Errorf("assessment partition sum mismatch: OBJECTID range %d–%d: parent=%d (receipt=%d), left %d–%d=%d (receipt=%d), right %d–%d=%d (receipt=%d), child_sum=%d delta=%+d; parcel_number=unavailable (count-only responses)", r.low, r.high, r.count, r.receipt, r.low, mid, left, leftReceipt, mid+1, r.high, right, rightReceipt, left+right, left+right-r.count)
 		}
 		credit(left)
 		credit(right)
 		publish()
-		node.left, err = build(assessmentRange{r.low, mid, left})
+		node.left, err = build(assessmentRange{low: r.low, high: mid, count: left, receipt: leftReceipt})
 		if err != nil {
 			return nil, err
 		}
-		node.right, err = build(assessmentRange{mid + 1, r.high, right})
+		node.right, err = build(assessmentRange{low: mid + 1, high: r.high, count: right, receipt: rightReceipt})
 		if err != nil {
 			return nil, err
 		}
 		return node, nil
 	}
-	root, err := build(assessmentRange{0, math.MaxInt64, total})
+	root, err := build(assessmentRange{low: 0, high: math.MaxInt64, count: total, receipt: receipts})
 	if err != nil {
 		return AssessmentProgram{}, err
 	}
@@ -169,7 +174,7 @@ func ReadAssessmentProgram(program AssessmentProgram, page func(url.Values) ([]b
 		where := AssessmentWhere(r.low, r.high)
 		raw, err := page(assessmentPageQuery(where))
 		if err != nil {
-			return err
+			return fmt.Errorf("read assessment page for OBJECTID range %d–%d: %w", r.low, r.high, err)
 		}
 		features, err := DecodeAssessmentPage(raw)
 		if err != nil {
@@ -181,21 +186,21 @@ func ReadAssessmentProgram(program AssessmentProgram, page func(url.Values) ([]b
 		for i, feature := range features {
 			oid, err := AssessmentObjectID(feature)
 			if err != nil {
-				return fmt.Errorf("read assessment identity in range %d–%d, row %d: %w", r.low, r.high, i+1, err)
+				return fmt.Errorf("read assessment identity in range %d–%d, row %d: %w", r.low, r.high, i+1, AssessmentRowError(feature, err))
 			}
 			if oid < r.low || oid > r.high {
-				return fmt.Errorf("assessment OBJECTID %d at row %d is outside range %d–%d", oid, i+1, r.low, r.high)
+				return AssessmentRowError(feature, fmt.Errorf("assessment OBJECTID %d at row %d is outside range %d–%d", oid, i+1, r.low, r.high))
 			}
 			if err := emit(feature); err != nil {
-				return err
+				return fmt.Errorf("process assessment row %d in OBJECTID range %d–%d: %w", i+1, r.low, r.high, AssessmentRowError(feature, err))
 			}
 		}
 		after, err := count(assessmentCountQuery(where))
 		if err != nil {
-			return err
+			return fmt.Errorf("count assessment OBJECTID range %d–%d after page capture: %w", r.low, r.high, err)
 		}
 		if after != r.count {
-			return fmt.Errorf("assessment partition %d–%d count drift: got %d after capture, expected %d", r.low, r.high, after, r.count)
+			return fmt.Errorf("assessment partition %d–%d count drift: got %d after capture, expected %d from receipt %d; parcel_number=unavailable (count-only response)", r.low, r.high, after, r.count, r.receipt)
 		}
 		if verified != nil {
 			verified(r.count)
@@ -207,10 +212,10 @@ func ReadAssessmentProgram(program AssessmentProgram, page func(url.Values) ([]b
 	}
 	final, err := count(assessmentCountQuery("1=1"))
 	if err != nil {
-		return err
+		return fmt.Errorf("count assessment total after page capture: %w", err)
 	}
 	if final != program.total {
-		return errors.New("assessment total count drift")
+		return fmt.Errorf("assessment total count drift: initial=%d (receipt=1), final=%d; parcel_number=unavailable (count-only responses)", program.total, final)
 	}
 	return nil
 }

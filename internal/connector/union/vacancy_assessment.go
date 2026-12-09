@@ -50,17 +50,10 @@ func (s *GISSource) CaptureAssessmentRanges(ctx context.Context, base *url.URL, 
 		}
 		return body, err
 	}
-	count := func(q url.Values) (int64, error) {
-		raw, err := query(q)
-		if err != nil {
-			return 0, err
-		}
-		return AssessmentCount(raw)
-	}
 	logPlanning := func(requests int, progress assessmentPlanningProgress) {
 		log.Printf("%s: Count ranges: checked %d/%d rows; requests=%d/%d; resolved leaves=%d; resolved rows=%d", label, verifiedRows, total, requests, AssessmentRangeLimit, progress.resolvedLeaves, progress.resolvedRows)
 	}
-	program, err := planAssessment(total, count, func(progress assessmentPlanningProgress) {
+	program, err := planAssessmentStatistics(total, query, func(progress assessmentPlanningProgress) {
 		census = progress
 		if progress.requests%10 == 0 {
 			logPlanning(progress.requests, progress)
@@ -74,7 +67,7 @@ func (s *GISSource) CaptureAssessmentRanges(ctx context.Context, base *url.URL, 
 		return err
 	}
 	log.Printf("%s: Admitted count plan: receipts=%d/%d; count requests=%d; resolved leaves=%d; resolved rows=%d; checked %d/%d rows", label, program.receipts, AssessmentRangeLimit, census.requests, census.resolvedLeaves, census.resolvedRows, verifiedRows, total)
-	err = ReadAssessmentProgram(program, query, count, func([]byte) error { return nil }, func(n int64) {
+	err = ReadAssessmentStatistics(program, query, func([]byte) error { return nil }, func(n int64) {
 		verifiedRows += n
 		log.Printf("%s: Range checked: %d/%d rows; requests=%d/%d", label, verifiedRows, total, receipts, AssessmentRangeLimit)
 	})

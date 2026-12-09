@@ -83,7 +83,11 @@ func (s *GISSource) CaptureVacancyLayer(ctx context.Context, layer VacancyLayer,
 		return 0, fmt.Errorf("%s count %d exceeds safe capture gate %d", layer, count.Int(), limit)
 	}
 	if layer == AssessedValueLayer {
-		return int(count.Int()), s.CaptureAssessmentRanges(ctx, base, count.Int(), save)
+		initial, err := AssessmentInitialCount(body)
+		if err != nil {
+			return 0, fmt.Errorf("initial assessment count receipt 1: %w", err)
+		}
+		return int(initial), s.CaptureAssessmentRanges(ctx, base, initial, save)
 	}
 	var ids []int64
 	if layer == StructuresLayer {
