@@ -128,6 +128,11 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 		usable       bool
 	}{
 		{"web mercator alias", `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, 102100, "vacancy-test-b", "review", 1, true},
+		{"null ordinate", `[[[null,1],[15,1],[15,5],[0,5],[null,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"false ordinate", `[[[false,1],[15,1],[15,5],[0,5],[false,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"string ordinate", `[[["bad",1],[15,1],[15,5],[0,5],["bad",1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"non-numeric y", `[[[0,"bad"],[15,0],[15,5],[0,5],[0,"bad"]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"extra ordinate", `[[[0,0,9],[15,0],[15,5],[0,5],[0,0,9]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
 		{"hole does not cover parcel", `[[[-1,-1],[11,-1],[11,11],[-1,11],[-1,-1]],[[0,0],[0,10],[10,10],[10,0],[0,0]]]`, 102100, "vacancy-test-a", "strong_candidate", 1, true},
 		{"detached shell overlaps", `[[[10,1],[15,1],[15,5],[10,5],[10,1]],[[21,1],[24,1],[24,4],[21,4],[21,1]]]`, 3857, "vacancy-test-c", "unknown", 2, true},
 		{"nested island", `[[[10,0],[20,0],[20,10],[10,10],[10,0]],[[11,1],[11,9],[19,9],[19,1],[11,1]],[[12,2],[18,2],[18,8],[12,8],[12,2]]]`, 3857, "vacancy-test-b", "review", 2, true},
@@ -155,6 +160,11 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 			var tier string
 			if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id=$1`, sample.parcel).Scan(&tier); err != nil || tier != sample.tier {
 				t.Fatalf("parcel %s tier=%s want %s: %v", sample.parcel, tier, sample.tier, err)
+			}
+			if sample.name == "web mercator alias" {
+				if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id='vacancy-test-a'`).Scan(&tier); err != nil || tier != "strong_candidate" {
+					t.Fatalf("unrelated eligible parcel tier=%s want strong_candidate: %v", tier, err)
+				}
 			}
 			var parts int
 			var usable bool

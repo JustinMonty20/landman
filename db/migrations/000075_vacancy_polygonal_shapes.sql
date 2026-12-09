@@ -16,6 +16,7 @@ DECLARE
  parents integer[] := ARRAY[]::integer[];
  polygons geometry[] := ARRAY[]::geometry[];
  ring jsonb;
+ position jsonb;
  piece geometry;
  holes geometry[];
  i integer;
@@ -31,6 +32,16 @@ BEGIN
   RETURN NULL;
  END IF;
  FOR ring IN SELECT value FROM jsonb_array_elements(rings) LOOP
+  IF jsonb_typeof(ring)<>'array' OR jsonb_array_length(ring)<4
+     OR ring->0 IS DISTINCT FROM ring->(jsonb_array_length(ring)-1) THEN
+   RETURN NULL;
+  END IF;
+  FOR position IN SELECT value FROM jsonb_array_elements(ring) LOOP
+   IF jsonb_typeof(position)<>'array' OR jsonb_array_length(position)<>2
+      OR jsonb_typeof(position->0)<>'number' OR jsonb_typeof(position->1)<>'number' THEN
+    RETURN NULL;
+   END IF;
+  END LOOP;
   piece := ST_SetSRID(ST_GeomFromGeoJSON(jsonb_build_object(
     'type','Polygon','coordinates',jsonb_build_array(ring))::text),3857);
   IF ST_NDims(piece)<>2 OR NOT ST_IsValid(piece) OR ST_IsEmpty(piece)
