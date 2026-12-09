@@ -118,6 +118,73 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal("publish synthetic source: ", err)
 	}
+	// Exercise the public publisher with admitted synthetic generations. Clearing
+	// only the derived cache simulates the first publish after a shape upgrade.
+	for _, sample := range []struct {
+		name, rings  string
+		crs          int
+		parcel, tier string
+		parts        int
+		usable       bool
+	}{
+		{"web mercator alias", `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, 102100, "vacancy-test-b", "review", 1, true},
+		{"null ordinate", `[[[null,1],[15,1],[15,5],[0,5],[null,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"false ordinate", `[[[false,1],[15,1],[15,5],[0,5],[false,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"string ordinate", `[[["bad",1],[15,1],[15,5],[0,5],["bad",1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"non-numeric y", `[[[0,"bad"],[15,0],[15,5],[0,5],[0,"bad"]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"extra ordinate", `[[[0,0,9],[15,0],[15,5],[0,5],[0,0,9]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"hole does not cover parcel", `[[[-1,-1],[11,-1],[11,11],[-1,11],[-1,-1]],[[0,0],[0,10],[10,10],[10,0],[0,0]]]`, 102100, "vacancy-test-a", "strong_candidate", 1, true},
+		{"detached shell overlaps", `[[[10,1],[15,1],[15,5],[10,5],[10,1]],[[21,1],[24,1],[24,4],[21,4],[21,1]]]`, 3857, "vacancy-test-c", "unknown", 2, true},
+		{"nested island", `[[[10,0],[20,0],[20,10],[10,10],[10,0]],[[11,1],[11,9],[19,9],[19,1],[11,1]],[[12,2],[18,2],[18,8],[12,8],[12,2]]]`, 3857, "vacancy-test-b", "review", 2, true},
+		{"self crossing", `[[[10,1],[15,5],[10,5],[15,1],[10,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"overlapping shells", `[[[10,0],[15,0],[15,5],[10,5],[10,0]],[[14,1],[18,1],[18,6],[14,6],[14,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"concave crossing hole", `[[[10,0],[20,0],[20,10],[17,10],[17,3],[13,3],[13,10],[10,10],[10,0]],[[12,8],[18,8],[18,9],[12,9],[12,8]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"touching rings", `[[[10,0],[20,0],[20,10],[10,10],[10,0]],[[10,2],[12,2],[12,4],[10,4],[10,2]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"open ring", `[[[10,1],[15,1],[15,5],[10,5]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"empty rings", `[]`, 3857, "vacancy-test-a", "unknown", 0, false},
+		{"parcel boundary contact", `[[[30,0],[32,0],[32,10],[30,10],[30,0]]]`, 3857, "vacancy-test-c", "conflict", 1, true},
+		{"unknown crs", `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, 4326, "vacancy-test-a", "unknown", 0, false},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			_, err := pool.Exec(ctx, `UPDATE vacancy_live_structures SET geometry=jsonb_build_object('rings',$1::jsonb),source_crs=$2
+ WHERE generation_id=(SELECT id FROM vacancy_live_generations WHERE capture_id=(SELECT capture_id FROM vacancy_latest_observations WHERE source_name='union_structures_171'))`, sample.rings, sample.crs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = pool.Exec(ctx, `DELETE FROM vacancy_live_shapes`); err != nil {
+				t.Fatal(err)
+			}
+			if err = Publish(ctx, pool); err != nil {
+				t.Fatal(err)
+			}
+			var tier string
+			if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id=$1`, sample.parcel).Scan(&tier); err != nil || tier != sample.tier {
+				t.Fatalf("parcel %s tier=%s want %s: %v", sample.parcel, tier, sample.tier, err)
+			}
+			if sample.name == "web mercator alias" {
+				if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id='vacancy-test-a'`).Scan(&tier); err != nil || tier != "strong_candidate" {
+					t.Fatalf("unrelated eligible parcel tier=%s want strong_candidate: %v", tier, err)
+				}
+			}
+			var parts int
+			var usable bool
+			if err = pool.QueryRow(ctx, `SELECT COALESCE(ST_NumGeometries(shape),0),shape IS NOT NULL FROM vacancy_live_shapes LIMIT 1`).Scan(&parts, &usable); err != nil || parts != sample.parts || usable != sample.usable {
+				t.Fatalf("shape parts=%d usable=%v want %d/%v: %v", parts, usable, sample.parts, sample.usable, err)
+			}
+			if err = Publish(ctx, pool); err != nil {
+				t.Fatalf("repeat publication: %v", err)
+			}
+		})
+	}
+	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_structures SET source_crs=3857,geometry='{"rings":[[[10,1],[15,1],[15,5],[10,5],[10,1]]]}'::jsonb`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `DELETE FROM vacancy_live_shapes`); err != nil {
+		t.Fatal(err)
+	}
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
 	var first, second time.Time
 	if err = pool.QueryRow(ctx, `SELECT assessed_at FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id='vacancy-test-a'`).Scan(&first); err != nil {
 		t.Fatal(err)

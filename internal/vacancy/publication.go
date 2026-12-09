@@ -46,20 +46,10 @@ func Publish(ctx context.Context, pool *pgxpool.Pool) error {
 		return errors.New("incomplete retained vacancy shapes; refuse publication")
 	}
 	if retained == 0 {
-		// Multi-ring ArcGIS outlines have ambiguous shell/hole identity. Keep the
-		// raw rings but do not turn them into evidence of absence.
+		// A malformed or ambiguous outline is unknown evidence, not absence.
 		_, err = tx.Exec(ctx, `INSERT INTO vacancy_live_shapes(generation_id,ordinal,shape)
- SELECT generation_id,ordinal,
- CASE WHEN source_crs=3857 AND jsonb_typeof(geometry->'rings')='array'
- AND jsonb_array_length(geometry->'rings')=1 THEN
- ST_SetSRID(ST_GeomFromGeoJSON(jsonb_build_object('type','Polygon','coordinates',geometry->'rings')::text),3857)
- END FROM vacancy_live_structures WHERE generation_id=$1::uuid`, structures)
-		if err != nil {
-			return err
-		}
-		// Invalid footprints cannot be treated as absent from any parcel.
-		_, err = tx.Exec(ctx, `UPDATE vacancy_live_shapes SET shape=NULL WHERE generation_id=$1::uuid AND shape IS NOT NULL
- AND (NOT ST_IsValid(shape) OR ST_IsEmpty(shape) OR ST_Area(shape)=0)`, structures)
+ SELECT generation_id,ordinal,vacancy_arcgis_polygon(geometry->'rings',source_crs)
+ FROM vacancy_live_structures WHERE generation_id=$1::uuid`, structures)
 		if err != nil {
 			return err
 		}

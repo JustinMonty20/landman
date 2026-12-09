@@ -1,0 +1,2 @@
+- **Out-of-scope decision:** The retained county Structures response can be scanned in a rolled-back temporary-function query, but it has no operator-approved coverage or paired assessed-value validation in the disposable container. I did not create real-data approvals, publish county tiers, contact the live source, or alter the operator database.
+- **Scope tangent:** The installed goose shim targets a different local Go version. Used `mise exec go@1.27.3 -- goose` for disposable migrations rather than changing local tool configuration.
