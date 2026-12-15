@@ -22,17 +22,32 @@ function branch(root: string) {
     return `DETACHED:${execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding:'utf8', timeout:5000 }).trim()}`;
   }
 }
-function config(root: string) { const path = configFile(root); return existsSync(path) ? readFileSync(path, 'utf8') : ''; }
+function config(root: string) {
+  try { return readFileSync(configFile(root), 'utf8'); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw error;
+  }
+}
+// Only absence is an approvable identity, never an unreadable or unsafe skill.
+class UnavailableSkill extends Error {}
+function skillPath(path: string, name: string): string {
+  try { return realpathSync(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new UnavailableSkill(`Missing Pi-discovered skill ${name}; reload Pi after installing it`);
+    throw error;
+  }
+}
 // Pi's command registry is the authority for skill discovery. Project-local files
 // follow the corresponding worktree; external/user/package skills remain canonical.
 function skill(pi: ExtensionAPI, name: string, root: string, sessionRoot: string) {
   const found = pi.getCommands().find(command => command.source === 'skill' && command.name === `skill:${name}`);
-  if (!found?.sourceInfo.path) throw new Error(`Missing Pi-discovered skill ${name}; reload Pi after installing it`);
-  const source = realpathSync(found.sourceInfo.path);
+  if (!found) throw new UnavailableSkill(`Missing Pi-discovered skill ${name}; reload Pi after installing it`);
+  if (!found.sourceInfo?.path) throw new Error(`Pi-discovered skill ${name} lacks source path`);
+  const source = skillPath(found.sourceInfo.path, name);
   const local = source.startsWith(sessionRoot + '/') ? relative(sessionRoot, source) : undefined;
   const target = local ? join(root, local) : source;
-  if (!existsSync(target)) throw new Error(`Missing Pi-discovered skill ${name} in target worktree`);
-  const canonical = realpathSync(target);
+  const canonical = skillPath(target, name);
   if (local && !canonical.startsWith(root + '/')) throw new Error(`Skill ${name} escapes target worktree`);
   return { text: readFileSync(canonical, 'utf8'), path: canonical };
 }
@@ -41,8 +56,13 @@ function approval(pi: ExtensionAPI, root: string, source: string, sessionRoot: s
   const checks = parsed.rules.flatMap(rule => rule.checks).filter((check): check is Extract<Check, {type:'skill'}> => check.type === 'skill');
   const dependencies = checks.flatMap(check => check.dependencies);
   const discovered = [...new Set(checks.map(check => check.name))].sort().map(name => {
-    const found = skill(pi, name, root, sessionRoot);
-    return [name, found.path, digest(found.text)];
+    try {
+      const found = skill(pi, name, root, sessionRoot);
+      return [name, 'available', found.path, digest(found.text)];
+    } catch (error) {
+      if (error instanceof UnavailableSkill) return [name, 'unavailable'];
+      throw error;
+    }
   });
   return digest(JSON.stringify([digest(source), branch(root), fingerprint(root, dependencies, ''), discovered]));
 }
@@ -125,7 +145,10 @@ export default function (pi: ExtensionAPI) {
         let skillIssue = '';
         if (check.type === 'skill') {
           try { const discovered = skill(pi, check.name, root, sessionRoot); skillText = discovered.text; skillIdentity = discovered.path; }
-          catch (error) { skillIssue = (error as Error).message; }
+          catch (error) {
+            if (!(error instanceof UnavailableSkill)) throw error;
+            skillIssue = error.message;
+          }
         }
         const skillFingerprint = skillText === undefined ? undefined : digest(JSON.stringify([skillIdentity, skillText]));
         const sourceFingerprint = fingerprint(root, entry.inputs, '');
@@ -144,7 +167,7 @@ export default function (pi: ExtensionAPI) {
       if (!full && !s.items.length) continue;
       lines.push(`${s.root}: ${s.changed.length} changed path(s), ${s.items.length} check(s)${s.items.length ? '' : ' NOT APPLICABLE'}`);
       if (full) lines.push(`Changes: ${s.changed.join(', ') || '(none)'}`);
-      for (const item of s.items) lines.push(`${item.required ? 'REQUIRED' : 'ADVISORY'} ${item.state.toUpperCase()} ${item.rules.join(',')} ${item.check.type === 'skill' ? `skill ${item.check.name} (agent-reported review + machine runner)` : `command ${item.key}`} ${item.receipt ? `${item.receipt.durationMs}ms ${item.receipt.evidence} ${item.receipt.reason}` : ''}`);
+      for (const item of s.items) lines.push(`${item.required ? 'REQUIRED' : 'ADVISORY'} ${item.state.toUpperCase()} ${item.rules.join(',')} ${item.check.type === 'skill' ? `skill ${item.check.name} (agent-reported review + machine runner)` : `command ${item.key}`} ${item.check.type === 'skill' && !item.skillText ? '(Pi-discovered skill unavailable)' : ''} ${item.receipt ? `${item.receipt.durationMs}ms ${item.receipt.evidence} ${item.receipt.reason}` : ''}`);
     }
     return lines.join('\n') || 'NOT APPLICABLE: no matching changes';
   }

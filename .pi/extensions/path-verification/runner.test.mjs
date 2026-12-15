@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, symlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -309,6 +309,11 @@ assert.equal(Object.values(state(other).receipts)[0]?.state,'passed');
 writeFileSync(join(other,'workflow-skills/SKILL.md'),readFileSync(join(other,'workflow-skills/SKILL.md'),'utf8')+'\nChanged target instructions\n');
 const start=rpc.rows.length;await rpc.prompt('/verify-status');
 assert(rpc.rows.slice(start).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
+rmSync(join(other,'workflow-skills/SKILL.md'));
+symlinkSync(join(root,'workflow-skills/SKILL.md'),join(other,'workflow-skills/SKILL.md'));
+const escaped=rpc.rows.length;await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(escaped).some(r=>r.method==='notify'&&/symlink|escapes target worktree/.test(r.message??'')));
+assert(rpc.rows.slice(escaped).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
 } finally {await rpc.close();rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
 });
 test('Pi user-discovered skill uses canonical external source and invalidates trust on edit',async()=>{
@@ -357,15 +362,65 @@ assert(rpc.rows.slice(start).some(r=>r.method==='setStatus'&&r.statusText?.inclu
 assert(rpc.rows.slice(start).some(r=>r.method==='notify'&&r.message?.includes('not explicitly trusted')));
 }finally{await rpc.close();rmSync(root,{recursive:true,force:true});}
 });
-test('missing Pi-discovered skill blocks explicit approval and execution',async()=>{
+test('missing required skill may be trusted as unavailable but stays blocked and incomplete',async()=>{
 const root=fixture([{...skill('true'),dependencies:[]}]);const rpc=new Rpc(root);
 try {
 await rpc.prompt('/verify-status');writeFileSync(join(root,'src/checked.txt'),'changed');
 rmSync(join(root,'.agents/skills/fixture/SKILL.md'));
 await rpc.prompt('/verify-trust');
-assert.equal(state(root)?.approvedConfig,undefined);
+assert.match(state(root)?.approvedConfig,/^[a-f0-9]{64}$/);
 const result=await rpc.steps([{action:'preflight',key:keyFor(root),evidence},{action:'run',key:keyFor(root)}]);
 assert(result.every(row=>JSON.stringify(row.result).includes('BLOCK')));
+const start=rpc.rows.length;await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(start).some(row=>row.method==='notify' && row.message?.includes('REQUIRED BLOCKED') && row.message?.includes('unavailable')));
+assert(rpc.rows.slice(start).some(row=>row.method==='setStatus' && row.statusText?.includes('1 required')));
+}finally{await rpc.close();rmSync(root,{recursive:true,force:true});}
+});
+for (const mode of ['unmatched','advisory','unchanged']) test(`unavailable ${mode} skill does not block unrelated required checks`,async()=>{
+const check=command('true');const root=fixture([check]);
+const policyPath=join(root,'.pi/verification-rules.json');
+const policy=JSON.parse(readFileSync(policyPath,'utf8'));
+policy.rules.push({id:'unavailable',paths:[mode==='advisory'?'src/**':'other/**'],required:mode!=='advisory',checks:[{type:'skill',name:'nonexistent-review-fixture',runner:{command:'true',cwd:'.',timeoutSeconds:2}}]});
+writeFileSync(policyPath,JSON.stringify(policy));git(root,'add','.');git(root,'commit','-qm','missing skill policy');
+const rpc=new Rpc(root);
+try {
+await rpc.prompt('/verify-status');
+if (mode!=='unchanged') {
+writeFileSync(join(root,'src/checked.txt'),'changed');await rpc.prompt('/verify-trust');
+assert.match(state(root)?.approvedConfig,/^[a-f0-9]{64}$/);
+const result=await rpc.steps([{action:'run',key:awaitKey(check)}]);
+assert.match(JSON.stringify(result),/PASSED command/);
+assert.equal(state(root).receipts[awaitKey(check)]?.state,'passed');
+}
+const start=rpc.rows.length;await rpc.prompt('/verify-status');
+const rows=rpc.rows.slice(start);
+assert(!rows.some(row=>row.method==='setStatus' && row.statusText?.includes('BLOCK')));
+const notice=rows.filter(row=>row.method==='notify').map(row=>row.message).join('\n');
+if(mode==='advisory') assert.match(notice,/ADVISORY BLOCKED.*unavailable/s);
+else assert.doesNotMatch(notice,/REQUIRED BLOCKED|ADVISORY BLOCKED/);
+if(mode==='unchanged') assert.match(notice,/0 check\(s\) NOT APPLICABLE/);
+assert(!rows.some(row=>row.type==='extension_ui_request' && row.method==='confirm'));
+}finally{await rpc.close();rmSync(root,{recursive:true,force:true});}
+});
+test('skill discovered after trust of unavailable identity needs fresh explicit approval',async()=>{
+const root=fixture([{...skill('true'),dependencies:[]}]);rmSync(join(root,'.agents/skills/fixture'),{recursive:true});
+let rpc=new Rpc(root,{},true);
+try {
+await rpc.prompt('/verify-status');writeFileSync(join(root,'src/checked.txt'),'changed');await rpc.prompt('/verify-trust');
+const firstTrust=state(root).approvedConfig;
+mkdirSync(join(root,'.agents/skills/fixture'),{recursive:true});
+writeFileSync(join(root,'.agents/skills/fixture/SKILL.md'),'---\nname: fixture\ndescription: Fixture skill\n---\nReview the fixture.\n');
+await rpc.close();rpc=new Rpc(root,{},true);
+assert(JSON.stringify(await rpc.send('get_commands')).includes('skill:fixture'));
+const key=keyFor(root);
+const start=rpc.rows.length;const blocked=await rpc.steps([{action:'preflight',key,evidence},{action:'run',key},{action:'postflight',key,evidence}]);
+assert(blocked.every(row=>JSON.stringify(row.result).includes('BLOCK')));
+await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(start).some(row=>row.method==='notify' && row.message?.includes('not explicitly trusted')));
+assert.notEqual(state(root).receipts[key]?.state,'passed');
+await rpc.prompt('/verify-trust');assert.notEqual(state(root).approvedConfig,firstTrust);
+await rpc.steps([{action:'preflight',key,evidence},{action:'run',key},{action:'postflight',key,evidence}]);
+assert.equal(state(root).receipts[key]?.state,'passed');
 }finally{await rpc.close();rmSync(root,{recursive:true,force:true});}
 });
 test('newly discovered secondary baseline policy survives /reload and saved restart',async()=>{
