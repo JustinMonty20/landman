@@ -88,8 +88,12 @@ export default function (pi: ExtensionAPI) {
       const source = config(root);
       const configHash = digest(source);
       const changed = changes(state.baseline);
-      if (!source && (changed.length || root === identity(piCtx.cwd).root)) return { root, state, config: source, configHash, items: [], changed, issue: 'Rules config missing (including deletion)' };
-      if (!source) return { root, state, config: source, configHash, items: [], changed };
+      if (!source) {
+        const removedPolicy = state.originalConfig !== digest('');
+        const relevant = root !== sessionRoot && !removedPolicy && changed.length > 0 && applicable(parseRules(JSON.parse(config(sessionRoot))), changed).length > 0;
+        if (root === sessionRoot || removedPolicy || relevant) return { root, state, config: source, configHash, items: [], changed, issue: 'Rules config missing for relevant changes or removed since baseline' };
+        return { root, state, config: source, configHash, items: [], changed: [] };
+      }
       const parsed = parseRules(JSON.parse(source));
       const selected = applicable(parsed, changed);
       const trusted = !selected.length && configHash === state.originalConfig || state.approvedConfig === approval(root, source);

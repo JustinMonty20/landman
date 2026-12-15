@@ -201,6 +201,47 @@ test('new worktree policy weakening blocks, and secondary trust targets selected
     assert(rpc.rows.slice(start).some(r=>r.type==='message_end' && r.message?.customType==='path-verification' && r.message.content.includes('Verification incomplete')));
   } finally {await rpc.close(); rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
 });
+test('preexisting policy-free secondary worktree ignores unrelated edits but blocks relevant edits',async()=>{
+const root=fixture([command('true')]); const other=join(root,'other');
+git(root,'worktree','add','-qb','other',other);
+git(other,'rm','-q','.pi/verification-rules.json');
+git(other,'commit','-qm','secondary has no policy');
+const rpc=new Rpc(root);
+try {
+await rpc.prompt('/verify-status');
+writeFileSync(join(other,'unrelated.go'),'package unrelated\n');
+const start=rpc.rows.length;
+await rpc.prompt('FIXTURE []');
+const unrelated=rpc.rows.slice(start);
+assert(unrelated.some(r=>r.type==='agent_settled'));
+assert(!unrelated.some(r=>r.method==='setStatus' && r.statusText?.includes('BLOCK')));
+assert(!unrelated.some(r=>r.type==='entry_appended' && r.entry?.customType==='path-verification'));
+assert(!unrelated.some(r=>r.method==='notify' && r.message?.includes('unrelated.go')));
+assert.equal(state(other),null);
+writeFileSync(join(other,'src/checked.txt'),'sensitive-source-bytes');
+const relevantStart=rpc.rows.length;
+await rpc.prompt('/verify-status');
+const relevant=rpc.rows.slice(relevantStart);
+assert(relevant.some(r=>r.method==='setStatus' && r.statusText?.includes('BLOCK')));
+assert(relevant.some(r=>r.method==='notify' && r.message?.includes('Rules config missing for relevant changes')));
+assert(!relevant.some(r=>r.method==='notify' && r.message?.includes('sensitive-source-bytes')));
+assert.equal(state(other),null);
+} finally {await rpc.close(); rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
+});
+test('removing a preexisting secondary policy blocks even with no matching edits',async()=>{
+const root=fixture([command('true')]); const other=join(root,'other');
+git(root,'worktree','add','-qb','other',other);
+const rpc=new Rpc(root);
+try {
+await rpc.prompt('/verify-status');
+rmSync(join(other,'.pi/verification-rules.json'));
+const start=rpc.rows.length;
+await rpc.prompt('/verify-status');
+const rows=rpc.rows.slice(start);
+assert(rows.some(r=>r.method==='setStatus' && r.statusText?.includes('BLOCK')));
+assert(rows.some(r=>r.method==='notify' && r.message?.includes('removed since baseline')));
+} finally {await rpc.close(); rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
+});
 test('minimal skill config is valid but blocks without runner',async()=>{
   await withRpc([{type:'skill',name:'fixture'}],async({rpc,root,receipts})=>{
     const row=await rpc.steps([{action:'run',key:keyFor(root)}]);
