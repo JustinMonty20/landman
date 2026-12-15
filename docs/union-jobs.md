@@ -1,5 +1,9 @@
 # Run Union jobs and configure independent schedules
 
+## Vacancy source validation
+
+The separate `union.gis.vacancy_assessments` job validates stored captures automatically. Set `VACANCY_SOURCE_POLICY_PATH` to the trusted source metadata file. See [automatic vacancy source validation](vacancy-admission.md). The job does not require manual approval records.
+
 ## Manual commands
 
 Build with `go build -o landman ./cmd/landman`. Set `DATABASE_URL` to a PostGIS database with all repository migrations applied before the default command. The tax-only command needs migration `000018_tax_file_imports.sql`.

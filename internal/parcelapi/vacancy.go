@@ -22,10 +22,10 @@ AND c.parcel_row_version=p.xmin::text
  AND sg.capture_id=sh.capture_id AND ag.capture_id=ah.capture_id`
 const vacancyTierSQL = `COALESCE((SELECT a.tier FROM vacancy_assessments a
  JOIN parcel_evidence_current c ON c.county_id=p.county_id AND c.source_name=p.source_name AND c.source_parcel_id=p.source_parcel_id
- JOIN vacancy_live_validation sv ON sv.generation_id=a.structure_generation AND sv.source_name='union_structures_171'
+ JOIN vacancy_current_validation sv ON sv.generation_id=a.structure_generation AND sv.source_name='union_structures_171'
  JOIN vacancy_live_generations sg ON sg.id=sv.generation_id
  JOIN vacancy_latest_observations sh ON sh.source_name=sg.source_name
- JOIN vacancy_live_validation av ON av.generation_id=a.assessment_generation AND av.source_name='union_assessed_value_0'
+ JOIN vacancy_current_validation av ON av.generation_id=a.assessment_generation AND av.source_name='union_assessed_value_0'
  JOIN vacancy_live_generations ag ON ag.id=av.generation_id
  JOIN vacancy_latest_observations ah ON ah.source_name=ag.source_name
  WHERE a.parcel_id=p.id AND ` + vacancyFresh + `),'unknown')`
@@ -56,10 +56,10 @@ func (h *Handler) vacancy(w http.ResponseWriter, r *http.Request, id string) {
  sv.source_as_of::text,av.source_as_of::text,sg.retrieved_at,ag.retrieved_at
  FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id
  JOIN parcel_evidence_current c ON c.county_id=p.county_id AND c.source_name=p.source_name AND c.source_parcel_id=p.source_parcel_id
- JOIN vacancy_live_validation sv ON sv.generation_id=a.structure_generation AND sv.source_name='union_structures_171'
+ JOIN vacancy_current_validation sv ON sv.generation_id=a.structure_generation AND sv.source_name='union_structures_171'
  JOIN vacancy_live_generations sg ON sg.id=sv.generation_id
  JOIN vacancy_latest_observations sh ON sh.source_name=sg.source_name
- JOIN vacancy_live_validation av ON av.generation_id=a.assessment_generation AND av.source_name='union_assessed_value_0'
+ JOIN vacancy_current_validation av ON av.generation_id=a.assessment_generation AND av.source_name='union_assessed_value_0'
  JOIN vacancy_live_generations ag ON ag.id=av.generation_id
  JOIN vacancy_latest_observations ah ON ah.source_name=ag.source_name
  WHERE a.parcel_id=$1 AND `+vacancyFresh, id).Scan(&tier, &reason, &ruleVersion, &parcelGeneration, &structureGeneration, &assessmentGeneration, &facts, &structureAsOf, &assessmentAsOf, &structureRetrieved, &assessmentRetrieved)

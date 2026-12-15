@@ -502,7 +502,9 @@ func stamp(ctx context.Context, tx pgx.Tx) (string, error) {
 	if err := tx.QueryRow(ctx, `SELECT revision FROM vacancy_source_revision WHERE county_id=$1`, countyID).Scan(&sourceRevision); err != nil {
 		return "", err
 	}
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT string_agg(source_name||':'||capture_id::text||':'||observed_at::text,',' ORDER BY source_name) FROM vacancy_latest_observations),'')`).Scan(&vacancyRevision); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(string_agg(h.source_name||':'||h.capture_id::text||':'||h.observed_at::text||':'||
+ COALESCE(v.machine_policy_id::text,'unknown'),',' ORDER BY h.source_name),'')
+ FROM vacancy_latest_observations h LEFT JOIN vacancy_current_validation v ON v.capture_id=h.capture_id`).Scan(&vacancyRevision); err != nil {
 		return "", err
 	}
 	var topologyRevision int64

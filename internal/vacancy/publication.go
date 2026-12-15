@@ -3,28 +3,53 @@ package vacancy
 import (
 	"context"
 	"errors"
+	"fmt"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const AssessmentJobID = "union.gis.vacancy_assessments"
 
-// Publish derives parcel-keyed assessments only from the current two admitted
-// live captures. It deliberately cannot publish fixture generations. All writes
-// and validation rechecks happen on one transaction; a failed refresh leaves
-// the prior rows, which readers must independently check for freshness.
+// Publish commits new policies first. They can hide old tiers even if validation fails.
+// Successful checks and tiers commit together. Refusals are recorded after rollback.
 func Publish(ctx context.Context, pool *pgxpool.Pool) error {
+	policies, err := loadPolicies()
+	if err != nil {
+		return err
+	}
+	policyTx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return err
+	}
+	if err = applyPolicies(ctx, policyTx, policies); err != nil {
+		_ = policyTx.Rollback(ctx)
+		return err
+	}
+	if err = policyTx.Commit(ctx); err != nil {
+		return err
+	}
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	for _, source := range []string{"union_structures_171", "union_assessed_value_0"} {
+		result, validationErr := validateAndAdmit(ctx, tx, source)
+		if validationErr != nil {
+			_ = tx.Rollback(ctx)
+			if auditErr := recordValidationFailure(ctx, pool, result, validationErr); auditErr != nil {
+				return errors.Join(validationErr, fmt.Errorf("store validation refusal: %w", auditErr))
+			}
+			return validationErr
+		}
+	}
 	var structures, values string
 	var year int
 	err = tx.QueryRow(ctx, `SELECT s.generation_id::text,a.generation_id::text,a.effective_av_year
- FROM vacancy_live_validation s JOIN vacancy_live_generations sg ON sg.id=s.generation_id
+ FROM vacancy_current_validation s JOIN vacancy_live_generations sg ON sg.id=s.generation_id
  JOIN vacancy_latest_observations sh ON sh.source_name=sg.source_name AND sh.capture_id=sg.capture_id
- JOIN vacancy_live_validation a ON a.source_name='union_assessed_value_0'
+ JOIN vacancy_current_validation a ON a.source_name='union_assessed_value_0'
  JOIN vacancy_live_generations ag ON ag.id=a.generation_id
  JOIN vacancy_latest_observations ah ON ah.source_name=ag.source_name AND ah.capture_id=ag.capture_id
  WHERE s.source_name='union_structures_171' AND s.capture_contract_version=1 AND a.capture_contract_version=1
@@ -32,7 +57,7 @@ func Publish(ctx context.Context, pool *pgxpool.Pool) error {
  AND sg.normalizer_version='vacancy-rows-v1' AND ag.normalizer_version='vacancy-rows-v1'
  ORDER BY sg.retrieved_at DESC,ag.retrieved_at DESC LIMIT 1`).Scan(&structures, &values, &year)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return errors.New("both current live sources require reviewed validation and an approved AV year")
+		return errors.New("both current live sources require automatic validation and a policy-backed AV year")
 	}
 	if err != nil {
 		return err
