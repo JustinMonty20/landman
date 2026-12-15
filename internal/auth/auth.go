@@ -317,7 +317,7 @@ func (s *server) me(w http.ResponseWriter, r *http.Request) {
 }
 
 // The account's detail selection is independent of map layers and parcel reads.
-var detailFieldOrder = []string{"mapped_acres", "valuation_land", "valuation_improvement", "valuation_total", "valuation_assessed", "owner_name", "owner_mailing", "entity_indicator", "sale_count", "delinquent_total", "tax_bill_count", "foreclosure_count", "vacancy_tier", "vacancy_reason", "soil_acres", "soil_septic", "soil_dwelling_without", "soil_dwelling_with", "zoning_district", "zoning_jurisdiction", "zoning_unmapped", "road_distance", "road_name", "road_status", "flood_unknown", "floodway_acres", "flood_zones"}
+var detailFieldOrder = []string{"mapped_acres", "valuation_land", "valuation_improvement", "valuation_total", "valuation_assessed", "owner_name", "owner_mailing", "entity_indicator", "sale_count", "delinquent_total", "tax_bill_count", "foreclosure_count", "vacancy_tier", "vacancy_reason", "dwelling_reported", "footprint_count", "footprint_area_sqft", "building_value", "soil_acres", "soil_septic", "soil_dwelling_without", "soil_dwelling_with", "zoning_district", "zoning_jurisdiction", "zoning_unmapped", "road_distance", "road_name", "road_status", "flood_unknown", "floodway_acres", "flood_zones"}
 
 type detailFieldsResponse struct {
 	Fields []string `json:"fields"`
@@ -363,7 +363,7 @@ func (s *server) putParcelDetailFields(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Expected JSON", http.StatusUnsupportedMediaType)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 512)
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	var request struct {

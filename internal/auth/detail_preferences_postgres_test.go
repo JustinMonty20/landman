@@ -40,7 +40,15 @@ func TestParcelDetailFields(t *testing.T) {
 		f.handler.ServeHTTP(w, r)
 		return w
 	}
-	for _, body := range []string{`{}`, `{"fields":null}`, `{"fields":["soil_septic","soil_septic"]}`, `{"fields":["secrets"]}`, `{"fields":[1]}`, `{"fields":[],"account_id":"other"}`, `{"fields":[]} {}`, strings.Repeat(" ", 513) + `{"fields":[]}`} {
+	all, err := json.Marshal(detailFieldsResponse{Fields: detailFieldOrder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := put(first, string(all), testOrigin); r.Code != 200 {
+		t.Fatalf("save all fields: %d %s", r.Code, r.Body.String())
+	}
+	checkDefault(first)
+	for _, body := range []string{`{}`, `{"fields":null}`, `{"fields":["soil_septic","soil_septic"]}`, `{"fields":["secrets"]}`, `{"fields":[1]}`, `{"fields":[],"account_id":"other"}`, `{"fields":[]} {}`, strings.Repeat(" ", 1025) + `{"fields":[]}`} {
 		if r := put(first, body, testOrigin); r.Code != 400 {
 			t.Errorf("accepted invalid body %q: %d", body, r.Code)
 		}

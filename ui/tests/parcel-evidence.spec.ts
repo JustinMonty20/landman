@@ -11,7 +11,7 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
   return route.continue();
  });
  await page.route('**/api/me', route => route.fulfill({ json: { id: first, email: 'fixture@example.test', name: 'Fixture' } }));
- await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['mapped_acres', 'vacancy_tier', 'soil_septic', 'delinquent_total', 'zoning_district', 'road_distance', 'flood_unknown'] } }));
+ await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['mapped_acres', 'vacancy_tier', 'dwelling_reported', 'footprint_count', 'footprint_area_sqft', 'building_value', 'soil_septic', 'delinquent_total', 'zoning_district', 'road_distance', 'flood_unknown'] } }));
  const requested: string[] = [];
  const externalRequests: string[] = [];
  page.on('request', request => { if (['property.spatialest.com', 'unionnc.devnetwedge.com', 'earth.google.com'].includes(new URL(request.url()).hostname)) externalRequests.push(request.url()); });

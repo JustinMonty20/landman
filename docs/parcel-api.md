@@ -1,6 +1,6 @@
 # Parcel API reference
 
-The Go API serves stored Union County evidence under `/api/v1`. Send a valid same-origin application session cookie with every GET request. Responses set `Cache-Control: no-store`. Missing or revoked sessions return 401. Database authentication failures return 503. There is no write API. Apply migrations through `000076_vacancy_automatic_validation.sql` before use. The application does not apply migrations at startup.
+The Go API serves stored Union County evidence under `/api/v1`. Send a valid same-origin application session cookie with every GET request. Responses set `Cache-Control: no-store`. Missing or revoked sessions return 401. Database authentication failures return 503. There is no write API. Apply migrations through `000077_dwelling_detail_fields.sql` before use. The application does not apply migrations at startup.
 
 | Route | Response |
 | --- | --- |

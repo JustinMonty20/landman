@@ -444,11 +444,23 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_latest_observations SET capture_id=$1::uuid WHERE source_name='union_structures_171'`, priorCapture); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=
+ '[{"attributes":{"STRUCTTYPE":"Site Built Housing"}}]'::jsonb || source_features
+ WHERE source_parcel_id='vacancy-test-a'`); err != nil {
+		t.Fatal(err)
+	}
+	before := request("/api/v1/parcels?no_reported_dwelling=true")["count"]
 	if _, err = pool.Exec(ctx, `UPDATE parcels SET shape=NULL WHERE id=$1::uuid`, id); err != nil {
 		t.Fatal(err)
 	}
-	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" || got["available"] != false {
-		t.Fatalf("refused geometry remained strong: %v", got)
+	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" || got["available"] != false || got["dwelling_reported"] != true || got["footprint_count"] != nil {
+		t.Fatalf("boundary refusal lost housing or retained footprints: %v", got)
+	}
+	if got := request("/api/v1/parcels?no_reported_dwelling=true")["count"]; got != before {
+		t.Fatalf("boundary refusal changed dwelling matches from %v to %v", before, got)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=source_features - 0 WHERE source_parcel_id='vacancy-test-a'`); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = pool.Exec(ctx, `UPDATE parcels SET shape=ST_MakeEnvelope(0,0,10,10,3857) WHERE id=$1::uuid`, id); err != nil {
 		t.Fatal(err)

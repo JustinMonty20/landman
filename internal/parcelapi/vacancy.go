@@ -22,12 +22,11 @@ AND c.parcel_row_version=p.xmin::text
  AND sg.capture_id=sh.capture_id AND ag.capture_id=ah.capture_id`
 
 // A building outline or a dollar amount does not identify a home. Check every
-// parcel part because the summary can contain only the last part's type.
+// accepted part. A boundary refusal changes the row version, not the report.
 const dwellingReportedSQL = `lower(trim(coalesce(p.structure,''))) IN ('site built housing','manufactured housing')
  OR EXISTS (SELECT 1 FROM parcel_evidence_current d
  CROSS JOIN LATERAL jsonb_array_elements(d.source_features) part
  WHERE d.county_id=p.county_id AND d.source_name=p.source_name AND d.source_parcel_id=p.source_parcel_id
- AND d.parcel_row_version=p.xmin::text
  AND lower(trim(part->'attributes'->>'STRUCTTYPE')) IN ('site built housing','manufactured housing'))`
 
 const currentVacancySQL = ` FROM vacancy_assessments a

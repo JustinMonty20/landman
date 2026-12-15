@@ -21,6 +21,7 @@ let flood = $state<Section<FloodDetail>>({ status: 'loading' });
 let zoning = $state<Section<Zoning>>({ status: 'loading' });
 let roads = $state<Section<Roads>>({ status: 'loading' });
 const has = (field: DetailField) => fields.includes(field);
+const showVacancy = $derived(has('vacancy_tier') || has('vacancy_reason') || has('dwelling_reported') || has('footprint_count') || has('footprint_area_sqft') || has('building_value'));
 function selection(kind: EvidenceSelection['kind'], version: string | undefined, fingerprint: string | undefined, ids: (string | number | undefined)[], description: string, layer?: number): EvidenceSelection | undefined {
 if (!version || !fingerprint || !ids.length || ids.some(value => value === undefined || (typeof value === 'number' && !Number.isSafeInteger(value)))) return;
 const base = { parcelID: id, version, fingerprint, ids: ids.map(String), description };
@@ -41,7 +42,7 @@ $effect(() => { if (!id) return; const selected = id; return load<Facts>(id, `/a
 }); });
 $effect(() => { if (id && (has('owner_name') || has('owner_mailing'))) return load<Owner>(id, `/api/me/parcel-owner/${encodeURIComponent(id)}`, state => owner = state); });
 $effect(() => { if (id && (has('delinquent_total') || has('tax_bill_count') || has('foreclosure_count'))) return load<Tax>(id, `/api/v1/parcels/${encodeURIComponent(id)}/tax`, state => tax = state); });
-$effect(() => { if (id && (has('vacancy_tier') || has('vacancy_reason'))) return load<Vacancy>(id, `/api/v1/parcels/${encodeURIComponent(id)}/vacancy`, state => vacancy = state); });
+$effect(() => { if (id && showVacancy) return load<Vacancy>(id, `/api/v1/parcels/${encodeURIComponent(id)}/vacancy`, state => vacancy = state); });
 $effect(() => { if (id && (has('soil_acres') || has('soil_septic') || has('soil_dwelling_without') || has('soil_dwelling_with'))) return load<Soil>(id, `/api/v1/parcels/${encodeURIComponent(id)}/soil`, state => soil = state); });
 $effect(() => { if (id && (has('flood_unknown') || has('floodway_acres') || has('flood_zones'))) return load<FloodDetail>(id, `/api/v1/parcels/${encodeURIComponent(id)}/flood`, state => flood = state); });
 $effect(() => { if (id && (has('zoning_district') || has('zoning_jurisdiction') || has('zoning_unmapped'))) return load<Zoning>(id, `/api/v1/parcels/${encodeURIComponent(id)}/zoning`, state => zoning = state); });
@@ -123,23 +124,22 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
   {/if}
 </section>
 {/if}
-{#if has('vacancy_tier') || has('vacancy_reason')}
+{#if showVacancy}
 <section class="evidence-group" aria-label="Vacancy screening">
   <h2>Vacancy screening</h2>{@render status(vacancy)}
   {#if vacancy.status === 'ready'}
     <dl>
-      {#if has('vacancy_tier')}
-      <dt>Dwelling</dt><dd>{vacancy.data.dwelling_reported == null ? 'Unknown' : vacancy.data.dwelling_reported ? 'Housing reported' : 'No reported dwelling'}</dd>
-      <dt>Mapped footprints</dt><dd>{vacancy.data.footprint_count ?? 'Unknown'}</dd>
-      <dt>Footprint area on parcel</dt><dd>{vacancy.data.footprint_area_sqft == null ? 'Unknown' : vacancy.data.footprint_area_sqft.toLocaleString('en-US', {maximumFractionDigits: 1}) + ' sq ft'}</dd>
-      <dt>Assessed building value</dt><dd>{vacancy.data.facts?.building_value == null ? 'Unknown' : money(String(vacancy.data.facts.building_value))}</dd>
-      <dt>Vacancy tier</dt><dd>{vacancy.data.available ? text(vacancy.data.tier) : 'Unknown · no current validated assessment'}</dd>{/if}
+      {#if has('dwelling_reported')}<dt>Dwelling</dt><dd>{vacancy.data.dwelling_reported == null ? 'Unknown' : vacancy.data.dwelling_reported ? 'Housing reported' : 'No reported dwelling'}</dd>{/if}
+      {#if has('footprint_count')}<dt>Mapped footprints</dt><dd>{vacancy.data.footprint_count ?? 'Unknown'}</dd>{/if}
+      {#if has('footprint_area_sqft')}<dt>Footprint area on parcel</dt><dd>{vacancy.data.footprint_area_sqft == null ? 'Unknown' : vacancy.data.footprint_area_sqft.toLocaleString('en-US', {maximumFractionDigits: 1}) + ' sq ft'}</dd>{/if}
+      {#if has('building_value')}<dt>Assessed building value</dt><dd>{vacancy.data.facts?.building_value == null ? 'Unknown' : money(String(vacancy.data.facts.building_value))}</dd>{/if}
+      {#if has('vacancy_tier')}<dt>Vacancy tier</dt><dd>{vacancy.data.available ? text(vacancy.data.tier) : 'Unknown · no current validated assessment'}</dd>{/if}
       {#if has('vacancy_reason')}<dt>Vacancy reason</dt><dd>{vacancy.data.available ? text(vacancy.data.reason).replaceAll('_', ' ') : 'No published vacancy evidence'}</dd>{/if}
     </dl>
-    {#if has('vacancy_tier') && vacancy.data.dwelling_reported === false}
+    {#if has('dwelling_reported') && vacancy.data.dwelling_reported === false}
       <p>No housing type reported. This does not prove that the land is vacant.</p>
     {/if}
-    {#if vacancy.data.available && vacancy.data.facts}<details><summary>Contributing vacancy evidence</summary>{#each Object.entries(vacancy.data.facts) as [label, value]}<p>{label.replaceAll('_',' ')}: {value == null ? 'unknown' : String(value)}</p>{/each}<p>Structures source as of: {text(vacancy.data.structure_source_as_of)} · retrieved {text(vacancy.data.structures_retrieved_at)}</p><p>Assessment source as of: {text(vacancy.data.assessment_source_as_of)} · retrieved {text(vacancy.data.assessment_retrieved_at)}</p></details>{/if}
+    {#if vacancy.data.available && vacancy.data.facts}<details><summary>Contributing vacancy evidence</summary>{#each Object.entries(vacancy.data.facts).filter(([key]) => key !== 'building_value') as [label, value]}<p>{label.replaceAll('_',' ')}: {value == null ? 'unknown' : String(value)}</p>{/each}<p>Structures source as of: {text(vacancy.data.structure_source_as_of)} · retrieved {text(vacancy.data.structures_retrieved_at)}</p><p>Assessment source as of: {text(vacancy.data.assessment_source_as_of)} · retrieved {text(vacancy.data.assessment_retrieved_at)}</p></details>{/if}
     <small>Provisional screening, not occupancy verification.</small>
   {/if}
 </section>
