@@ -9,5 +9,5 @@ export type Execution = { isError: boolean; exitCode?: number; aborted: boolean;
 export function complete(input: Execution, source: Omit<Receipt, 'state' | 'durationMs' | 'exitCode' | 'reason' | 'evidence' | 'outputHash' | 'at'>, skill: boolean): Receipt {
   const state = input.changed ? 'stale' : input.isError || input.aborted || input.exitCode !== 0 ? 'failed' : skill ? 'blocked' : 'passed';
   const reason = input.changed ? 'Inputs changed during execution' : input.aborted ? 'Cancelled' : input.timedOut ? 'Timed out' : input.exitCode === undefined ? 'No exit marker (timeout, cancellation, or permission block)' : input.exitCode !== 0 ? `Exit ${input.exitCode}` : input.isError ? 'Tool permission or execution error' : skill ? 'Runner passed; postflight pending' : 'Command passed';
-  return { ...source, state, durationMs: input.durationMs, exitCode: input.exitCode, reason, evidence: 'machine', outputHash: input.outputHash, at: new Date().toISOString() };
+  return { ...source, state, durationMs: input.durationMs, exitCode: input.exitCode ?? null, reason, evidence: 'machine', outputHash: input.outputHash, at: new Date().toISOString() };
 }

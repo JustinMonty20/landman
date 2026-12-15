@@ -27,8 +27,8 @@ const state = root => {
   return files.length ? JSON.parse(readFileSync(join(dir, files[0]), 'utf8')) : null;
 };
 class Rpc {
-  constructor(root, env = {}) {
-    this.child = spawn('pi',['--mode','rpc','--offline','--approve','--no-session','--no-context-files','--no-mcp','--no-extensions','-e',extension,'-e',provider,'--model','path-fixture/local'],{cwd:root, env:{...process.env,...env},stdio:['pipe','pipe','pipe']});
+  constructor(root, env = {}, saved = false) {
+    this.child = spawn('pi',['--mode','rpc','--offline','--approve',...(saved ? ['--session',join(root,'.git/fixture-session.jsonl')] : ['--no-session']),'--no-context-files','--no-mcp','--no-extensions','-e',extension,'-e',provider,'--model','path-fixture/local'],{cwd:root, env:{...process.env,...env},stdio:['pipe','pipe','pipe']});
     this.rows=[]; this.waiters=[]; this.stderr=''; this.buffer=''; this.sequence=0; this.confirm=true;
     this.child.stderr.on('data', data => {this.stderr += data;});
     this.child.stdout.on('data', data => { this.buffer += data; let i;
@@ -101,6 +101,9 @@ test('exit status, timeout, cancellation and permission denial remain incomplete
       assert.equal(receipts()[0].state,'failed',JSON.stringify(results));
       assert.match(receipts()[0].reason, new RegExp(reason));
       if(name==='exit') assert.equal(receipts()[0].exitCode,7);
+if(name==='denied') assert.equal(receipts()[0].exitCode,null);
+if(name==='timeout') assert.equal(receipts()[0].timedOut,true);
+if(name==='cancel') assert.equal(receipts()[0].cancelled,true);
       if(name==='denied') assert(!rpc.rows.some(r=>r.type==='tool_execution_end' && r.toolName==='bash' && !r.isError));
       if(name==='cancel') {
         const pid=Number(readFileSync(join(root,'.git/pv-child'),'utf8'));
@@ -248,4 +251,139 @@ test('minimal skill config is valid but blocks without runner',async()=>{
     assert.match(JSON.stringify(row),/missing deterministic runner/,JSON.stringify(rpc.rows.filter(r=>r.method==='notify')));
     assert.deepEqual(receipts(),[]);
   });
+});
+
+test('saved session restart retains original secondary policy even without receipts or trust', async () => {
+const root=fixture([command('true')]); const other=root+'-other'; git(root,'worktree','add','-qb','other',other);
+let rpc=new Rpc(root,{},true);
+try {
+await rpc.prompt('/verify-status');
+assert.equal(state(other),null);
+writeFileSync(join(other,'src/checked.txt'),'changed');
+writeFileSync(join(other,'.pi/verification-rules.json'),JSON.stringify({version:1,rules:[]}));
+await rpc.prompt('/verify-status');
+await rpc.close(); rpc=new Rpc(root,{},true);
+const start=rpc.rows.length; await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(start).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
+assert(rpc.rows.slice(start).some(r=>r.method==='notify'&&r.message?.includes('not explicitly trusted')));
+} finally { await rpc.close();rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true}); }
+});
+test('discovered skill content always invalidates explicit approval without dependencies',async()=>{
+await withRpc([{...skill('true'),dependencies:[]}],async({rpc,root,receipts})=>{
+const key=keyFor(root);
+writeFileSync(join(root,'.agents/skills/fixture/SKILL.md'),'---\nname: fixture\ndescription: Fixture\n---\nChanged instructions after trust.\n');
+const results=await rpc.steps([{action:'preflight',key,evidence},{action:'run',key},{action:'postflight',key,evidence}]);
+assert.notEqual(receipts()[0]?.state,'passed');
+assert(results.every(r=>JSON.stringify(r.result).includes('BLOCK')));
+await rpc.prompt('/verify-trust');
+await rpc.steps([{action:'preflight',key,evidence},{action:'run',key},{action:'postflight',key,evidence}]);
+assert.equal(receipts()[0]?.state,'passed');
+assert.match(receipts()[0]?.preflightHash,/^[a-f0-9]{64}$/);
+assert.match(receipts()[0]?.postflightHash,/^[a-f0-9]{64}$/);
+assert.match(receipts()[0]?.skillFingerprint,/^[a-f0-9]{64}$/);
+assert.equal(receipts()[0]?.commandRef,'skill:fixture:runner');
+assert.equal(receipts()[0]?.cwd,'.');
+assert.equal(receipts()[0]?.timeoutSeconds,2);
+assert.equal(receipts()[0]?.timedOut,false);
+assert.equal(receipts()[0]?.cancelled,false);
+assert.equal(receipts()[0]?.exitCode,0);
+assert(!JSON.stringify(receipts()).includes('Changed instructions'));
+});
+});
+test('Pi custom project discovery maps to corresponding target worktree',async()=>{
+const root=fixture([{...skill('true'),dependencies:[]}]);
+mkdirSync(join(root,'workflow-skills'),{recursive:true});
+writeFileSync(join(root,'workflow-skills/SKILL.md'),readFileSync(join(root,'.agents/skills/fixture/SKILL.md')));
+rmSync(join(root,'.agents/skills/fixture'),{recursive:true});
+writeFileSync(join(root,'.pi/settings.json'),JSON.stringify({skills:['../workflow-skills']}));
+git(root,'add','.');git(root,'commit','-qm','custom skill path');
+const other=root+'-other';git(root,'worktree','add','-qb','other',other);
+const rpc=new Rpc(root);
+try {
+await rpc.prompt('/verify-status');
+assert(JSON.stringify(await rpc.send('get_commands')).includes('skill:fixture'));
+writeFileSync(join(other,'src/checked.txt'),'changed');
+await rpc.prompt('/verify-trust '+other);
+await rpc.steps([{action:'preflight',key:keyFor(other),worktree:other,evidence},{action:'run',key:keyFor(other),worktree:other},{action:'postflight',key:keyFor(other),worktree:other,evidence}]);
+assert.equal(Object.values(state(other).receipts)[0]?.state,'passed');
+writeFileSync(join(other,'workflow-skills/SKILL.md'),readFileSync(join(other,'workflow-skills/SKILL.md'),'utf8')+'\nChanged target instructions\n');
+const start=rpc.rows.length;await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(start).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
+} finally {await rpc.close();rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
+});
+test('Pi user-discovered skill uses canonical external source and invalidates trust on edit',async()=>{
+const root=fixture([{...skill('true'),dependencies:[]}]);
+rmSync(join(root,'.agents/skills/fixture'),{recursive:true});
+const agent=mkdtempSync(join(tmpdir(),'pv-agent-'));
+mkdirSync(join(agent,'skills/fixture'),{recursive:true});
+const file=join(agent,'skills/fixture/SKILL.md');
+writeFileSync(file,'---\nname: fixture\ndescription: User fixture skill\n---\nReview local inputs.\n');
+const rpc=new Rpc(root,{PI_CODING_AGENT_DIR:agent});
+try {
+await rpc.prompt('/verify-status');
+assert(JSON.stringify(await rpc.send('get_commands')).includes('skill:fixture'));
+writeFileSync(join(root,'src/checked.txt'),'changed');await rpc.prompt('/verify-trust');
+const key=keyFor(root);
+await rpc.steps([{action:'preflight',key,evidence},{action:'run',key},{action:'postflight',key,evidence}]);
+assert.equal(Object.values(state(root).receipts)[0]?.state,'passed');
+writeFileSync(file,readFileSync(file,'utf8')+'\nChanged instructions.\n');
+const start=rpc.rows.length;await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(start).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
+} finally {await rpc.close();rmSync(root,{recursive:true,force:true});rmSync(agent,{recursive:true,force:true});}
+});
+test('verify-rules displays actual configured checks and matching paths, without receipt command text',async()=>{
+await withRpc([command('printf private-fixture-command')],async({rpc,root,receipts})=>{
+const start=rpc.rows.length;await rpc.prompt('/verify-rules');
+const notice=rpc.rows.slice(start).filter(r=>r.method==='notify').map(r=>r.message).join('\n');
+assert.match(notice,/src\/\*\*/);
+assert.match(notice,/private-fixture-command/);
+await rpc.steps([{action:'run',key:keyFor(root)}]);
+assert.equal(receipts()[0]?.commandRef,`command:${keyFor(root)}`);
+assert.match(receipts()[0]?.commandHash,/^[a-f0-9]{64}$/);
+assert(!JSON.stringify(receipts()).includes('private-fixture-command'));
+});
+});
+test('detached revision cannot inherit explicit trust from a different commit',async()=>{
+const root=fixture([command('true')]);
+git(root,'checkout','--detach','-q');
+const rpc=new Rpc(root);
+try {
+await rpc.prompt('/verify-status');writeFileSync(join(root,'src/checked.txt'),'changed');
+await rpc.prompt('/verify-trust');await rpc.steps([{action:'run',key:keyFor(root)}]);
+assert.equal(Object.values(state(root).receipts)[0]?.state,'passed');
+git(root,'add','src/checked.txt');git(root,'commit','-qm','different detached revision');
+const start=rpc.rows.length;await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(start).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
+assert(rpc.rows.slice(start).some(r=>r.method==='notify'&&r.message?.includes('not explicitly trusted')));
+}finally{await rpc.close();rmSync(root,{recursive:true,force:true});}
+});
+test('missing Pi-discovered skill blocks explicit approval and execution',async()=>{
+const root=fixture([{...skill('true'),dependencies:[]}]);const rpc=new Rpc(root);
+try {
+await rpc.prompt('/verify-status');writeFileSync(join(root,'src/checked.txt'),'changed');
+rmSync(join(root,'.agents/skills/fixture/SKILL.md'));
+await rpc.prompt('/verify-trust');
+assert.equal(state(root)?.approvedConfig,undefined);
+const result=await rpc.steps([{action:'preflight',key:keyFor(root),evidence},{action:'run',key:keyFor(root)}]);
+assert(result.every(row=>JSON.stringify(row.result).includes('BLOCK')));
+}finally{await rpc.close();rmSync(root,{recursive:true,force:true});}
+});
+test('newly discovered secondary baseline policy survives /reload and saved restart',async()=>{
+const root=fixture([command('true')]);const other=root+'-other';let rpc=new Rpc(root,{},true);
+try {
+await rpc.prompt('/verify-status');
+git(root,'worktree','add','-qb','other',other);
+await rpc.prompt('/verify-status');
+assert.equal(state(other),null);
+writeFileSync(join(other,'src/checked.txt'),'changed');
+writeFileSync(join(other,'.pi/verification-rules.json'),JSON.stringify({version:1,rules:[]}));
+const first=rpc.rows.length;await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(first).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
+await rpc.prompt('/reload');
+const reloaded=rpc.rows.length;await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(reloaded).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
+await rpc.close();rpc=new Rpc(root,{},true);
+const restarted=rpc.rows.length;await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(restarted).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
+}finally{await rpc.close();rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
 });

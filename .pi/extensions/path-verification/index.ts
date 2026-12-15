@@ -12,26 +12,39 @@ import { load, newState, receiptState, save, type Receipt, type Saved } from './
 import { complete, nextContinuation } from './verification.ts';
 
 type Item = ReturnType<typeof plan>[number];
-type Snapshot = { root: string; state: Saved; config: string; configHash: string; items: (Item & { fingerprint: string; state: string; receipt?: Receipt; skillText?: string })[]; changed: string[]; issue?: string };
+type Snapshot = { root: string; state: Saved; config: string; configHash: string; items: (Item & { fingerprint: string; sourceFingerprint: string; skillFingerprint?: string; state: string; receipt?: Receipt; skillText?: string })[]; changed: string[]; issue?: string };
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 const configFile = (root: string) => join(root, CONFIG_DIR_NAME, 'verification-rules.json');
 function branch(root: string) {
-  // Detached HEAD is a distinct trust context.
-  try { return execFileSync('git', ['-C', root, 'symbolic-ref', '-q', '--short', 'HEAD'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore','pipe','ignore'] }).trim() || 'DETACHED'; }
-  catch (error) { if ((error as {status?: number}).status === 1) return 'DETACHED'; throw error; }
+  try { return execFileSync('git', ['-C', root, 'symbolic-ref', '-q', '--short', 'HEAD'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore','pipe','ignore'] }).trim(); }
+  catch (error) {
+    if ((error as {status?: number}).status !== 1) throw error;
+    return `DETACHED:${execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding:'utf8', timeout:5000 }).trim()}`;
+  }
 }
 function config(root: string) { const path = configFile(root); return existsSync(path) ? readFileSync(path, 'utf8') : ''; }
-function approval(root: string, source: string) {
-  const dependencies = parseRules(JSON.parse(source)).rules.flatMap(rule => rule.checks.flatMap(check => check.type === 'skill' ? check.dependencies : []));
-  return `${digest(source)}:${branch(root)}:${fingerprint(root, dependencies, '')}`;
-}
+// Pi's command registry is the authority for skill discovery. Project-local files
+// follow the corresponding worktree; external/user/package skills remain canonical.
 function skill(pi: ExtensionAPI, name: string, root: string, sessionRoot: string) {
-  const found = pi.getCommands().find(command => command.source === 'skill' && command.name === `skill:${name}` && command.sourceInfo.scope === 'project');
-  const discovered = found ? relative(sessionRoot, found.sourceInfo.path) : '';
-  if (!found || !(discovered.startsWith('.agents/skills/') || discovered.startsWith(`${CONFIG_DIR_NAME}/skills/`))) throw new Error(`Missing project skill ${name}; reload Pi after installing it`);
-  const target = join(root, discovered);
-  if (!existsSync(target)) throw new Error(`Missing project skill ${name} in target worktree`);
-  return readFileSync(target, 'utf8');
+  const found = pi.getCommands().find(command => command.source === 'skill' && command.name === `skill:${name}`);
+  if (!found?.sourceInfo.path) throw new Error(`Missing Pi-discovered skill ${name}; reload Pi after installing it`);
+  const source = realpathSync(found.sourceInfo.path);
+  const local = source.startsWith(sessionRoot + '/') ? relative(sessionRoot, source) : undefined;
+  const target = local ? join(root, local) : source;
+  if (!existsSync(target)) throw new Error(`Missing Pi-discovered skill ${name} in target worktree`);
+  const canonical = realpathSync(target);
+  if (local && !canonical.startsWith(root + '/')) throw new Error(`Skill ${name} escapes target worktree`);
+  return { text: readFileSync(canonical, 'utf8'), path: canonical };
+}
+function approval(pi: ExtensionAPI, root: string, source: string, sessionRoot: string) {
+  const parsed = parseRules(JSON.parse(source));
+  const checks = parsed.rules.flatMap(rule => rule.checks).filter((check): check is Extract<Check, {type:'skill'}> => check.type === 'skill');
+  const dependencies = checks.flatMap(check => check.dependencies);
+  const discovered = [...new Set(checks.map(check => check.name))].sort().map(name => {
+    const found = skill(pi, name, root, sessionRoot);
+    return [name, found.path, digest(found.text)];
+  });
+  return digest(JSON.stringify([digest(source), branch(root), fingerprint(root, dependencies, ''), discovered]));
 }
 export default function (pi: ExtensionAPI) {
   let roots = new Map<string, Saved>();
@@ -56,10 +69,12 @@ export default function (pi: ExtensionAPI) {
     const primary = existing ?? newState(capture(thisRoot), digest(config(thisRoot)));
     roots.set(thisRoot, primary);
     primary.baselines ??= {};
+    primary.baselineConfigs ??= {};
     for (const root of all) if (root !== thisRoot) {
       const base = primary.baselines[root] ?? capture(root);
       primary.baselines[root] = base;
-      roots.set(root, load(root, session) ?? newState(base, digest(config(root))));
+      primary.baselineConfigs[root] ??= digest(config(root));
+      roots.set(root, load(root, session) ?? newState(base, primary.baselineConfigs[root]));
     }
     primary.knownRoots = [...new Set([...(primary.knownRoots ?? []), ...all])];
     save(thisRoot, session, primary);
@@ -77,7 +92,7 @@ export default function (pi: ExtensionAPI) {
       const state = load(root, session) ?? newState(base, digest(baselineConfig(root, base.head)));
       roots.set(root, state);
       const current = roots.get(sessionRoot);
-      if (current) { current.knownRoots = [...new Set([...(current.knownRoots ?? []), root])]; (current.baselines ??= {})[root] = base; save(sessionRoot, session, current); }
+      if (current) { current.knownRoots = [...new Set([...(current.knownRoots ?? []), root])]; (current.baselines ??= {})[root] = base; (current.baselineConfigs ??= {})[root] = state.originalConfig; save(sessionRoot, session, current); }
     }
     for (const root of roots.keys()) if (!existsSync(root)) throw new Error('Session worktree missing: ' + root);
   }
@@ -96,20 +111,27 @@ export default function (pi: ExtensionAPI) {
       }
       const parsed = parseRules(JSON.parse(source));
       const selected = applicable(parsed, changed);
-      const trusted = !selected.length && configHash === state.originalConfig || state.approvedConfig === approval(root, source);
+      let approved = false;
+      let trustIssue = '';
+      try { approved = state.approvedConfig === approval(pi, root, source, sessionRoot); }
+      catch (error) { trustIssue = (error as Error).message; }
+      const trusted = !trustIssue && ((!selected.length && configHash === state.originalConfig) || approved);
       const items = plan(selected).map(entry => {
         const check = entry.check;
         let skillText: string | undefined;
+        let skillIdentity: string | undefined;
         let skillIssue = '';
         if (check.type === 'skill') {
-          try { skillText = skill(pi, check.name, root, sessionRoot); }
+          try { const discovered = skill(pi, check.name, root, sessionRoot); skillText = discovered.text; skillIdentity = discovered.path; }
           catch (error) { skillIssue = (error as Error).message; }
         }
-        const fp = fingerprint(root, [...entry.inputs, ...(check.type === 'skill' ? check.dependencies : [])], configHash, skillText);
+        const skillFingerprint = skillText === undefined ? undefined : digest(JSON.stringify([skillIdentity, skillText]));
+        const sourceFingerprint = fingerprint(root, entry.inputs, '');
+        const fp = fingerprint(root, [...entry.inputs, ...(check.type === 'skill' ? check.dependencies : [])], configHash, skillFingerprint);
         const receipt = state.receipts[entry.key];
-        return { ...entry, fingerprint: fp, skillText, receipt, state: skillIssue || (check.type === 'skill' && !check.runner) ? 'blocked' : !trusted ? 'blocked' : receipt?.state === 'running' && running.has(`${root}:${entry.key}`) ? 'running' : receiptState(receipt, fp, configHash, root) };
+        return { ...entry, fingerprint: fp, sourceFingerprint, skillFingerprint, skillText, receipt, state: skillIssue || (check.type === 'skill' && !check.runner) ? 'blocked' : !trusted ? 'blocked' : receipt?.state === 'running' && running.has(`${root}:${entry.key}`) ? 'running' : receiptState(receipt, fp, configHash, root) };
       });
-      return { root, state, config: source, configHash, items, changed, issue: trusted || (!selected.length && configHash === state.originalConfig) ? undefined : 'Executable rules not explicitly trusted for this branch and content hash' };
+      return { root, state, config: source, configHash, items, changed, issue: trustIssue || (trusted ? undefined : 'Executable rules not explicitly trusted for this branch and content hash') };
     });
   }
   function render(snapshots: Snapshot[], full = false) {
@@ -175,7 +197,16 @@ export default function (pi: ExtensionAPI) {
   pi.on('agent_settled', (_event, ctx) => { refresh(ctx); });
 
   pi.registerCommand('verify-status', { description: 'Show path verification status', handler: (_args, ctx) => { refresh(ctx); ctx.ui.notify(lastDetail, fault ? 'error' : 'info'); } });
-  pi.registerCommand('verify-rules', { description: 'Show matching rules and paths', handler: (_args, ctx) => { refresh(ctx); ctx.ui.notify(lastDetail, fault ? 'error' : 'info'); } });
+  pi.registerCommand('verify-rules', { description: 'Show configured rules, paths and commands for review', handler: (_args, ctx) => {
+    const snapshots = refresh(ctx);
+    if (fault) { ctx.ui.notify(lastDetail, 'error'); return; }
+    const lines = snapshots.map(s => {
+      if (!s.config) return `${s.root}: no rules file`;
+      const rules = parseRules(JSON.parse(s.config)).rules.map(rule => `${rule.id}: paths ${JSON.stringify(rule.paths)} exclude ${JSON.stringify(rule.exclude)} inputs ${JSON.stringify(rule.inputs)} required ${rule.required} checks ${JSON.stringify(rule.checks)}`);
+      return `${s.root}:\n${rules.join('\n') || '(no rules)'}`;
+    });
+    ctx.ui.notify(lines.join('\n') + `\n${lastDetail}`, 'info');
+  } });
   pi.registerCommand('verify-trust', { description: 'Approve executable verification rules for a session worktree', handler: async (args, ctx) => {
     try {
       discover(ctx);
@@ -183,7 +214,7 @@ export default function (pi: ExtensionAPI) {
       if (!state) throw new Error('Missing worktree baseline');
       const source = config(root);
       parseRules(JSON.parse(source));
-      const key = approval(root, source);
+      const key = approval(pi, root, source, sessionRoot);
       if (!ctx.hasUI || !await ctx.ui.confirm('Trust verification rules?', `Review ${root}/${CONFIG_DIR_NAME}/verification-rules.json and its executable commands and skills before approval. Approve policy and skill fingerprint ${digest(key).slice(0, 16)} on branch ${branch(root)}?`)) return;
       state.approvedConfig = key;
       save(root, session, state);
@@ -257,7 +288,7 @@ export default function (pi: ExtensionAPI) {
       const started = Date.now();
       const runId = `${s.root}:${item.key}`;
       running.add(runId);
-      s.state.receipts[item.key] = { state:'running', fingerprint:item.fingerprint, configHash:s.configHash, skillHash:check.type==='skill' ? digest(item.skillText!) : undefined, worktree:s.root, common:s.state.baseline.common, checkKey:item.key, durationMs:0, reason:'Command running', evidence:'machine', at:new Date().toISOString() };
+      s.state.receipts[item.key] = { ...prior, sourceFingerprint: item.sourceFingerprint, skillFingerprint: item.skillFingerprint, commandRef: check.type === 'skill' ? `skill:${check.name}:runner` : `command:${item.key}`, commandHash: digest(command.command), cwd: command.cwd, timeoutSeconds: command.timeoutSeconds, timedOut: false, cancelled: false, state:'running', fingerprint:item.fingerprint, configHash:s.configHash, skillHash:check.type==='skill' ? digest(item.skillText!) : undefined, worktree:s.root, common:s.state.baseline.common, checkKey:item.key, durationMs:0, reason:'Command running', evidence:'machine', at:new Date().toISOString() };
       persist(s);
       const ready = refresh(ctx).find(next => next.root === s.root)?.items.find(next => next.key === item.key);
       if (fault || !ready || ready.fingerprint !== item.fingerprint || ready.state !== 'running') {
@@ -276,8 +307,12 @@ export default function (pi: ExtensionAPI) {
       const match = raw.match(new RegExp(`PV_EXIT:${marker}:(\\d+)`));
       const code = match ? Number(match[1]) : undefined;
       const still = refresh(ctx).find(next=>next.root===s.root)?.items.find(next=>next.key===item.key);
-      const stale = !still || still.fingerprint !== item.fingerprint || s.state.approvedConfig !== approval(s.root, config(s.root)) || checkMissing(check, still.skillText);
+      let trustCurrent = false;
+      try { trustCurrent = s.state.approvedConfig === approval(pi, s.root, config(s.root), sessionRoot); }
+      catch { /* A missing skill or invalidated policy is stale, never a passed run. */ }
+      const stale = !still || still.fingerprint !== item.fingerprint || !trustCurrent || checkMissing(check, still.skillText);
       const receipt = complete({isError: !response || !!response.isError, exitCode: code, aborted: !!signal?.aborted || raw === 'Command aborted', timedOut: raw === `Command timed out after ${command.timeoutSeconds} seconds`, changed: stale, durationMs, outputHash:digest(raw)}, { fingerprint:item.fingerprint, configHash:s.configHash, skillHash:check.type==='skill' ? digest(item.skillText!) : undefined, worktree:s.root, common:s.state.baseline.common, checkKey:item.key }, check.type === 'skill');
+      Object.assign(receipt, { preflightHash: prior?.preflightHash, sourceFingerprint: item.sourceFingerprint, skillFingerprint: item.skillFingerprint, commandRef: check.type === 'skill' ? `skill:${check.name}:runner` : `command:${item.key}`, commandHash: digest(command.command), cwd: command.cwd, timeoutSeconds: command.timeoutSeconds, timedOut: raw === `Command timed out after ${command.timeoutSeconds} seconds`, cancelled: !!signal?.aborted || raw === 'Command aborted' });
       const { state, reason } = receipt;
       s.state.receipts[item.key] = receipt;
       persist(s); refresh(ctx);
