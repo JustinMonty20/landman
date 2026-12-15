@@ -38,28 +38,30 @@ test('Pi 1.8.0 RPC loads project skill and extension; explicit trust approval, n
       if(row.type==='response' && pending.has(row.id)){pending.get(row.id)(row);pending.delete(row.id);}
     }
   });
-  const prompt=(id,message)=>new Promise(resolve=>{pending.set(id,resolve);child.stdin.write(JSON.stringify({id,type:'prompt',message})+'\n');});
+  const prompt=(id,message)=>new Promise(resolve=>{pending.set(id,resolve);child.stdin.write(JSON.stringify({id,type:'prompt',message})+'\n');}).then(row=>({row,notices:notices.splice(0)}));
   try {
-    assert.equal((await prompt('initial','/verify-status')).data.disposition,'handled');
-    assert(notices.some(n=>n.method==='setStatus'));
+    const initial=await prompt('initial','/verify-status');
+    assert.equal(initial.row.data.disposition,'handled');
+    assert(initial.notices.some(n=>n.method==='setStatus'));
     writeFileSync(join(root,'infra/terraform/main.tf'),'changed');
-    await prompt('pending','/verify-status');
-    assert(notices.some(n=>n.method==='notify' && n.message.includes('not explicitly trusted')));
+    const pendingStatus=await prompt('pending','/verify-status');
+    assert(pendingStatus.notices.some(n=>n.method==='notify' && n.message.includes('not explicitly trusted')));
     await prompt('trust','/verify-trust');
-    await prompt('approved','/verify-status');
-    assert(notices.some(n=>n.method==='notify' && n.message.includes('REQUIRED PENDING')));
+    const approved=await prompt('approved','/verify-status');
+    assert(approved.notices.some(n=>n.method==='notify' && n.message.includes('REQUIRED PENDING')));
     const skillFile=join(root,'.agents/skills/verify-tfe/SKILL.md');
     const before=readFileSync(skillFile,'utf8');
     writeFileSync(skillFile,before+'\n# Changed instructions\n');
-    await prompt('skill-changed','/verify-status');
-    assert(notices.some(n=>n.method==='notify' && n.message.includes('not explicitly trusted')));
+    const skillChanged=await prompt('skill-changed','/verify-status');
+    assert(skillChanged.notices.some(n=>n.method==='notify' && n.message.includes('not explicitly trusted')));
     writeFileSync(skillFile,before);
     writeFileSync(join(root,'.pi/verification-rules.json'),JSON.stringify({version:1,rules:[]}));
-    await prompt('weakened','/verify-status');
-    assert(notices.some(n=>n.method==='notify' && n.message.includes('not explicitly trusted')));
+    const weakened=await prompt('weakened','/verify-status');
+    assert(weakened.notices.some(n=>n.method==='notify' && n.message.includes('not explicitly trusted')));
+    assert(weakened.notices.some(n=>n.method==='setStatus' && n.statusText.includes('BLOCK')));
     rmSync(join(root,'.pi/verification-rules.json'));
-    await prompt('removed','/verify-status');
-    assert(notices.some(n=>n.method==='notify' && n.message.includes('Rules config missing')));
+    const removed=await prompt('removed','/verify-status');
+    assert(removed.notices.some(n=>n.method==='notify' && n.message.includes('Rules config missing')));
     assert(!existsSync(join(other,'.git','pi-path-verification')));
     assert.equal(errors,'');
   }finally{

@@ -65,12 +65,16 @@ export default function (pi: ExtensionAPI) {
     save(thisRoot, session, primary);
     initialized = true;
   }
+  function baselineConfig(root: string, head: string): string {
+    try { return execFileSync('git', ['-C', root, 'show', `${head}:${CONFIG_DIR_NAME}/verification-rules.json`], { encoding: 'utf8', timeout: 5000, stdio: ['ignore','pipe','ignore'] }); }
+    catch (error) { if ((error as {status?: number}).status === 128) return ''; throw error; }
+  }
   function discover(ctx: ExtensionContext) {
     for (const root of worktrees(ctx.cwd)) if (!roots.has(root)) {
       // A new worktree may already have changed in the same bash invocation.
       // Treat every dirty file as session work instead of silently absorbing it.
       const base = createdBaseline(root);
-      const state = load(root, session) ?? newState(base, digest(config(root)));
+      const state = load(root, session) ?? newState(base, digest(baselineConfig(root, base.head)));
       roots.set(root, state);
       const current = roots.get(sessionRoot);
       if (current) { current.knownRoots = [...new Set([...(current.knownRoots ?? []), root])]; (current.baselines ??= {})[root] = base; save(sessionRoot, session, current); }
@@ -99,7 +103,7 @@ export default function (pi: ExtensionAPI) {
         }
         const fp = fingerprint(root, [...entry.inputs, ...(check.type === 'skill' ? check.dependencies : [])], configHash, skillText);
         const receipt = state.receipts[entry.key];
-        return { ...entry, fingerprint: fp, skillText, receipt, state: skillIssue ? 'blocked' : !trusted ? 'blocked' : receipt?.state === 'running' && running.has(`${root}:${entry.key}`) ? 'running' : receiptState(receipt, fp, configHash, root) };
+        return { ...entry, fingerprint: fp, skillText, receipt, state: skillIssue || (check.type === 'skill' && !check.runner) ? 'blocked' : !trusted ? 'blocked' : receipt?.state === 'running' && running.has(`${root}:${entry.key}`) ? 'running' : receiptState(receipt, fp, configHash, root) };
       });
       return { root, state, config: source, configHash, items, changed, issue: trusted || (!selected.length && configHash === state.originalConfig) ? undefined : 'Executable rules not explicitly trusted for this branch and content hash' };
     });
@@ -112,7 +116,7 @@ export default function (pi: ExtensionAPI) {
       if (!full && !s.items.length) continue;
       lines.push(`${s.root}: ${s.changed.length} changed path(s), ${s.items.length} check(s)${s.items.length ? '' : ' NOT APPLICABLE'}`);
       if (full) lines.push(`Changes: ${s.changed.join(', ') || '(none)'}`);
-      for (const item of s.items) lines.push(`${item.required ? 'REQUIRED' : 'ADVISORY'} ${item.state.toUpperCase()} ${item.rules.join(',')} ${item.check.type === 'skill' ? `skill ${item.check.name} (agent-reported review + machine runner)` : `command ${item.key.slice(0, 12)}`} ${item.receipt ? `${item.receipt.durationMs}ms ${item.receipt.evidence} ${item.receipt.reason}` : ''}`);
+      for (const item of s.items) lines.push(`${item.required ? 'REQUIRED' : 'ADVISORY'} ${item.state.toUpperCase()} ${item.rules.join(',')} ${item.check.type === 'skill' ? `skill ${item.check.name} (agent-reported review + machine runner)` : `command ${item.key}`} ${item.receipt ? `${item.receipt.durationMs}ms ${item.receipt.evidence} ${item.receipt.reason}` : ''}`);
     }
     return lines.join('\n') || 'NOT APPLICABLE: no matching changes';
   }
@@ -124,8 +128,9 @@ export default function (pi: ExtensionAPI) {
       const items = snapshots.flatMap(s => s.items);
       const pass = items.filter(i => i.state === 'passed').length;
       const wait = items.filter(i => i.state !== 'passed' && i.required).length;
+      const blocked = snapshots.some(s => !!s.issue);
       const advice = items.filter(i => i.state !== 'passed' && !i.required).length;
-      if (ctx.hasUI) ctx.ui.setStatus('path-verification', `verify ${wait ? 'WAIT' : 'PASS'} ${pass}/${items.length} (${wait} required, ${advice} advisory pending)`);
+      if (ctx.hasUI) ctx.ui.setStatus('path-verification', `verify ${blocked ? 'BLOCK' : wait ? 'WAIT' : 'PASS'} ${pass}/${items.length} (${wait} required, ${advice} advisory pending)`);
       return snapshots;
     } catch (error) {
       fault = (error as Error).message;
@@ -139,7 +144,7 @@ export default function (pi: ExtensionAPI) {
   pi.on('before_agent_start', (_event, ctx) => {
     const states = refresh(ctx);
     const pending = states.flatMap(s => s.items).filter(i => i.required && i.state !== 'passed');
-    return { message: { customType: 'path-verification', content: pending.length || fault ? `Verification incomplete. ${lastDetail}\nUse path_verification with status/preflight/run/postflight. A runner result is not proof of the skill review. Never claim verified while required checks are incomplete.` : 'Verification status: required checks passed or not applicable. Recheck at settlement.', display: false } };
+    return { message: { customType: 'path-verification', content: pending.length || fault || states.some(s => s.issue) ? `Verification incomplete. ${lastDetail}\nUse path_verification with status/preflight/run/postflight. A runner result is not proof of the skill review. Never claim verified while required checks are incomplete.` : 'Verification status: required checks passed or not applicable. Recheck at settlement.', display: false } };
   });
   pi.on('tool_result', (_event, ctx) => { refresh(ctx); });
   pi.on('turn_end', (_event, ctx) => { refresh(ctx); });
@@ -167,33 +172,34 @@ export default function (pi: ExtensionAPI) {
 
   pi.registerCommand('verify-status', { description: 'Show path verification status', handler: (_args, ctx) => { refresh(ctx); ctx.ui.notify(lastDetail, fault ? 'error' : 'info'); } });
   pi.registerCommand('verify-rules', { description: 'Show matching rules and paths', handler: (_args, ctx) => { refresh(ctx); ctx.ui.notify(lastDetail, fault ? 'error' : 'info'); } });
-  pi.registerCommand('verify-trust', { description: 'Approve current executable verification rules in this worktree', handler: async (_args, ctx) => {
+  pi.registerCommand('verify-trust', { description: 'Approve executable verification rules for a session worktree', handler: async (args, ctx) => {
     try {
       discover(ctx);
-      const root = identity(ctx.cwd).root, state = roots.get(root);
+      const root = args.trim() ? realpathSync(args.trim()) : identity(ctx.cwd).root, state = roots.get(root);
       if (!state) throw new Error('Missing worktree baseline');
       const source = config(root);
       parseRules(JSON.parse(source));
       const key = approval(root, source);
-      if (!ctx.hasUI || !await ctx.ui.confirm('Trust verification rules?', `Review ${CONFIG_DIR_NAME}/verification-rules.json and its executable commands and skills before approval. Approve policy and skill fingerprint ${digest(key).slice(0, 16)} on branch ${branch(root)}?`)) return;
+      if (!ctx.hasUI || !await ctx.ui.confirm('Trust verification rules?', `Review ${root}/${CONFIG_DIR_NAME}/verification-rules.json and its executable commands and skills before approval. Approve policy and skill fingerprint ${digest(key).slice(0, 16)} on branch ${branch(root)}?`)) return;
       state.approvedConfig = key;
       save(root, session, state);
       refresh(ctx);
       ctx.ui.notify('Rules trusted for this content and branch only.', 'info');
     } catch(e) { ctx.ui.notify(`BLOCK: ${(e as Error).message}`, 'error'); }
   } });
-  pi.registerCommand('verify-reset', { description: 'Invalidate receipts after user confirmation', handler: async (_args, ctx) => {
-    const s = refresh(ctx).find(s => s.root === identity(ctx.cwd).root);
+  pi.registerCommand('verify-reset', { description: 'Invalidate receipts after user confirmation', handler: async (args, ctx) => {
+    const s = refresh(ctx).find(s => s.root === (args.trim() ? realpathSync(args.trim()) : identity(ctx.cwd).root));
     if (!s) return;
     const count = Object.values(s.state.receipts).filter(r => r.state === 'passed').length;
-    if (count && (!ctx.hasUI || !await ctx.ui.confirm('Reset verification?', `Invalidate ${count} passed receipt(s)? Baseline and trust remain.`))) return;
+    if (count && (!ctx.hasUI || !await ctx.ui.confirm('Reset verification?', `Invalidate ${count} passed receipt(s) in ${s.root}? Baseline and trust remain.`))) return;
     s.state.receipts = {}; save(s.root, session, s.state); refresh(ctx);
     ctx.ui.notify('Receipts cleared. Baseline and trust retained.', 'info');
   } });
   pi.registerCommand('verify-exception', { description: 'Record a user exception (never a verification pass)', handler: async (args, ctx) => {
-    const s = refresh(ctx).find(s => s.root === identity(ctx.cwd).root);
-    const item = s?.items.find(i => i.key === args || (i.check.type === 'skill' && i.check.name === args));
-    if (!s || !item || !ctx.hasUI || !await ctx.ui.confirm('Record unverified exception?', `Mark ${item.check.type} ${item.key.slice(0,12)} as SKIPPED? Required checks remain incomplete.`)) return;
+    const [key, target] = args.trim().split(/\s+/, 2);
+    const s = refresh(ctx).find(s => s.root === (target ? realpathSync(target) : identity(ctx.cwd).root));
+    const item = s?.items.find(i => i.key === key || (i.check.type === 'skill' && i.check.name === key));
+    if (!s || !item || !ctx.hasUI || !await ctx.ui.confirm('Record unverified exception?', `Mark ${item.check.type} ${item.key.slice(0,12)} in ${s.root} as SKIPPED? Required checks remain incomplete.`)) return;
     s.state.receipts[item.key] = {state:'skipped',fingerprint:item.fingerprint,configHash:s.configHash,worktree:s.root,common:s.state.baseline.common,checkKey:item.key,durationMs:0,reason:'User-confirmed exception; NOT verified',evidence:'user-exception',at:new Date().toISOString()};
     persist(s); refresh(ctx);
   } });
@@ -205,7 +211,7 @@ export default function (pi: ExtensionAPI) {
   } });
 
   function checkMissing(check: Check, skillText?: string) { return check.type === 'skill' && !skillText; }
-  pi.registerTool({ name: 'path_verification', label: 'Path verification', description: 'Inspect rules and run checks; skill checks need agent-reported preflight and postflight evidence. Output suppresses raw command output.', parameters: Type.Object({ action: Type.Union([Type.Literal('status'),Type.Literal('preflight'),Type.Literal('run'),Type.Literal('postflight')]), worktree: Type.Optional(Type.String()), key: Type.Optional(Type.String()), evidence: Type.Optional(Type.Object({ reviewedFiles: Type.Array(Type.String()), findings: Type.Array(Type.String()), outcome: Type.String(), gaps: Type.Array(Type.String()), artifacts: Type.Array(Type.String()) })) }), executionMode: 'sequential', async execute(_id, params, signal, _update, ctx) {
+  pi.registerTool({ name: 'path_verification', label: 'Path verification', description: 'Inspect rules and run checks; skill checks need agent-reported preflight and postflight evidence. Output suppresses raw command output.', parameters: Type.Object({ action: Type.Union([Type.Literal('status'),Type.Literal('preflight'),Type.Literal('run'),Type.Literal('postflight')]), worktree: Type.Optional(Type.String()), key: Type.Optional(Type.String()), evidence: Type.Optional(Type.Object({ reviewedFiles: Type.Array(Type.String()), findings: Type.Array(Type.String()), outcome: Type.Union([Type.Literal('passed'), Type.Literal('failed'), Type.Literal('blocked'), Type.Literal('incomplete')]), gaps: Type.Array(Type.String()), artifacts: Type.Array(Type.String()) })) }), executionMode: 'sequential', async execute(_id, params, signal, _update, ctx) {
     try {
       const snapshots = refresh(ctx);
       if (fault) throw new Error(fault);
@@ -214,14 +220,15 @@ export default function (pi: ExtensionAPI) {
       if (!s || s.issue) throw new Error(s?.issue ?? 'Unknown worktree');
       const item = s.items.find(i=>i.key === params.key || (i.check.type === 'skill' && i.check.name === params.key));
       if (!item) throw new Error('Unknown check key; call status first');
-      if (item.state === 'blocked' && (checkMissing(item.check, item.skillText) || !s.state.approvedConfig)) throw new Error('Check blocked by trust or missing skill');
+      if (item.state === 'blocked' && (checkMissing(item.check, item.skillText) || !s.state.approvedConfig || (item.check.type === 'skill' && !item.check.runner))) throw new Error('Check blocked by trust, missing skill, or missing deterministic runner');
       if (item.state === 'passed' && params.action === 'run') return { content:[{type:'text' as const,text:'PASS cached for current fingerprint'}],details:{} };
       const check = item.check;
       const prior = s.state.receipts[item.key];
       if (params.action === 'preflight' || params.action === 'postflight') {
         if (check.type !== 'skill' || !item.skillText) throw new Error('Skill and instructions required');
         const e = params.evidence;
-        if (!e || !e.reviewedFiles.length || !e.outcome.trim() || (params.action === 'postflight' && (!e.findings.length || !e.artifacts.length))) throw new Error('Structured review and artifact references required');
+        if (!e || !e.reviewedFiles.length || (params.action === 'postflight' && (!e.findings.length || !e.artifacts.length))) throw new Error('Structured review and artifact references required');
+        if (e.outcome !== 'passed') throw new Error('Review outcome must be passed; failed, blocked and incomplete judgments cannot pass');
         if (e.gaps.length) throw new Error('Review reports gaps; mark incomplete and resolve gaps first');
         if (params.action === 'preflight') {
           s.state.receipts[item.key] = { state:'blocked', fingerprint:item.fingerprint, configHash:s.configHash, skillHash:digest(item.skillText), worktree:s.root, common:s.state.baseline.common, checkKey:item.key, durationMs:0, reason:'Preflight agent-reported; runner pending', evidence:'agent-reported', at:new Date().toISOString() };
@@ -237,7 +244,7 @@ export default function (pi: ExtensionAPI) {
       }
       if (params.action !== 'run') throw new Error('Unknown action');
       if (check.type === 'skill' && (!prior || prior.reason !== 'Preflight agent-reported; runner pending' || prior.fingerprint !== item.fingerprint || prior.skillHash !== digest(item.skillText!))) throw new Error('Current structured preflight required before runner');
-      const command = check.type === 'skill' ? check.runner : check;
+      const command = check.type === 'skill' ? check.runner! : check;
       const cwd = resolve(s.root, command.cwd);
       if (!isAbsolute(cwd) || !existsSync(cwd) || (realpathSync(cwd) !== s.root && !realpathSync(cwd).startsWith(s.root + '/'))) throw new Error('Command cwd missing or outside worktree');
       const home = mkdtempSync(join(tmpdir(), 'pi-verify-'));
@@ -252,18 +259,21 @@ export default function (pi: ExtensionAPI) {
       if (fault || !ready || ready.fingerprint !== item.fingerprint || ready.state !== 'running') {
         running.delete(runId);
         rmSync(home, {recursive:true, force:true});
+        s.state.receipts[item.key] = { ...s.state.receipts[item.key], state:'blocked', reason:'Inputs or trust changed before runner started' };
+        persist(s);
         throw new Error('Inputs or trust changed before runner started');
       }
-      let response: Awaited<ReturnType<typeof ctx.executeTool>>;
+      let response: Awaited<ReturnType<typeof ctx.executeTool>> | undefined;
       try { response = await ctx.executeTool('bash', { command: shell, timeout: command.timeoutSeconds }, { signal }); }
+      catch { response = undefined; }
       finally { rmSync(home, { recursive:true, force:true }); running.delete(runId); }
       const durationMs = Date.now() - started;
-      const raw = response.content.filter(c=>c.type==='text').map(c=>c.text).join('\n');
+      const raw = response?.result?.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n') ?? '';
       const match = raw.match(new RegExp(`PV_EXIT:${marker}:(\\d+)`));
       const code = match ? Number(match[1]) : undefined;
       const still = refresh(ctx).find(next=>next.root===s.root)?.items.find(next=>next.key===item.key);
       const stale = !still || still.fingerprint !== item.fingerprint || s.state.approvedConfig !== approval(s.root, config(s.root)) || checkMissing(check, still.skillText);
-      const receipt = complete({isError: !!response.isError, exitCode: code, aborted: !!signal?.aborted, changed: stale, durationMs, outputHash:digest(raw)}, { fingerprint:item.fingerprint, configHash:s.configHash, skillHash:check.type==='skill' ? digest(item.skillText!) : undefined, worktree:s.root, common:s.state.baseline.common, checkKey:item.key }, check.type === 'skill');
+      const receipt = complete({isError: !response || !!response.isError, exitCode: code, aborted: !!signal?.aborted || raw === 'Command aborted', timedOut: raw === `Command timed out after ${command.timeoutSeconds} seconds`, changed: stale, durationMs, outputHash:digest(raw)}, { fingerprint:item.fingerprint, configHash:s.configHash, skillHash:check.type==='skill' ? digest(item.skillText!) : undefined, worktree:s.root, common:s.state.baseline.common, checkKey:item.key }, check.type === 'skill');
       const { state, reason } = receipt;
       s.state.receipts[item.key] = receipt;
       persist(s); refresh(ctx);

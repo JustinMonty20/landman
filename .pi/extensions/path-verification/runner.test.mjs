@@ -1,0 +1,210 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+const extension = resolve('.pi/extensions/path-verification/index.ts');
+const provider = resolve('test/fixtures/path-verification-provider.ts');
+const git = (root, ...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+const evidence = { reviewedFiles: ['src/checked.txt'], findings: ['Reviewed fixture'], outcome: 'passed', gaps: [], artifacts: ['fixture-log'] };
+const fixture = (checks, required = true) => {
+  const root = mkdtempSync(join(tmpdir(), 'pv-runner-'));
+  git(root, 'init', '-q'); git(root, 'config', 'user.name', 'Fixture'); git(root, 'config', 'user.email', 'fixture@example.invalid');
+  mkdirSync(join(root, '.pi'), { recursive: true }); mkdirSync(join(root, '.agents/skills/fixture'), { recursive: true }); mkdirSync(join(root, 'src'));
+  writeFileSync(join(root, '.agents/skills/fixture/SKILL.md'), '---\nname: fixture\ndescription: Fixture skill for local tests.\n---\nReview inputs and report findings.\n');
+  writeFileSync(join(root, 'src/checked.txt'), 'base');
+  writeFileSync(join(root, '.pi/verification-rules.json'), JSON.stringify({version:1,rules:[{id:'fixture',paths:['src/**'],required,checks}]}));
+  git(root, 'add', '.'); git(root, 'commit', '-qm', 'fixture base');
+  return root;
+};
+const command = (shell, timeoutSeconds = 2) => ({type:'command',command:shell,cwd:'.',timeoutSeconds});
+const skill = (shell) => ({type:'skill',name:'fixture',runner:{command:shell,cwd:'.',timeoutSeconds:2},dependencies:['.agents/skills/fixture/**']});
+const state = root => {
+  const dir = git(root,'rev-parse','--path-format=absolute','--git-dir') + '/pi-path-verification';
+  const files = existsSync(dir) ? readdirSync(dir).filter(f=>f.endsWith('.json')) : [];
+  return files.length ? JSON.parse(readFileSync(join(dir, files[0]), 'utf8')) : null;
+};
+class Rpc {
+  constructor(root, env = {}) {
+    this.child = spawn('pi',['--mode','rpc','--offline','--approve','--no-session','--no-context-files','--no-mcp','--no-extensions','-e',extension,'-e',provider,'--model','path-fixture/local'],{cwd:root, env:{...process.env,...env},stdio:['pipe','pipe','pipe']});
+    this.rows=[]; this.waiters=[]; this.stderr=''; this.buffer=''; this.sequence=0; this.confirm=true;
+    this.child.stderr.on('data', data => {this.stderr += data;});
+    this.child.stdout.on('data', data => { this.buffer += data; let i;
+      while ((i = this.buffer.indexOf('\n')) !== -1) {
+        const row = JSON.parse(this.buffer.slice(0,i)); this.buffer=this.buffer.slice(i+1);
+        this.rows.push(row);
+        if(row.type==='extension_ui_request' && row.method==='confirm') this.child.stdin.write(JSON.stringify({type:'extension_ui_response',id:row.id,confirmed:this.confirm})+'\n');
+        for(const w of [...this.waiters]) if(w.match(row)){this.waiters.splice(this.waiters.indexOf(w),1);w.resolve(row);}
+      }
+    });
+  }
+  wait(match, ms = 20000) {
+    const existing = this.rows.find(match); if(existing) return Promise.resolve(existing);
+    return new Promise((resolve,reject)=>{const w={match,resolve};this.waiters.push(w); const timer=setTimeout(()=>{this.waiters.splice(this.waiters.indexOf(w),1); reject(new Error(`RPC deadline: ${this.stderr}; ${JSON.stringify(this.rows.slice(-4))}`));},ms); w.resolve=row=>{clearTimeout(timer);resolve(row);};});
+  }
+  async send(type, fields = {}) {
+    const id = `request-${++this.sequence}`;
+    const result = this.wait(row=>row.type==='response' && row.id===id);
+    this.child.stdin.write(JSON.stringify({id,type,...fields})+'\n');
+    const row=await result; assert.equal(row.success,true,JSON.stringify(row)); return row;
+  }
+  async prompt(message) {
+    const before=this.rows.filter(r=>r.type==='agent_settled').length;
+    const result=await this.send('prompt',{message});
+    if(result.data.disposition==='started') await this.wait((r)=>r.type==='agent_settled' && this.rows.filter(x=>x.type==='agent_settled').length>before,30000);
+    return result;
+  }
+  async steps(steps){ const start=this.rows.length; await this.prompt('FIXTURE '+JSON.stringify(steps)); return this.rows.slice(start).filter(r=>r.type==='tool_execution_end' && r.toolName==='path_verification'); }
+  async close(){this.child.stdin.end(); await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.child.kill('SIGTERM');reject(new Error(`Pi did not exit: ${this.stderr}; ${JSON.stringify(this.rows.slice(-5))}`));},3000);this.child.once('exit',code=>{clearTimeout(timer); code===0?resolve():reject(new Error(`Pi exit ${code}: ${this.stderr}`));});});}
+}
+async function withRpc(checks, run, options={}) {
+  const root=fixture(checks,options.required);
+  const rpc=new Rpc(root,options.env);
+  try { await rpc.prompt('/verify-status'); writeFileSync(join(root,'src/checked.txt'),'changed'); await rpc.prompt('/verify-trust'); await run({root,rpc,receipts:()=>Object.values(state(root).receipts)}); }
+  finally { try {await rpc.close();} finally {rmSync(root,{force:true,recursive:true});} }
+}
+test('registered runner uses nested permission-aware bash, retains exit, reuses receipt and suppresses output',async()=>{
+  await withRpc([command('printf secret-credential; exit 0')],async({rpc,receipts,root})=>{
+    const key=keyFor(root);
+    const start=rpc.rows.length;
+    await rpc.prompt('/verify-status');
+    assert(rpc.rows.slice(start).some(r=>r.method==='notify' && r.message?.includes(key)));
+    const results=await rpc.steps([{action:'run',key},{action:'run',key}]);
+    assert.match(JSON.stringify(results.at(-1).result), /PASS cached/);
+    assert.equal(receipts()[0]?.state,'passed');
+    assert.equal(receipts()[0]?.exitCode,0);
+    assert(!JSON.stringify(receipts()).includes('secret-credential'));
+    assert(!JSON.stringify(results).includes('secret-credential'));
+    assert(rpc.rows.some(r=>r.type==='tool_execution_end' && r.toolName==='bash' && r.parentToolCallId));
+  });
+});
+function keyFor(root){const text=readFileSync(join(root,'.pi/verification-rules.json'),'utf8');const check=JSON.parse(text).rules[0].checks[0];return awaitKey(check.type==='skill' && !check.dependencies ? {...check,dependencies:[]} : check);}
+const awaitKey=check=>createHash('sha256').update(JSON.stringify(check)).digest('hex');
+test('exit status, timeout, cancellation and permission denial remain incomplete', async t=>{
+  for (const [name,shell,opts,reason] of [
+    ['exit','exit 7',{},'Exit 7'],
+    ['timeout','sleep 5',{timeout:1},'Timed out'],
+    ['denied','echo never-runs',{env:{PV_FIXTURE_BLOCK_BASH:'1'}},'No exit marker'],
+    ['cancel','sleep 20 & echo $! > .git/pv-child; wait',{},'Cancelled'],
+  ]) await t.test(name,async()=>{
+    await withRpc([command(shell,opts.timeout ?? 30)],async({rpc,root,receipts})=>{
+      const key=keyFor(root);
+      let aborted;
+      if(name==='cancel') {
+        const started=rpc.wait(r=>r.type==='tool_execution_start' && r.toolName==='bash');
+        aborted=started.then(()=>new Promise(resolve=>setTimeout(resolve,100))).then(()=>rpc.send('abort'));
+      }
+      const results=await rpc.steps([{action:'run',key}]);
+      await aborted;
+      assert.equal(receipts()[0].state,'failed',JSON.stringify(results));
+      assert.match(receipts()[0].reason, new RegExp(reason));
+      if(name==='exit') assert.equal(receipts()[0].exitCode,7);
+      if(name==='denied') assert(!rpc.rows.some(r=>r.type==='tool_execution_end' && r.toolName==='bash' && !r.isError));
+      if(name==='cancel') {
+        const pid=Number(readFileSync(join(root,'.git/pv-child'),'utf8'));
+        await new Promise(resolve=>setTimeout(resolve,100));
+        const status=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'}).stdout.trim();
+        assert(!status || status.startsWith('Z'),`child survived cancellation: ${status}`);
+      }
+    },opts);
+  });
+});
+test('timeout stops a spawned child process',async()=>{
+  await withRpc([command('sleep 20 & echo $! > .git/pv-child; wait',1)],async({rpc,root,receipts})=>{
+    await rpc.steps([{action:'run',key:keyFor(root)}]);
+    assert.equal(receipts()[0].reason,'Timed out');
+    const pid=Number(readFileSync(join(root,'.git/pv-child'),'utf8'));
+    await new Promise(resolve=>setTimeout(resolve,150));
+    const status=spawnSync('ps',['-o','stat=','-p',String(pid)],{encoding:'utf8'}).stdout.trim();
+    assert(!status || status.startsWith('Z'),`child survived timeout: ${status}`);
+  });
+});
+test('source changes during nested execution stale its receipt',async()=>{
+  await withRpc([command('sleep 0.5; printf done')],async({rpc,root,receipts})=>{
+    const started=rpc.wait(r=>r.type==='tool_execution_start' && r.toolName==='bash').then(()=>new Promise(resolve=>setTimeout(resolve,100))).then(()=>writeFileSync(join(root,'src/checked.txt'),'mid-run'));
+    await rpc.steps([{action:'run',key:keyFor(root)}]); await started;
+    assert.equal(receipts()[0].state,'stale');
+  });
+});
+test('skill requires successful structured preflight and postflight after runner',async()=>{
+  await withRpc([skill('printf fixture-runner')],async({rpc,root,receipts})=>{
+    const key=keyFor(root);
+    let results=await rpc.steps([{action:'run',key},{action:'postflight',key,evidence},{action:'preflight',key,evidence:{...evidence,gaps:['unsupported input']}},{action:'preflight',key,evidence:{...evidence,outcome:'FAILED'}},{action:'preflight',key,evidence}]);
+    assert.match(JSON.stringify(results[0].result),/preflight required/);
+    assert.match(JSON.stringify(results[1].result),/Machine runner must pass/);
+    assert.match(JSON.stringify(results[2].result),/Review reports gaps/);
+    assert.equal(receipts()[0]?.state,'blocked');
+    assert.equal(receipts()[0].reason,'Preflight agent-reported; runner pending');
+    results=await rpc.steps([{action:'run',key},{action:'postflight',key,evidence:{...evidence,outcome:'failed'}},{action:'postflight',key,evidence}]);
+    assert.match(JSON.stringify(results[1].result),/outcome must be passed/);
+    assert.equal(receipts()[0].state,'passed');
+    assert.equal(receipts()[0].evidence,'agent-reported');
+    assert(!JSON.stringify(receipts()).includes('fixture-runner'));
+  });
+});
+test('advisory failure does not gate completion; reset requires confirmation and clears receipts',async()=>{
+  await withRpc([command('exit 9')],async({rpc,root,receipts})=>{
+    await rpc.steps([{action:'run',key:keyFor(root)}]);
+    assert.equal(receipts()[0].state,'failed');
+    assert(rpc.rows.some(r=>r.type==='agent_settled'));
+    assert(rpc.rows.some(r=>r.method==='setStatus' && r.statusText?.includes('PASS')));
+  },{required:false});
+  await withRpc([command('true')],async({rpc,root,receipts})=>{
+    await rpc.steps([{action:'run',key:keyFor(root)}]); assert.equal(receipts()[0].state,'passed');
+    rpc.confirm=false;
+    await rpc.prompt('/verify-reset'); assert.equal(receipts()[0].state,'passed');
+    rpc.confirm=true;
+    await rpc.prompt('/verify-reset'); assert.deepEqual(receipts(),[]);
+    const notices=rpc.rows.filter(r=>r.method==='confirm' && r.title==='Reset verification?');
+    assert.equal(notices.length,2);
+  });
+});
+test('settlement bounds retries and states incomplete for required failures',async()=>{
+  await withRpc([command('exit 4')],async({rpc,root})=>{
+    const start=rpc.rows.length;
+    await rpc.steps([{action:'run',key:keyFor(root)}]);
+    const entries=rpc.rows.slice(start).filter(r=>r.type==='entry_appended' && r.entry?.customType==='path-verification');
+    assert.equal(entries.filter(r=>r.entry.content.includes('no further automatic retry')).length,1);
+    assert.equal(entries.filter(r=>r.entry.content.startsWith('Verification incomplete. Attempt')).length,1);
+    assert.equal(rpc.rows.slice(start).filter(r=>r.type==='agent_settled').length,1);
+  });
+});
+test('new worktree policy weakening blocks, and secondary trust targets selected worktree',async()=>{
+  const root=fixture([command('true')]); const rpc=new Rpc(root); const other=join(root,'other');
+  try {
+    await rpc.prompt('/verify-status');
+    git(root,'worktree','add','-qb','other',other);
+    writeFileSync(join(other,'src/checked.txt'),'changed elsewhere');
+    const original=readFileSync(join(other,'.pi/verification-rules.json'),'utf8');
+    writeFileSync(join(other,'.pi/verification-rules.json'),JSON.stringify({version:1,rules:[]}));
+    const discovered=rpc.rows.length;
+    await rpc.prompt('/verify-status');
+    assert(rpc.rows.slice(discovered).some(r=>r.method==='notify' && r.message?.includes('not explicitly trusted')));
+    assert(rpc.rows.slice(discovered).some(r=>r.method==='setStatus' && r.statusText?.includes('BLOCK')));
+    writeFileSync(join(other,'.pi/verification-rules.json'),original);
+    await rpc.prompt('/verify-trust '+other);
+    const trusted=await rpc.prompt('/verify-status');
+    assert(trusted.data.disposition==='handled');
+    assert(rpc.rows.some(r=>r.method==='notify' && r.message?.includes('REQUIRED PENDING')));
+    await rpc.steps([{action:'run',key:keyFor(other),worktree:other}]);
+    assert.equal(Object.values(state(other).receipts)[0]?.state,'passed');
+    assert.deepEqual(state(root).receipts,{});
+    writeFileSync(join(other,'.pi/verification-rules.json'),JSON.stringify({version:1,rules:[]}));
+    const index=rpc.rows.length;
+    await rpc.prompt('/verify-status');
+    assert(rpc.rows.slice(index).some(r=>r.method==='setStatus' && r.statusText?.includes('BLOCK')));
+    assert(rpc.rows.slice(index).some(r=>r.method==='notify' && r.message?.includes('not explicitly trusted')));
+    const start=rpc.rows.length;
+    await rpc.prompt('FIXTURE []');
+    assert(rpc.rows.slice(start).some(r=>r.type==='message_end' && r.message?.customType==='path-verification' && r.message.content.includes('Verification incomplete')));
+  } finally {await rpc.close(); rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
+});
+test('minimal skill config is valid but blocks without runner',async()=>{
+  await withRpc([{type:'skill',name:'fixture'}],async({rpc,root,receipts})=>{
+    const row=await rpc.steps([{action:'run',key:keyFor(root)}]);
+    assert.match(JSON.stringify(row),/missing deterministic runner/,JSON.stringify(rpc.rows.filter(r=>r.method==='notify')));
+    assert.deepEqual(receipts(),[]);
+  });
+});

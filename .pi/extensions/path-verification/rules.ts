@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 export type Check =
   | { type: 'command'; command: string; cwd: string; timeoutSeconds: number }
-  | { type: 'skill'; name: string; runner: { command: string; cwd: string; timeoutSeconds: number }; dependencies: string[] };
+  | { type: 'skill'; name: string; runner?: { command: string; cwd: string; timeoutSeconds: number }; dependencies: string[] };
 export type Rule = { id: string; paths: string[]; exclude: string[]; inputs: string[]; required: boolean; checks: Check[] };
 export type Rules = { version: 1; rules: Rule[] };
 const object = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -57,10 +57,10 @@ export function parseRules(value: unknown): Rules {
         return { type: 'command', ...runner({command:check.command,cwd:check.cwd,timeoutSeconds:check.timeoutSeconds}, pos) };
       }
       if (check.type === 'skill') {
-        fields(check, ['type', 'name', 'runner', 'dependencies'], ['type', 'name', 'runner', 'dependencies'], pos);
+        fields(check, ['type', 'name', 'runner', 'dependencies'], ['type', 'name'], pos);
         const name = text(check.name, `${pos}.name`);
         if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) throw new Error(`${pos}: invalid skill name`);
-        return { type: 'skill', name, runner: runner(check.runner, `${pos}.runner`), dependencies: globs(check.dependencies, `${pos}.dependencies`, true) };
+        return { type: 'skill', name, ...(check.runner === undefined ? {} : { runner: runner(check.runner, `${pos}.runner`) }), dependencies: globs(check.dependencies ?? [], `${pos}.dependencies`) };
       }
       throw new Error(`${pos}: unknown check type`);
     });
