@@ -11,7 +11,7 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
   return route.continue();
  });
  await page.route('**/api/me', route => route.fulfill({ json: { id: first, email: 'fixture@example.test', name: 'Fixture' } }));
- await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['mapped_acres', 'soil_septic', 'delinquent_total', 'zoning_district', 'road_distance', 'flood_unknown'] } }));
+ await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['mapped_acres', 'vacancy_tier', 'soil_septic', 'delinquent_total', 'zoning_district', 'road_distance', 'flood_unknown'] } }));
  const requested: string[] = [];
  const externalRequests: string[] = [];
  page.on('request', request => { if (['property.spatialest.com', 'unionnc.devnetwedge.com', 'earth.google.com'].includes(new URL(request.url()).hostname)) externalRequests.push(request.url()); });
@@ -26,7 +26,7 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
   }
   if (url.pathname.endsWith('/soil')) return route.fulfill({ json: { available: false, reason: 'no published assessment' } });
   if (url.pathname.endsWith('/tax')) return route.fulfill({ json: { bills: [], delinquent_balances: [], reported_delinquent_total: null, pipeline: [], foreclosure_cases: [], note: 'Missing evidence is not a verified zero or a payoff quote' } });
-  if (url.pathname.endsWith('/vacancy')) return route.fulfill({ json: { available: false, tier: 'unknown', reason: 'validated_evidence_not_published' } });
+  if (url.pathname.endsWith('/vacancy')) return route.fulfill({ json: { available: true, dwelling_reported: false, footprint_count: 1, footprint_area_sqft: 450, tier: 'review', facts: { building_value: 12500 } } });
   if (url.pathname.endsWith('/zoning')) return route.fulfill({ json: { available: false, freshness: { stale: true, reasons: ['source_unavailable'], source_fetched_at: null, refresh_failed_at: null } } });
   if (url.pathname.endsWith('/roads')) return route.fulfill({ status: 503, body: 'Unavailable' });
   if (url.pathname.endsWith('/flood')) return route.fulfill({ json: { status: 'no_release', release: null, parcel_number: 'FIRST' } });
@@ -52,6 +52,12 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
  const panel = page.getByRole('region', { name: 'Parcel evidence' });
  await expect(panel).toContainText('00123450 · Site address: Fixture Way');
  await expect(panel.getByRole('link', { name: 'Open satellite view' })).toHaveCount(0);
+ const screening = panel.getByRole('heading', { name: 'Vacancy screening' }).locator('..');
+ await expect(screening).toContainText('No reported dwelling');
+ await expect(screening).toContainText('450 sq ft');
+ await expect(screening).toContainText('$12,500.00');
+ await expect(screening).toContainText('Mapped footprints1');
+ await screening.screenshot({ path: testInfo.outputPath('dwelling-evidence.png') });
  const evidenceRequests = requested.filter(path => path.startsWith('/api/v1/parcels/') && path.includes(first)).length;
  await panel.getByRole('tab', { name: 'Research' }).focus();
  await page.keyboard.press('Enter');
