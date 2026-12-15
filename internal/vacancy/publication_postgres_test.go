@@ -17,6 +17,7 @@ import (
 )
 
 func TestPublicationAndGenerationInvalidation(t *testing.T) {
+	t.Setenv("VACANCY_SOURCE_POLICY_PATH", "testdata/source_policy.json")
 	ctx := context.Background()
 	dsn := os.Getenv("API_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -528,11 +529,11 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err := weak.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := Publish(ctx, pool); err == nil {
-		t.Fatal("weak approval republished")
+	if err := Publish(ctx, pool); err != nil {
+		t.Fatal("machine revalidation of weak approval: ", err)
 	}
-	if got := request("/api/v1/parcels/" + formerID + "/vacancy"); got["tier"] != "unknown" || got["available"] != false {
-		t.Fatalf("weak approval still public: %v", got)
+	if got := request("/api/v1/parcels/" + formerID + "/vacancy"); got["tier"] != "strong_candidate" || got["available"] != true {
+		t.Fatalf("weak approval not replaced by policy validation: %v", got)
 	}
 	checkAssessmentParcelLockOrder(t, pool)
 }

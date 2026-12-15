@@ -1,0 +1,34 @@
+[
+  {
+    "source": "union_structures_171",
+    "version": 1,
+    "source_url": "https://example.test/171/query",
+    "source_as_of": "2026-01-01",
+    "valid_from": "2026-01-01T00:00:00Z",
+    "valid_until": "2030-01-01T00:00:00Z",
+    "coverage_evidence": "Fixture contract explicitly declares all Union County structures",
+    "coverage_reference": "https://example.test/structures-coverage",
+    "terms_evidence": "Fixture contract explicitly permits this data use",
+    "terms_reference": "https://example.test/structures-terms",
+    "snapshot_evidence": "Fixture contract dates this complete source snapshot",
+    "snapshot_reference": "https://example.test/structures-snapshot",
+    "status_evidence": "Fixture contract defines existing as current and retired as not current",
+    "current_statuses": ["existing"],
+    "other_statuses": ["retired"]
+  },
+  {
+    "source": "union_assessed_value_0",
+    "version": 1,
+    "source_url": "https://example.test/0/query",
+    "source_as_of": "2026-01-01",
+    "valid_from": "2026-01-01T00:00:00Z",
+    "valid_until": "2030-01-01T00:00:00Z",
+    "coverage_evidence": "Fixture contract explicitly declares all Union County assessments",
+    "coverage_reference": "https://example.test/assessment-coverage",
+    "terms_evidence": "Fixture contract explicitly permits this data use",
+    "terms_reference": "https://example.test/assessment-terms",
+    "snapshot_evidence": "Fixture contract dates this complete source snapshot",
+    "snapshot_reference": "https://example.test/assessment-snapshot",
+    "effective_av_year": 2026
+  }
+]

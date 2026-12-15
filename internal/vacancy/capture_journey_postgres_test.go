@@ -54,6 +54,7 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 			`DELETE FROM parcel_evidence_current WHERE source_parcel_id='capture-test'`,
 			`DELETE FROM parcels WHERE source_parcel_id='capture-test'`,
 			`DELETE FROM parcel_evidence_observations WHERE artifact_id='capture-test-parcel'`,
+			`TRUNCATE vacancy_source_policy CASCADE`,
 		} {
 			if _, err := pool.Exec(ctx, sql); err != nil {
 				t.Errorf("cleanup %s: %v", sql, err)
@@ -125,6 +126,17 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	defer server.Close()
+	policy, err := os.ReadFile("testdata/source_policy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policyText := strings.ReplaceAll(string(policy), "https://example.test/171/query", server.URL+"/server/rest/services/OperationalLayers/MapServer/171/query")
+	policyText = strings.ReplaceAll(policyText, "https://example.test/0/query", server.URL+"/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query")
+	policyPath := filepath.Join(t.TempDir(), "policy.json")
+	if err = os.WriteFile(policyPath, []byte(policyText), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VACANCY_SOURCE_POLICY_PATH", policyPath)
 	dir := filepath.Join(t.TempDir(), "private")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -233,18 +245,13 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 			}
 		}
 		run()
+		var reason string
+		if err = pool.QueryRow(ctx, `SELECT reason FROM vacancy_validation_result WHERE capture_id=$1::uuid ORDER BY id DESC LIMIT 1`, capture).Scan(&reason); err != nil || reason != "superseded_before_validation" {
+			t.Fatalf("previous capture %s: %q, %v", capture, reason, err)
+		}
 		var distinct, validated int
 		if err = pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE v.generation_id IS NOT NULL) FROM vacancy_live_generations g LEFT JOIN vacancy_live_validation v ON v.generation_id=g.id WHERE g.source_name=$1`, sourceName).Scan(&distinct, &validated); err != nil || distinct != 2 || validated != 1 {
 			t.Fatalf("repeat generation=%d validated=%d: %v", distinct, validated, err)
-		}
-		// The latest repeat is not admitted by the earlier review.
-		if err = Publish(ctx, pool); err == nil {
-			t.Fatal("published after unreviewed repeat")
-		}
-		if _, err = pool.Exec(ctx, `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,status_evidence,current_statuses,effective_av_year)
- SELECT g.id,g.capture_id,g.source_name,g.normalized_sha256,$2,'repeat fixture terms reviewed','repeat fixture coverage reviewed','repeat fixture count checked','repeat fixture snapshot reviewed',current_date,$3,$4,$5
- FROM vacancy_live_generations g WHERE g.source_name=$1 AND g.capture_id=(SELECT capture_id FROM vacancy_latest_observations WHERE source_name=g.source_name)`, sourceName, sourceURL, status, statuses, year); err != nil {
-			t.Fatal(err)
 		}
 	}
 	if err = Publish(ctx, pool); err != nil {

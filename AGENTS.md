@@ -14,6 +14,7 @@ You are a principal engineer.
 - When the operator assigns work through the merge-ready gate, continue after an incomplete check. Resolve each check or state the specific decision or access that prevents more work. Do not treat an incomplete check as the end of the task.
 
 ## Rules
+- Run source validation automatically and retain machine-readable evidence for each capture. Source validation must not require human review, manual approval records, or direct database edits for routine ingestion and publication. Keep unresolved evidence unknown and report the failed check. Separate source validation from permissions for live requests or infrastructure changes.
 + When corrected, propose and edit to this AGENTS.md so the same mistake does not reocur.
 - When a user explicitly scopes a delivery boundary, proceed within it without redundant confirmation. Ask only if new evidence conflicts with that boundary.
 - The buyer writes handwritten notes outside the application. Lead tracking means a personal scratchpad, explicit lead states, and follow-up reminders to the buyer—not AI outreach, mailing preparation/exports, campaigns, or owner-facing message delivery. Do not add those features without explicit operator authorization.

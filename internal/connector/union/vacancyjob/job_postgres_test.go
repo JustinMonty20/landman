@@ -434,6 +434,11 @@ func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
 	if query(`SELECT count(*) FROM vacancy_live_generations WHERE capture_id='`+retryID+`'::uuid AND validation_note='bounded numeric-range assessment observation; county snapshot, query support, coverage and effective year unverified'`) != 1 {
 		t.Fatal("offline retry lost partition provenance")
 	}
+	var outcome string
+	if err := pool.QueryRow(ctx, `SELECT reason FROM vacancy_validation_result
+ WHERE capture_id=$1::uuid ORDER BY id DESC LIMIT 1`, retryID).Scan(&outcome); err != nil || outcome != "non_current_capture" {
+		t.Fatalf("offline retry validation outcome %q: %v", outcome, err)
+	}
 	var acceptedAfterRetry string
 	if err := pool.QueryRow(ctx, `SELECT capture_id::text FROM vacancy_latest_observations WHERE source_name='union_assessed_value_0'`).Scan(&acceptedAfterRetry); err != nil {
 		t.Fatal(err)
