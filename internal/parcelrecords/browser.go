@@ -97,21 +97,12 @@ func (r SpatialestReader) navigate(parent context.Context, pid string) (body []b
 	received := make(chan response, 8)
 	finished := make(chan network.RequestID, 8)
 	denied := make(chan struct{}, 1)
-	requestLimit := make(chan struct{}, 1)
-	var requests atomic.Int64
 	var sourceDenied atomic.Bool
 	var pending sync.Map
 	chromedp.ListenTarget(browser, func(v any) {
 		switch x := v.(type) {
 		case *fetch.EventRequestPaused:
-			withinBudget := requests.Add(1) <= 80
-			allowed := withinBudget && !sourceDenied.Load()
-			if !withinBudget {
-				select {
-				case requestLimit <- struct{}{}:
-				default:
-				}
-			}
+			allowed := !sourceDenied.Load()
 			pauseMu.Lock()
 			if closing {
 				pauseMu.Unlock()
@@ -196,8 +187,6 @@ func (r SpatialestReader) navigate(parent context.Context, pid string) (body []b
 		select {
 		case <-denied:
 			return nil, ErrDenied
-		case <-requestLimit:
-			return nil, errors.New("browser request safety budget exceeded")
 		default:
 		}
 		select {

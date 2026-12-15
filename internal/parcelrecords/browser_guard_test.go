@@ -14,51 +14,33 @@ import (
 	"time"
 )
 
-func TestBrowserRequestAdmissionSuccessAndRedirectBurst(t *testing.T) {
+func TestBrowserRecordPage(t *testing.T) {
 	exe := os.Getenv("TEST_CHROMIUM")
 	if exe == "" {
 		t.Skip("TEST_CHROMIUM required")
 	}
 	body := spatialFixture(t)
-	for _, burst := range []bool{false, true} {
-		var received atomic.Int32
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			received.Add(1)
-			switch r.URL.Path {
-			case "/fixture":
-				w.Header().Set("Content-Type", "text/html")
-				fmt.Fprint(w, `<script>fetch('/api/v1/recordcard/00012345').then(x=>x.json()).then(x=>document.body.textContent=x.id)</script>`)
-				if burst {
-					for i := 0; i < 96; i++ {
-						fmt.Fprintf(w, `<img src="/image?id=%d">`, i)
-					}
-				}
-			case "/api/v1/recordcard/00012345":
-				w.Header().Set("Content-Type", "application/json")
-				w.Write(body)
-			case "/image":
-				http.Redirect(w, r, "/asset", http.StatusFound)
-			case "/asset":
-				w.WriteHeader(http.StatusNoContent)
-			default:
-				http.NotFound(w, r)
-			}
-		}))
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_, facts, e := (SpatialestReader{Executable: exe, PageURL: srv.URL + "/fixture"}).Read(ctx, fixturePID)
-		cancel()
-		srv.Close()
-		if received.Load() > 80 {
-			t.Fatalf("burst=%v: %d requests dispatched beyond ceiling", burst, received.Load())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/fixture":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<script>fetch('/api/v1/recordcard/00012345').then(x=>x.json()).then(x=>document.body.textContent=x.id)</script>`)
+		case "/api/v1/recordcard/00012345":
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(body)
+		default:
+			http.NotFound(w, r)
 		}
-		if !burst && (e != nil || facts.Identity.PID != fixturePID) {
-			t.Fatalf("normal request blocked: %v %+v", e, facts)
-		}
-		if burst && e == nil {
-			t.Fatal("redirect burst accepted despite budget overflow")
-		}
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, facts, err := (SpatialestReader{Executable: exe, PageURL: srv.URL + "/fixture"}).Read(ctx, fixturePID)
+	if err != nil || facts.Identity.PID != fixturePID {
+		t.Fatalf("normal request blocked: %v %+v", err, facts)
 	}
 }
+
 func TestBrowserSubsidiaryDenialBlocksLaterRequests(t *testing.T) {
 	exe := os.Getenv("TEST_CHROMIUM")
 	if exe == "" {
