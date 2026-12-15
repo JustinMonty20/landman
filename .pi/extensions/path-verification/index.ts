@@ -71,10 +71,12 @@ export default function (pi: ExtensionAPI) {
     primary.baselines ??= {};
     primary.baselineConfigs ??= {};
     for (const root of all) if (root !== thisRoot) {
+      const saved = load(root, session);
+      if (primary.baselines[root] && !primary.baselineConfigs[root] && !saved) throw new Error('Saved secondary baseline lacks original policy identity: ' + root);
       const base = primary.baselines[root] ?? capture(root);
       primary.baselines[root] = base;
-      primary.baselineConfigs[root] ??= digest(config(root));
-      roots.set(root, load(root, session) ?? newState(base, primary.baselineConfigs[root]));
+      primary.baselineConfigs[root] ??= saved?.originalConfig ?? digest(config(root));
+      roots.set(root, saved ?? newState(base, primary.baselineConfigs[root]));
     }
     primary.knownRoots = [...new Set([...(primary.knownRoots ?? []), ...all])];
     save(thisRoot, session, primary);
@@ -147,6 +149,10 @@ export default function (pi: ExtensionAPI) {
     return lines.join('\n') || 'NOT APPLICABLE: no matching changes';
   }
   function refresh(ctx: ExtensionContext) {
+    if (!initialized && fault) {
+      if (ctx.hasUI) ctx.ui.setStatus('path-verification', 'verify BLOCK (baseline error)');
+      return [];
+    }
     try {
       fault = '';
       const snapshots = inspect(ctx);

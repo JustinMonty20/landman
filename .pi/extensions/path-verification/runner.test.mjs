@@ -387,3 +387,20 @@ const restarted=rpc.rows.length;await rpc.prompt('/verify-status');
 assert(rpc.rows.slice(restarted).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
 }finally{await rpc.close();rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
 });
+test('legacy saved secondary baseline without policy identity fails closed on resume',async()=>{
+const root=fixture([command('true')]);const other=root+'-other';git(root,'worktree','add','-qb','other',other);
+let rpc=new Rpc(root,{},true);
+try {
+await rpc.prompt('/verify-status');await rpc.close();
+const dir=git(root,'rev-parse','--path-format=absolute','--git-dir')+'/pi-path-verification';
+const file=join(dir,readdirSync(dir).find(name=>name.endsWith('.json')));
+const previous=JSON.parse(readFileSync(file,'utf8'));delete previous.baselineConfigs;
+writeFileSync(file,JSON.stringify(previous));
+writeFileSync(join(other,'src/checked.txt'),'changed');
+writeFileSync(join(other,'.pi/verification-rules.json'),JSON.stringify({version:1,rules:[]}));
+rpc=new Rpc(root,{},true);
+const start=rpc.rows.length;await rpc.prompt('/verify-status');
+assert(rpc.rows.slice(start).some(r=>r.method==='setStatus'&&r.statusText?.includes('BLOCK')));
+assert(rpc.rows.slice(start).some(r=>r.method==='notify'&&r.message?.includes('lacks original policy identity')));
+}finally{await rpc.close();rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
+});
