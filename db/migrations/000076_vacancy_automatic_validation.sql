@@ -56,7 +56,11 @@ CREATE FUNCTION vacancy_track_capture() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
   INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,accepted,reason)
-  VALUES (NEW.source_name,NEW.id,NEW.capture_id,NEW.normalized_sha256,false,'pending_validation');
+  SELECT NEW.source_name,NEW.id,NEW.capture_id,NEW.normalized_sha256,false,
+   CASE WHEN EXISTS (SELECT 1 FROM vacancy_latest_observations h
+                     WHERE h.source_name=NEW.source_name AND h.capture_id=NEW.capture_id)
+        THEN 'pending_validation' ELSE 'non_current_capture' END
+  WHERE NOT EXISTS (SELECT 1 FROM vacancy_validation_result WHERE generation_id=NEW.id);
   RETURN NEW;
  END IF;
  INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,accepted,reason)
@@ -66,14 +70,15 @@ BEGIN
  RETURN NEW;
 END $$;
 -- +goose StatementEnd
-CREATE TRIGGER vacancy_pending_capture_trigger AFTER INSERT ON vacancy_live_generations
-FOR EACH ROW EXECUTE FUNCTION vacancy_track_capture();
+-- Check the final live head, regardless of insert order in the capture transaction.
+CREATE CONSTRAINT TRIGGER vacancy_pending_capture_trigger AFTER INSERT ON vacancy_live_generations
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION vacancy_track_capture();
 CREATE TRIGGER vacancy_track_capture_trigger AFTER UPDATE OF capture_id ON vacancy_latest_observations
 FOR EACH ROW WHEN (OLD.capture_id IS DISTINCT FROM NEW.capture_id) EXECUTE FUNCTION vacancy_track_capture();
 
 INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,accepted,reason)
 SELECT g.source_name,g.id,g.capture_id,g.normalized_sha256,false,
- CASE WHEN h.capture_id IS NULL THEN 'superseded_before_validation' ELSE 'pending_validation' END
+ CASE WHEN h.capture_id IS NULL THEN 'non_current_capture' ELSE 'pending_validation' END
 FROM vacancy_live_generations g LEFT JOIN vacancy_latest_observations h ON h.capture_id=g.capture_id;
 
 -- The latest result for this generation and policy supersedes any earlier acceptance.
