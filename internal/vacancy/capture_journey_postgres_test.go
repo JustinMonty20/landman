@@ -245,6 +245,10 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 			}
 		}
 		run()
+		var reason string
+		if err = pool.QueryRow(ctx, `SELECT reason FROM vacancy_validation_result WHERE capture_id=$1::uuid ORDER BY id DESC LIMIT 1`, capture).Scan(&reason); err != nil || reason != "superseded_before_validation" {
+			t.Fatalf("previous capture %s: %q, %v", capture, reason, err)
+		}
 		var distinct, validated int
 		if err = pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE v.generation_id IS NOT NULL) FROM vacancy_live_generations g LEFT JOIN vacancy_live_validation v ON v.generation_id=g.id WHERE g.source_name=$1`, sourceName).Scan(&distinct, &validated); err != nil || distinct != 2 || validated != 1 {
 			t.Fatalf("repeat generation=%d validated=%d: %v", distinct, validated, err)

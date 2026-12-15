@@ -65,6 +65,10 @@ func TestAutomaticValidationAndReplayFence(t *testing.T) {
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
+	var pending int
+	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_validation_result r JOIN vacancy_latest_observations h ON h.capture_id=r.capture_id WHERE r.reason='pending_validation'`).Scan(&pending); err != nil || pending != 2 {
+		t.Fatalf("pending captures %d: %v", pending, err)
+	}
 	if err = Publish(ctx, pool); err == nil || !strings.Contains(err.Error(), "VACANCY_SOURCE_POLICY_PATH") {
 		t.Fatalf("missing policy file: %v", err)
 	}
@@ -75,8 +79,12 @@ func TestAutomaticValidationAndReplayFence(t *testing.T) {
 	if err = Publish(ctx, pool); err == nil || !strings.Contains(err.Error(), "unmapped or missing status") {
 		t.Fatalf("status refusal: %v", err)
 	}
+	var siblingValid bool
+	if err = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE source_name='union_assessed_value_0')`).Scan(&siblingValid); err != nil || !siblingValid {
+		t.Fatalf("structure refusal lost the assessment result: %v", err)
+	}
 	var rejected int
-	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_validation_result WHERE source_name='union_structures_171' AND NOT accepted`).Scan(&rejected); err != nil || rejected == 0 {
+	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_validation_result WHERE source_name='union_structures_171' AND NOT accepted AND reason LIKE '%unmapped%'`).Scan(&rejected); err != nil || rejected == 0 {
 		t.Fatalf("lost refusal audit: %d %v", rejected, err)
 	}
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_structures SET status='existing' WHERE pin='auto-vacancy-test-b'`); err != nil {
@@ -97,6 +105,9 @@ func TestAutomaticValidationAndReplayFence(t *testing.T) {
 	if err = Publish(ctx, pool); err == nil || !strings.Contains(err.Error(), "no AV rows") {
 		t.Fatalf("unobserved AV year admitted: %v", err)
 	}
+	if err = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE source_name='union_structures_171')`).Scan(&siblingValid); err != nil || !siblingValid {
+		t.Fatalf("assessment refusal lost the structures result: %v", err)
+	}
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_assessments SET parcel_year=2026 WHERE generation_id=(SELECT id FROM vacancy_live_generations WHERE source_name='union_assessed_value_0' AND capture_id=(SELECT capture_id FROM vacancy_latest_observations WHERE source_name='union_assessed_value_0'))`); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +118,7 @@ func TestAutomaticValidationAndReplayFence(t *testing.T) {
 	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_assessments WHERE structure_generation IN (SELECT generation_id FROM vacancy_live_validation WHERE machine_policy_id IS NOT NULL)`).Scan(&assessments); err != nil || assessments < 3 {
 		t.Fatalf("assessments %d: %v", assessments, err)
 	}
-	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_validation_result r JOIN vacancy_latest_observations h ON h.capture_id=r.capture_id WHERE r.accepted`).Scan(&admissions); err != nil || admissions != 2 {
+	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_validation_result r JOIN vacancy_latest_observations h ON h.capture_id=r.capture_id WHERE r.accepted`).Scan(&admissions); err != nil || admissions != 3 {
 		t.Fatalf("admissions %d: %v", admissions, err)
 	}
 	if err = Publish(ctx, pool); err != nil {
@@ -129,6 +140,25 @@ func TestAutomaticValidationAndReplayFence(t *testing.T) {
 		if err = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE source_name='union_structures_171')`).Scan(&current); err != nil || current != wantCurrent {
 			t.Fatalf("after %s: current=%t, error=%v", status, current, err)
 		}
+	}
+	migration, err := os.ReadFile("../../db/migrations/000076_vacancy_automatic_validation.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, down, ok := strings.Cut(string(migration), "-- +goose Down")
+	if !ok {
+		t.Fatal("missing downgrade")
+	}
+	downgrade, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = downgrade.Exec(ctx, down)
+	if rollbackErr := downgrade.Rollback(ctx); rollbackErr != nil {
+		t.Fatal(rollbackErr)
+	}
+	if err == nil || !strings.Contains(err.Error(), "cannot downgrade after automatic vacancy policy installation") {
+		t.Fatalf("downgrade could expose unchecked tiers: %v", err)
 	}
 	policyData, err := os.ReadFile("testdata/source_policy.json")
 	if err != nil {

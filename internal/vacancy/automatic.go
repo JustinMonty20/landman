@@ -18,9 +18,32 @@ type validationResult struct {
 	policyVersion                     int
 }
 
+func checkSource(ctx context.Context, pool *pgxpool.Pool, policy sourcePolicy) error {
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return fmt.Errorf("begin %s validation: %w", policy.Source, err)
+	}
+	defer tx.Rollback(ctx)
+	result, err := validateAndAdmit(ctx, tx, policy.Source)
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		if auditErr := recordValidationFailure(ctx, pool, result, err); auditErr != nil {
+			return errors.Join(err, fmt.Errorf("store %s refusal: %w", policy.Source, auditErr))
+		}
+		return err
+	}
+	if result.policyVersion != policy.Version {
+		return fmt.Errorf("%s: policy changed during validation", policy.Source)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit %s validation: %w", policy.Source, err)
+	}
+	return nil
+}
+
 // validateAndAdmit checks retained capture evidence against the source policy.
 // It can replace an obsolete validation, remove dependent tiers and record acceptance
-// in the publication transaction.
+// in the source transaction.
 func validateAndAdmit(ctx context.Context, tx pgx.Tx, source string) (validationResult, error) {
 	r := validationResult{source: source}
 	var retrieved, from, until time.Time

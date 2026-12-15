@@ -17,7 +17,7 @@ New live captures use `assessment-statistics-v2`: retain bounded HTTP response b
 
 ## Automatic validation
 
-Migration 76 adds source policies and validation results. Upgrade the API and the ingestion executable together. Stop old publishers before the upgrade. Retain the source captures. Previous manual approvals do not qualify a capture for automatic publication.
+Migration 76 adds source policies and validation results. Upgrade the API and the ingestion executable together. Stop old publishers before the upgrade. Retain the source captures. Previous manual approvals do not qualify a capture for automatic publication. After the first policy installation, the migration rejects a downgrade. Older readers cannot enforce validation refusals.
 
 The `union.gis.vacancy_assessments` job validates both stored sources before it calculates tiers. It does not contact the county. The job has no schedule. The aggregate import does not run it. No person needs to approve a capture or edit a database row.
 
@@ -39,7 +39,7 @@ No production policy is included. The observed 2027 field alone does not establi
 
 ### Results
 
-The job commits the policy versions before it checks the captures. A newer policy or an expired interval hides earlier tiers. A refusal for a previously accepted capture also hides its tiers. If a corrected replay changes an accepted normalized hash, the job requires a fresh capture. An unchanged repeat does not need new approval.
+The job commits the policy versions before it checks the captures. It stores each result separately. One source failure does not erase the other result. New captures start with `pending_validation`. If a newer capture replaces an unchecked capture, the database records `superseded_before_validation`. The job publishes tiers only when both current captures pass. A newer policy or an expired interval hides earlier tiers. A refusal for a previously accepted capture also hides its tiers. If a corrected replay changes an accepted normalized hash, the job requires a fresh capture. An unchanged repeat does not need new approval.
 
 The job reports file and policy errors before it checks individual captures. For capture checks, inspect `vacancy_validation_result` for the source, capture, generation, policy and reason. The job checks the current normalized data and retained capture evidence. If the required checks fail, the job cannot publish new tiers. Correct the failed input and repeat the job. Do not insert approval rows.
 

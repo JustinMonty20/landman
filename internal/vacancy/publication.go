@@ -3,7 +3,6 @@ package vacancy
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,7 +11,7 @@ import (
 const AssessmentJobID = "union.gis.vacancy_assessments"
 
 // Publish commits new policies first. They can hide old tiers even if validation fails.
-// Successful checks and tiers commit together. Refusals are recorded after rollback.
+// Each source keeps its result independently. Tier publication requires both current results.
 func Publish(ctx context.Context, pool *pgxpool.Pool) error {
 	policies, err := loadPolicies()
 	if err != nil {
@@ -29,21 +28,20 @@ func Publish(ctx context.Context, pool *pgxpool.Pool) error {
 	if err = policyTx.Commit(ctx); err != nil {
 		return err
 	}
+	var failures error
+	for _, policy := range policies {
+		if err := checkSource(ctx, pool, policy); err != nil {
+			failures = errors.Join(failures, err)
+		}
+	}
+	if failures != nil {
+		return failures
+	}
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	for _, source := range []string{"union_structures_171", "union_assessed_value_0"} {
-		result, validationErr := validateAndAdmit(ctx, tx, source)
-		if validationErr != nil {
-			_ = tx.Rollback(ctx)
-			if auditErr := recordValidationFailure(ctx, pool, result, validationErr); auditErr != nil {
-				return errors.Join(validationErr, fmt.Errorf("store validation refusal: %w", auditErr))
-			}
-			return validationErr
-		}
-	}
 	var structures, values string
 	var year int
 	err = tx.QueryRow(ctx, `SELECT s.generation_id::text,a.generation_id::text,a.effective_av_year

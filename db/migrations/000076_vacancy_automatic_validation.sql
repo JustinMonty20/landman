@@ -48,6 +48,34 @@ CREATE INDEX vacancy_result_lookup ON vacancy_validation_result(generation_id,po
 CREATE TRIGGER vacancy_result_revision_lock BEFORE INSERT ON vacancy_validation_result FOR EACH STATEMENT EXECUTE FUNCTION lock_vacancy_source_revision();
 CREATE TRIGGER vacancy_result_revision_bump AFTER INSERT ON vacancy_validation_result REFERENCING NEW TABLE AS inserted FOR EACH STATEMENT EXECUTE FUNCTION bump_vacancy_validation_revision();
 
+CREATE INDEX vacancy_result_capture ON vacancy_validation_result(capture_id);
+
+-- New captures can supersede a source before the assessment job runs.
+-- +goose StatementBegin
+CREATE FUNCTION vacancy_track_capture() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP='INSERT' THEN
+  INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,accepted,reason)
+  VALUES (NEW.source_name,NEW.id,NEW.capture_id,NEW.normalized_sha256,false,'pending_validation');
+  RETURN NEW;
+ END IF;
+ INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,accepted,reason)
+ SELECT OLD.source_name,g.id,OLD.capture_id,g.normalized_sha256,false,'superseded_before_validation'
+ FROM vacancy_live_generations g WHERE g.capture_id=OLD.capture_id
+  AND NOT EXISTS (SELECT 1 FROM vacancy_validation_result WHERE capture_id=OLD.capture_id AND reason<>'pending_validation');
+ RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER vacancy_pending_capture_trigger AFTER INSERT ON vacancy_live_generations
+FOR EACH ROW EXECUTE FUNCTION vacancy_track_capture();
+CREATE TRIGGER vacancy_track_capture_trigger AFTER UPDATE OF capture_id ON vacancy_latest_observations
+FOR EACH ROW WHEN (OLD.capture_id IS DISTINCT FROM NEW.capture_id) EXECUTE FUNCTION vacancy_track_capture();
+
+INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,accepted,reason)
+SELECT g.source_name,g.id,g.capture_id,g.normalized_sha256,false,
+ CASE WHEN h.capture_id IS NULL THEN 'superseded_before_validation' ELSE 'pending_validation' END
+FROM vacancy_live_generations g LEFT JOIN vacancy_latest_observations h ON h.capture_id=g.capture_id;
+
 -- The latest result for this generation and policy supersedes any earlier acceptance.
 CREATE VIEW vacancy_current_validation AS
 SELECT v.* FROM vacancy_live_validation v
@@ -60,6 +88,17 @@ WHERE p.id=(SELECT id FROM vacancy_source_policy WHERE source_name=v.source_name
       FROM vacancy_validation_result r WHERE r.generation_id=v.generation_id AND r.policy_id=p.id
       ORDER BY r.id DESC LIMIT 1);
 -- +goose Down
+LOCK TABLE vacancy_source_policy IN ACCESS EXCLUSIVE MODE;
+-- +goose StatementBegin
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM vacancy_source_policy) THEN
+  RAISE EXCEPTION 'cannot downgrade after automatic vacancy policy installation: older readers cannot enforce refusals';
+ END IF;
+END $$;
+-- +goose StatementEnd
+DROP TRIGGER vacancy_track_capture_trigger ON vacancy_latest_observations;
+DROP TRIGGER vacancy_pending_capture_trigger ON vacancy_live_generations;
+DROP FUNCTION vacancy_track_capture();
 DROP VIEW vacancy_current_validation;
 DROP TABLE vacancy_validation_result;
 ALTER TABLE vacancy_live_validation DROP COLUMN machine_policy_id;
