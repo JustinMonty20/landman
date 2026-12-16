@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 async function chooseTime(page:import('@playwright/test').Page, time:string){
  await page.getByRole('button',{name:'Due time'}).click();
  const popup=page.getByRole('dialog',{name:'Choose due time'});
@@ -9,7 +9,7 @@ async function chooseTime(page:import('@playwright/test').Page, time:string){
 }
 // Show native scrollbars in parcel screenshots; Playwright hides them by default.
 test.use({ launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'], ignoreDefaultArgs: ['--hide-scrollbars'] } });
-const origin='http://127.0.0.1:5174';
+const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const a='11111111-1111-4111-8111-111111111111';
 const b='22222222-2222-4222-8222-222222222222';
 type Note={id:string;user_id:string;parcel_id:string;body:string;created_at:string;updated_at:string;revision:number};

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 const origin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const parcel = (n: number, prefix: string) => ({ id: `a0000000-0000-4000-8000-${String(n).padStart(12, '0')}`, parcel_number: `${prefix}-${n}`, address: null });

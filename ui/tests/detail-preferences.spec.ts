@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 const first = 'a0000000-0000-4000-8000-000000000001';
 const second = 'a0000000-0000-4000-8000-000000000002';
 const origin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;

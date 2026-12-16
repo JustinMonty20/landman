@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test('Filters and Layers tabs retain independent selections across tabs and zoom levels', async ({ page }, testInfo) => {
   const requested: string[] = [];

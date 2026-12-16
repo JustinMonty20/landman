@@ -21,7 +21,7 @@ const selected = $derived(counties.find((county) => county.id === page.url.searc
             <div><h2>{county.name} County, {county.state}</h2><p class="status">{countyStatus(county)}</p>
               <p>{county.status === 'configured' ? 'Ingestion is configured. Parcel display is not connected yet.' : 'Parcel discovery is not available. The map shows the county outline only.'}</p>
             </div>
-            <a class="btn btn-sm preset-outlined-surface-300-700 bg-surface-900" href={`/?county=${county.id}`} aria-label={`Show ${county.name} County on map`}>Show on map</a>
+            <a class="btn btn-sm preset-outlined-surface-300-700 bg-surface-900" href={`/?county=${county.id}`} aria-label={`Show on map: ${county.name} County`}>Show on map</a>
           </li>
         {/each}
       </ul>

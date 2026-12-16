@@ -61,6 +61,10 @@
   });
 </script>
 
+<svelte:head>
+  {#if access.kind !== 'signed-in'}<title>Landman</title>{/if}
+</svelte:head>
+
 {#if access.kind === 'signed-in'}
   <header class="operator-header">
     <Brand />

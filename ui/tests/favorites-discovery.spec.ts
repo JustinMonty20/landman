@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-const origin='http://127.0.0.1:5174';
+import { expect, test } from './fixtures';
+const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const a='11111111-1111-4111-8111-111111111111', b='22222222-2222-4222-8222-222222222222';
 const card=(id:string,favorite:boolean,revision:number)=>({parcel_id:id,favorite,state_id:a,revision,excluded:false,exclusion_reason:''});
 async function fixture(page:import('@playwright/test').Page){

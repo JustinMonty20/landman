@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 test.use({timezoneId:'America/New_York'});
 async function chooseTime(page:import('@playwright/test').Page, time:string){
  await page.getByRole('button',{name:'Due time'}).click();
@@ -29,7 +29,7 @@ async function popupGeometry(popup:import('@playwright/test').Locator,children:s
  geometry.children.forEach((child,i)=>contains(geometry.content,child,`popup child ${i}`));
  return geometry;
 }
-const origin='http://127.0.0.1:5174';
+const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const parcel='33333333-3333-4333-8333-333333333333',other='55555555-5555-4555-8555-555555555555',state='11111111-1111-4111-8111-111111111111';
 const due='2030-12-08T14:00:00Z';
 const task=(id:string,parcelID:string)=>({id,parcel_id:parcelID,parcel_number:parcelID===other?null:'009845',message:'Fixture follow up',due_at:due,timezone:'UTC',status:'open',reminder_state:'queued',revision:1,schedule_version:1});

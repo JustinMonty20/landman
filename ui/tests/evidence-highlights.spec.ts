@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page, type Route } from './fixtures';
 import type { Geometry } from 'geojson';
 
 const first = 'd0000000-0000-4000-8000-000000000001';
