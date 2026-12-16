@@ -1,6 +1,7 @@
 """Guard the PostGIS runner's matrix, skip gate, and disposable Docker lifecycle."""
 
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import unittest
@@ -13,6 +14,20 @@ spec.loader.exec_module(postgres)
 
 
 class PostgresRunnerTests(unittest.TestCase):
+    def test_setup_and_reset_ignore_operator_settings(self):
+        poison = {"PGHOSTADDR": "192.0.2.1", "PGSERVICE": "invalid", "GOOSE_TABLE": "wrong"}
+        with patch.dict(os.environ, poison), patch.object(postgres.subprocess, "run") as run:
+            postgres.migrate(54881, "landman_api_test_fema", "goose")
+            postgres.reset_fema(54881, "goose")
+        self.assertEqual(len(run.call_args_list), 5)
+        for call in run.call_args_list:
+            self.assertEqual(call.kwargs["env"], {"PATH": os.environ["PATH"]})
+            args = call.args[0]
+            if args[0] == "goose":
+                self.assertIn("-env=none", args)
+            else:
+                self.assertEqual(args[:2], ("psql", "-X"))
+
     def test_matrix_matches_tagged_packages(self):
         postgres.check()
 

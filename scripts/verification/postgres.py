@@ -106,11 +106,22 @@ def dsn(port, database):
     return f"postgres://postgres:disposable@127.0.0.1:{port}/{database}?sslmode=disable"
 
 
+def database_command(*args):
+    return command(*args, env={"PATH": os.environ["PATH"]}, capture=True)
+
+
+def reset_fema(port, goose):
+    # Each test seeds fixed IDs and needs an empty database with this exact name.
+    database_command("psql", "-X", dsn(port, "landman_test"), "-v", "ON_ERROR_STOP=1",
+                     "-c", "DROP DATABASE landman_api_test_fema WITH (FORCE)")
+    migrate(port, "landman_api_test_fema", goose)
+
+
 def migrate(port, database, goose):
     if database != "landman_test":
-        command("psql", "-X", dsn(port, "landman_test"), "-v", "ON_ERROR_STOP=1",
-                "-c", f"CREATE DATABASE {database}", capture=True)
-    command(goose, "-dir", "db/migrations", "postgres", dsn(port, database), "up", capture=True)
+        database_command("psql", "-X", dsn(port, "landman_test"), "-v", "ON_ERROR_STOP=1",
+                         "-c", f"CREATE DATABASE {database}")
+    database_command(goose, "-env=none", "-dir", "db/migrations", "postgres", dsn(port, database), "up")
     print(f"migrated {database}", flush=True)
 
 
@@ -218,10 +229,7 @@ def main():
             if package == "./internal/parcelapi":
                 test_package(package, port, env, executable, skip="^(" + "|".join(fema_api_tests) + ")$")
                 for test in fema_api_tests:
-                    # Each test seeds fixed IDs and assumes an empty exact-name FEMA database.
-                    command("psql", "-X", dsn(fema_port, "landman_test"), "-v", "ON_ERROR_STOP=1",
-                            "-c", "DROP DATABASE landman_api_test_fema WITH (FORCE)", capture=True)
-                    migrate(fema_port, "landman_api_test_fema", goose)
+                    reset_fema(fema_port, goose)
                     test_package(package, port, env, executable, run="^" + test + "$")
             else:
                 test_package(package, chosen_port, env, executable)
