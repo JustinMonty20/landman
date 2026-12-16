@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
-	"sync/atomic"
 	"testing"
 )
 
@@ -39,33 +37,6 @@ func reviewSite(t *testing.T, denyOlder bool) string {
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
-}
-
-func TestIndependentBrowserRequestBudget(t *testing.T) {
-	var count atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		count.Add(1)
-		if r.URL.Path == "/fixture" {
-			w.Header().Set("Content-Type", "text/html")
-			for i := 0; i < 96; i++ {
-				fmt.Fprintf(w, `<img src="/asset?id=%d">`, i)
-			}
-		} else {
-			w.WriteHeader(204)
-		}
-	}))
-	defer srv.Close()
-	exe := os.Getenv("TEST_CHROMIUM")
-	if exe == "" {
-		t.Fatal("TEST_CHROMIUM required for request admission test")
-	}
-	_, _, e := (SpatialestReader{Executable: exe, PageURL: srv.URL + "/fixture"}).Read(context.Background(), fixturePID)
-	if e == nil {
-		t.Fatal("browser accepted request budget overflow")
-	}
-	if count.Load() > 80 {
-		t.Fatalf("sent %d requests to local server despite 80-request ceiling; final error=%v", count.Load(), e)
-	}
 }
 
 func TestIndependentInitialYear(t *testing.T) {

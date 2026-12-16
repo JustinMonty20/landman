@@ -6,7 +6,7 @@ let { id, fields, releaseId, highlighted, onevidence, onlocation, onresearch }: 
 type Section<T> = { status: 'loading' } | { status: 'unavailable' } | { status: 'ready'; data: T };
 type Facts = { location?: { coordinates: [number, number] } | null; parcel: { parcel_number: string | null; address: string | null; mapped_acres: string | null; updated_at: string }; source: string; owner_labels: null | { entity_name_indicator: string | null; estate_heirs_name_indicator: string | null; estate_heirs_matched_term: string | null; estate_heirs_owner_line: number | null }; valuation?: { land: string | null; improvement: string | null; total: string | null; assessed: string | null }; sales: { date: string | null; amount: string | null; deed_book: string | null; deed_page: string | null }[] };
 type Tax = { bills: { year: number; total_taxes: string; fetched_at: string }[]; foreclosure_cases: { case_number: string | null; status: string | null; sale_on: string | null; fetched_at: string | null }[]; pipeline?: { case_number: string | null; status: string | null; sale_on: string | null; fetched_at: string | null }[]; delinquent_balances?: { year: number; balance_due: string; fetched_at: string }[]; reported_delinquent_total: string | null; note: string };
-type Vacancy = { available: boolean; tier: string; reason: string; facts?: Record<string, unknown>; structure_source_as_of?: string; assessment_source_as_of?: string; structures_retrieved_at?: string; assessment_retrieved_at?: string };
+type Vacancy = { dwelling_reported?: boolean; footprint_count?: number | null; footprint_area_sqft?: number | null; available: boolean; tier: string; reason: string; facts?: Record<string, unknown>; structure_source_as_of?: string; assessment_source_as_of?: string; structures_retrieved_at?: string; assessment_retrieved_at?: string };
 type Soil = { calculated_at?: string; available: boolean; reason?: string; total_acres: number | null; uses: { use: string; rated: { rating: string; area: { acres: number } }[]; unrated: { acres: number }; uncovered: { acres: number }; ambiguous: { acres: number }; next_step: string; map_units?: { map_unit_key: string; interpretation: { fetched_at?: string; revision?: { survey_saved_on?: string | null }; components?: { name: string; reason_name?: string; reason?: string }[] } }[] }[]; freshness: { stale: boolean; reasons: string[]; refresh_failed_at: string | null } };
 type Freshness = { stale: boolean; reasons: string[]; source_fetched_at: string | null; refresh_failed_at: string | null };
 type Zoning = { generation_id?: string; geometry_fingerprint?: string; available: boolean; unmapped_acres: number; zones: { layer_id?: number; source_id?: number; jurisdiction: string; district_code: string | null; description?: string | null; case_reference?: string | null; area: { acres: number } }[]; jurisdictions: { layer_id?: number; source_id?: number; name: string | null }[]; freshness: Freshness };
@@ -21,6 +21,7 @@ let flood = $state<Section<FloodDetail>>({ status: 'loading' });
 let zoning = $state<Section<Zoning>>({ status: 'loading' });
 let roads = $state<Section<Roads>>({ status: 'loading' });
 const has = (field: DetailField) => fields.includes(field);
+const showVacancy = $derived(has('vacancy_tier') || has('vacancy_reason') || has('dwelling_reported') || has('footprint_count') || has('footprint_area_sqft') || has('building_value'));
 function selection(kind: EvidenceSelection['kind'], version: string | undefined, fingerprint: string | undefined, ids: (string | number | undefined)[], description: string, layer?: number): EvidenceSelection | undefined {
 if (!version || !fingerprint || !ids.length || ids.some(value => value === undefined || (typeof value === 'number' && !Number.isSafeInteger(value)))) return;
 const base = { parcelID: id, version, fingerprint, ids: ids.map(String), description };
@@ -41,7 +42,7 @@ $effect(() => { if (!id) return; const selected = id; return load<Facts>(id, `/a
 }); });
 $effect(() => { if (id && (has('owner_name') || has('owner_mailing'))) return load<Owner>(id, `/api/me/parcel-owner/${encodeURIComponent(id)}`, state => owner = state); });
 $effect(() => { if (id && (has('delinquent_total') || has('tax_bill_count') || has('foreclosure_count'))) return load<Tax>(id, `/api/v1/parcels/${encodeURIComponent(id)}/tax`, state => tax = state); });
-$effect(() => { if (id && (has('vacancy_tier') || has('vacancy_reason'))) return load<Vacancy>(id, `/api/v1/parcels/${encodeURIComponent(id)}/vacancy`, state => vacancy = state); });
+$effect(() => { if (id && showVacancy) return load<Vacancy>(id, `/api/v1/parcels/${encodeURIComponent(id)}/vacancy`, state => vacancy = state); });
 $effect(() => { if (id && (has('soil_acres') || has('soil_septic') || has('soil_dwelling_without') || has('soil_dwelling_with'))) return load<Soil>(id, `/api/v1/parcels/${encodeURIComponent(id)}/soil`, state => soil = state); });
 $effect(() => { if (id && (has('flood_unknown') || has('floodway_acres') || has('flood_zones'))) return load<FloodDetail>(id, `/api/v1/parcels/${encodeURIComponent(id)}/flood`, state => flood = state); });
 $effect(() => { if (id && (has('zoning_district') || has('zoning_jurisdiction') || has('zoning_unmapped'))) return load<Zoning>(id, `/api/v1/parcels/${encodeURIComponent(id)}/zoning`, state => zoning = state); });
@@ -123,15 +124,22 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
   {/if}
 </section>
 {/if}
-{#if has('vacancy_tier') || has('vacancy_reason')}
+{#if showVacancy}
 <section class="evidence-group" aria-label="Vacancy screening">
   <h2>Vacancy screening</h2>{@render status(vacancy)}
   {#if vacancy.status === 'ready'}
     <dl>
+      {#if has('dwelling_reported')}<dt>Dwelling</dt><dd>{vacancy.data.dwelling_reported == null ? 'Unknown' : vacancy.data.dwelling_reported ? 'Housing reported' : 'No reported dwelling'}</dd>{/if}
+      {#if has('footprint_count')}<dt>Mapped footprints</dt><dd>{vacancy.data.footprint_count ?? 'Unknown'}</dd>{/if}
+      {#if has('footprint_area_sqft')}<dt>Footprint area on parcel</dt><dd>{vacancy.data.footprint_area_sqft == null ? 'Unknown' : vacancy.data.footprint_area_sqft.toLocaleString('en-US', {maximumFractionDigits: 1}) + ' sq ft'}</dd>{/if}
+      {#if has('building_value')}<dt>Assessed building value</dt><dd>{vacancy.data.facts?.building_value == null ? 'Unknown' : money(String(vacancy.data.facts.building_value))}</dd>{/if}
       {#if has('vacancy_tier')}<dt>Vacancy tier</dt><dd>{vacancy.data.available ? text(vacancy.data.tier) : 'Unknown · no current validated assessment'}</dd>{/if}
       {#if has('vacancy_reason')}<dt>Vacancy reason</dt><dd>{vacancy.data.available ? text(vacancy.data.reason).replaceAll('_', ' ') : 'No published vacancy evidence'}</dd>{/if}
     </dl>
-    {#if vacancy.data.available && vacancy.data.facts}<details><summary>Contributing vacancy evidence</summary>{#each Object.entries(vacancy.data.facts) as [label, value]}<p>{label.replaceAll('_',' ')}: {value == null ? 'unknown' : String(value)}</p>{/each}<p>Structures source as of: {text(vacancy.data.structure_source_as_of)} · retrieved {text(vacancy.data.structures_retrieved_at)}</p><p>Assessment source as of: {text(vacancy.data.assessment_source_as_of)} · retrieved {text(vacancy.data.assessment_retrieved_at)}</p></details>{/if}
+    {#if has('dwelling_reported') && vacancy.data.dwelling_reported === false}
+      <p>No housing type reported. This does not prove that the land is vacant.</p>
+    {/if}
+    {#if vacancy.data.available && vacancy.data.facts}<details><summary>Contributing vacancy evidence</summary>{#each Object.entries(vacancy.data.facts).filter(([key]) => key !== 'building_value') as [label, value]}<p>{label.replaceAll('_',' ')}: {value == null ? 'unknown' : String(value)}</p>{/each}<p>Structures source as of: {text(vacancy.data.structure_source_as_of)} · retrieved {text(vacancy.data.structures_retrieved_at)}</p><p>Assessment source as of: {text(vacancy.data.assessment_source_as_of)} · retrieved {text(vacancy.data.assessment_retrieved_at)}</p></details>{/if}
     <small>Provisional screening, not occupancy verification.</small>
   {/if}
 </section>

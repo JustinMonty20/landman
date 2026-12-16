@@ -11,7 +11,7 @@ import (
 
 func TestFilters(t *testing.T) {
 	for _, tc := range []string{
-		"unknown=x", "zoom=14", "vacancy_tier=unknown&vacancy_tier=review", "min_acres=NaN", "max_acres=+Inf", "min_acres=-1", "min_acres=3&max_acres=2", "bbox=1,2,1,3", "bbox=181,0,182,1", "bbox=-180,-90,180,90", "bbox=0,85.051129,1,86", "bbox=0,-86,1,-85.051129", "bbox=0,0,1", "bbox=0,0,1,NaN", "viewport_bbox=0,0,1,NaN", "viewport_bbox=1,2,1,3", "page_size=101", "page_size=0", "vacancy_tier=occupied", "likely_vacant=true", "cursor=" + strings.Repeat("x", 2049),
+		"no_reported_dwelling=yes", "no_mapped_structures=1", "no_reported_dwelling=true&no_reported_dwelling=false", "unknown=x", "zoom=14", "vacancy_tier=unknown&vacancy_tier=review", "min_acres=NaN", "max_acres=+Inf", "min_acres=-1", "min_acres=3&max_acres=2", "bbox=1,2,1,3", "bbox=181,0,182,1", "bbox=-180,-90,180,90", "bbox=0,85.051129,1,86", "bbox=0,-86,1,-85.051129", "bbox=0,0,1", "bbox=0,0,1,NaN", "viewport_bbox=0,0,1,NaN", "viewport_bbox=1,2,1,3", "page_size=101", "page_size=0", "vacancy_tier=occupied", "likely_vacant=true", "cursor=" + strings.Repeat("x", 2049),
 	} {
 		q, e := url.ParseQuery(tc)
 		if e != nil {
@@ -84,7 +84,7 @@ func TestDiscoveryFiltersAndCursorIdentity(t *testing.T) {
 		t.Fatalf("browse mode: %+v %v", browse, err)
 	}
 	combined, err := parseFilters(url.Values{"discovery": {"browse"}, "foreclosure": {"true"}, "soil_type": {"unit-1"}, "soil_use": {"conventional-septic"}, "soil_rating": {"Not limited"}})
-	if err != nil || !combined.active() || len(combined.args()) != 21 || *combined.SoilUse != "208" {
+	if err != nil || !combined.active() || len(combined.args()) != 23 || *combined.SoilUse != "208" {
 		t.Fatalf("combined: %+v %v", combined, err)
 	}
 	for _, query := range []string{"discovery=all", "foreclosure=maybe", "soil_type=", "soil_use=conventional-septic", "soil_rating=Not+limited", "soil_use=other&soil_rating=Not+limited", "soil_use=conventional-septic&soil_rating=Not+rated", "estate_heirs_name_indicator=unverified"} {

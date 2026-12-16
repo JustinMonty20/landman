@@ -225,6 +225,38 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	box := "bbox=-0.00001,-0.00001,0.0003,0.0002"
+	checkMatches := func(filter string, want float64) {
+		t.Helper()
+		for path, field := range map[string]string{"/api/v1/parcels?": "count", "/api/v1/parcels/map?zoom=14&": "match_count", "/api/v1/parcels/map?zoom=8&": "match_count"} {
+			if got := request(path + box + "&" + filter); got[field] != want {
+				t.Fatalf("%s %s: want %v, got %v", path, filter, want, got)
+			}
+		}
+	}
+	checkMatches("no_reported_dwelling=true", 3)
+	checkMatches("no_mapped_structures=true", 2)
+	checkMatches("no_mapped_structures=false&no_reported_dwelling=true", 1)
+	var building string
+	if err = pool.QueryRow(ctx, `SELECT id::text FROM parcels WHERE source_parcel_id='vacancy-test-b'`).Scan(&building); err != nil {
+		t.Fatal(err)
+	}
+	detail := request("/api/v1/parcels/" + building + "/vacancy")
+	if detail["dwelling_reported"] != false || detail["footprint_count"] != float64(1) || detail["footprint_area_sqft"].(float64) <= 0 || detail["facts"].(map[string]any)["building_value"] != float64(100) {
+		t.Fatalf("unidentified building: %v", detail)
+	}
+	for _, housing := range []string{"Site Built Housing", "Manufactured Housing"} {
+		if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=source_features ||
+ jsonb_build_array(jsonb_build_object('attributes',jsonb_build_object('STRUCTTYPE',$1::text))) WHERE source_parcel_id='vacancy-test-b'`, housing); err != nil {
+			t.Fatal(err)
+		}
+		checkMatches("no_reported_dwelling=true", 2)
+		if request("/api/v1/parcels/" + building + "/vacancy")["dwelling_reported"] != true {
+			t.Fatalf("missed %s on another part", housing)
+		}
+		if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=source_features - 1 WHERE source_parcel_id='vacancy-test-b'`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if got := request("/api/v1/parcels?" + box + "&vacancy_tier=strong_candidate"); got["count"] != float64(1) {
 		t.Fatalf("strong list: %v", got)
 	}
@@ -404,14 +436,31 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" || got["available"] != false {
 		t.Fatalf("unvalidated source detail: %v", got)
 	}
+	checkMatches("no_mapped_structures=true", 0)
+	checkMatches("no_mapped_structures=false", 0)
+	if got := request("/api/v1/parcels/" + building + "/vacancy"); got["footprint_count"] != nil || got["footprint_area_sqft"] != nil || got["dwelling_reported"] != false {
+		t.Fatalf("stale footprints or lost parcel evidence: %v", got)
+	}
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_latest_observations SET capture_id=$1::uuid WHERE source_name='union_structures_171'`, priorCapture); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=
+ '[{"attributes":{"STRUCTTYPE":"Site Built Housing"}}]'::jsonb || source_features
+ WHERE source_parcel_id='vacancy-test-a'`); err != nil {
+		t.Fatal(err)
+	}
+	before := request("/api/v1/parcels?no_reported_dwelling=true")["count"]
 	if _, err = pool.Exec(ctx, `UPDATE parcels SET shape=NULL WHERE id=$1::uuid`, id); err != nil {
 		t.Fatal(err)
 	}
-	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" || got["available"] != false {
-		t.Fatalf("refused geometry remained strong: %v", got)
+	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" || got["available"] != false || got["dwelling_reported"] != true || got["footprint_count"] != nil {
+		t.Fatalf("boundary refusal lost housing or retained footprints: %v", got)
+	}
+	if got := request("/api/v1/parcels?no_reported_dwelling=true")["count"]; got != before {
+		t.Fatalf("boundary refusal changed dwelling matches from %v to %v", before, got)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=source_features - 0 WHERE source_parcel_id='vacancy-test-a'`); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = pool.Exec(ctx, `UPDATE parcels SET shape=ST_MakeEnvelope(0,0,10,10,3857) WHERE id=$1::uuid`, id); err != nil {
 		t.Fatal(err)

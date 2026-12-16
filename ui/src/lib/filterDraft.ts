@@ -6,6 +6,8 @@ export type FilterDraft = {
   foreclosure: boolean;
   minAcres: number | undefined;
   maxAcres: number | undefined;
+  noDwelling: boolean;
+  noStructures: boolean;
   vacancyTier: '' | 'strong_candidate' | 'review' | 'conflict' | 'unknown';
   soilType: string;
   soilUse: string;
@@ -17,7 +19,7 @@ export type FilterSelection = { key: keyof FilterDraft; group: FilterGroup; labe
 export function emptyFilterDraft(): FilterDraft {
   return {
     businessName: false, estateHeirs: false, outOfState: false, delinquent: false, foreclosure: false,
-    minAcres: undefined, maxAcres: undefined, vacancyTier: '', soilType: '', soilUse: '', soilRating: ''
+    minAcres: undefined, maxAcres: undefined, noDwelling: false, noStructures: false, vacancyTier: '', soilType: '', soilUse: '', soilRating: ''
   };
 }
 
@@ -32,6 +34,8 @@ export function filterSelections(filters: FilterDraft): FilterSelection[] {
   if (filters.maxAcres !== undefined) selections.push({ key: 'maxAcres', group: 'Parcel', label: `At most ${filters.maxAcres} acres` });
   if (filters.soilType) selections.push({ key: 'soilType', group: 'Parcel', label: `Soil unit ${filters.soilType}` });
   if (filters.soilRating) selections.push({ key: 'soilRating', group: 'Parcel', label: `${filters.soilUse}: ${filters.soilRating}` });
+  if (filters.noDwelling) selections.push({ key: 'noDwelling', group: 'Parcel', label: 'No reported dwelling' });
+  if (filters.noStructures) selections.push({ key: 'noStructures', group: 'Parcel', label: 'No mapped structures' });
   if (filters.vacancyTier) selections.push({ key: 'vacancyTier', group: 'Parcel', label: `Vacancy: ${filters.vacancyTier.replace('_', ' ')}` });
   return selections;
 }

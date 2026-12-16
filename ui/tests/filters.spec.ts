@@ -2,6 +2,11 @@ import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}` || /^\/(api|auth)(\/|$)/.test(url.pathname)) return route.abort();
+    return route.continue();
+  });
   await page.route('**/api/me', (route) => route.fulfill({ json: { id: 'sample-user', email: 'buyer@example.test', name: 'Buyer' } }));
 await page.route('**/api/v1/parcels/soil-types', route => route.fulfill({ json: { items: [] } }));
 await page.route('**/api/v1/parcels?*', route => route.fulfill({ json: { items: [], count: 0, source_stamp: 'fixture' } }));
@@ -100,6 +105,40 @@ test('filters survive hidden panels and regional zoom with matching results', as
   await panel.getByRole('button', { name: 'Remove At least 0 acres', exact: true }).click();
   await expect(panel.getByRole('spinbutton', { name: 'Minimum acres' })).toHaveValue('');
   await expect(panel.getByText('1 filter selected', { exact: true })).toBeVisible();
+});
+
+test('dwelling and footprint filters work independently on the list and map', async ({ page }, testInfo) => {
+  const panel = page.getByRole('complementary', { name: 'Parcel filters' });
+  await panel.getByRole('button', { name: 'Parcel filters', exact: true }).click();
+  const dwelling = panel.getByRole('checkbox', { name: 'No reported dwelling' });
+  const structures = panel.getByRole('checkbox', { name: 'No mapped structures' });
+  const latest = new Map<string, URLSearchParams>();
+  page.on('request', request => {
+    const url = new URL(request.url());
+    latest.set(url.pathname, url.searchParams);
+  });
+  async function matches(home: boolean, mapped: boolean) {
+    for (const path of ['/api/v1/parcels', '/api/v1/parcels/map']) {
+      await expect.poll(() => {
+        const q = latest.get(path);
+        return q && [q.get('no_reported_dwelling'), q.get('no_mapped_structures')];
+      }).toEqual([home ? 'true' : null, mapped ? 'true' : null]);
+    }
+  }
+  await dwelling.check();
+  await matches(true, false);
+  await expect(structures).not.toBeChecked();
+  await structures.check();
+  await matches(true, true);
+  await expect(dwelling).toBeChecked();
+  await expect(structures).toBeChecked();
+  await panel.screenshot({ path: testInfo.outputPath('dwelling-filters.png') });
+  await panel.getByRole('button', { name: 'Remove No reported dwelling' }).click();
+  await matches(false, true);
+  await expect(dwelling).not.toBeChecked();
+  await expect(structures).toBeChecked();
+  await panel.getByRole('button', { name: 'Clear all', exact: true }).click();
+  await matches(false, false);
 });
 
 test('all vacancy tiers request the same list and map filter', async ({ page }, testInfo) => {

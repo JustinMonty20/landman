@@ -208,6 +208,8 @@ if (draftFilters.estateHeirs) params.set('estate_heirs_name_indicator', 'matched
   if (draftFilters.outOfState) params.set('out_of_state_mailing', 'yes');
   if (draftFilters.delinquent) params.set('delinquent', 'true');
   if (draftFilters.foreclosure) params.set('foreclosure', 'true');
+  if (draftFilters.noDwelling) params.set('no_reported_dwelling', 'true');
+  if (draftFilters.noStructures) params.set('no_mapped_structures', 'true');
   if (draftFilters.vacancyTier) params.set('vacancy_tier', draftFilters.vacancyTier);
   if (draftFilters.soilType) params.set('soil_type', draftFilters.soilType);
   if (draftFilters.soilUse && draftFilters.soilRating) { params.set('soil_use', draftFilters.soilUse); params.set('soil_rating', draftFilters.soilRating); }

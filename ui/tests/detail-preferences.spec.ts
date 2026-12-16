@@ -24,6 +24,7 @@ async function mockEvidence(page: Page, stored: string[], mapRelease = 'current-
     requests.push(path);
     if (path === '/api/v1/parcels') return route.fulfill({ json: { items: [{ id: first, parcel_number: 'FIRST', address: 'Fixture Way' }, { id: second, parcel_number: 'SECOND', address: 'Second Way' }], count: 2, source_stamp: 'fixture' } });
     if (path === '/api/v1/parcels/map') return route.fulfill({ json: { features: [], match_count: 2, source_stamp: 'fixture' } });
+    if (path.endsWith('/vacancy')) return route.fulfill({ json: { available: true, tier: 'review', dwelling_reported: false, footprint_count: 1, footprint_area_sqft: 450, facts: { building_value: 12500 } } });
     if (path.endsWith('/soil')) return route.fulfill({ json: { available: true, total_acres: 2.5, calculated_at: '2026-01-31', uses: [{ use: 'conventional-septic', rated: [{ rating: 'Very limited', area: { acres: 1.5 } }, { rating: 'Somewhat limited', area: { acres: 0.004 } }], unrated: { acres: 0 }, uncovered: { acres: 1 }, ambiguous: { acres: 0 }, next_step: 'Confirm with county health department', map_units: [{ map_unit_key: '1001', interpretation: { fetched_at: '2026-01-30', revision: { survey_saved_on: '2024-05-02' }, components: [{ name: 'Cecil', reason_name: 'Depth to rock', reason: 'Shallow bedrock' }] } }] }, { use: 'dwelling-with-basement', rated: [{ rating: 'Not limited', area: { acres: 2 } }], unrated: { acres: 0 }, uncovered: { acres: 0.5 }, ambiguous: { acres: 0 }, next_step: 'Confirm site' }], freshness: { stale: true, reasons: ['source_age'], refresh_failed_at: '2026-02-01' } } });
     if (path.endsWith('/zoning')) return route.fulfill({ json: { available: true, unmapped_acres: 0.004, zones: [{ jurisdiction: 'Weddington', district_code: 'R-40', description: 'Residential', case_reference: 'CZ-12', area: { acres: 0.004 } }], jurisdictions: [{ name: 'Weddington' }], freshness: { stale: false, reasons: [], source_fetched_at: '2026-02-01', refresh_failed_at: null } } });
 if (path.endsWith('/roads')) return route.fulfill({ json: { available: true, state: 'nearby', distance_feet: 12, ties: [{ name: 'Oak Lane', status: 'private' }, { name: 'Pine Lane', status: 'public' }], freshness: { stale: false, reasons: [], source_fetched_at: '2026-02-01', refresh_failed_at: null } } });
@@ -162,6 +163,19 @@ test('individual detail fields do not display unselected evidence', async ({ pag
     await panel.getByRole('button', { name: 'Save details' }).click();
   }
 
+  const vacancy = panel.getByRole('region', { name: 'Vacancy screening' });
+  for (const [label, value] of [
+    ['Vacancy tier', 'review'], ['Dwelling', 'No reported dwelling'], ['Mapped footprints', '1'],
+    ['Footprint area on parcel', '450 sq ft'], ['Assessed building value', '$12,500.00']
+  ]) {
+    await only(label);
+    await expect(vacancy.locator('dt')).toHaveText([label]);
+    await expect(vacancy.locator('dd')).toHaveText([value]);
+    if (label === 'Vacancy tier') {
+      await expect(vacancy).not.toContainText('No housing type reported');
+      await vacancy.screenshot({ path: testInfo.outputPath('tier-only.png') });
+    }
+  }
   await only('Zoning district');
   await expect(panel.getByRole('region', { name: 'Zoning' })).toContainText('R-40');
   await expect(panel.getByRole('region', { name: 'Zoning' })).not.toContainText('Jurisdiction');
