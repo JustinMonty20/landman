@@ -1,11 +1,17 @@
+VERIFY_GOALS := test all check check-go check-source check-scripts check-fuzz
+ifneq ($(filter $(VERIFY_GOALS),$(MAKECMDGOALS)),)
+ifneq ($(filter-out $(VERIFY_GOALS),$(MAKECMDGOALS)),)
+$(error Run verification separately from application commands)
+endif
+else
 -include .env
 export
+endif
 
 # Go parameters
 GOCMD=go
 GOBUILD=$(GOCMD) build
 GOCLEAN=$(GOCMD) clean
-GOTEST=$(GOCMD) test
 GOGET=$(GOCMD) get
 BINARY_NAME=landman
 BINARY_UNIX=$(BINARY_NAME)_unix
@@ -24,8 +30,28 @@ all: test build
 build: ## Build the binary
 	$(GOBUILD) -o $(BINARY_NAME) -v ./cmd/landman
 
-test: ## Run tests
-	$(GOTEST) -v -race ./...
+.PHONY: $(VERIFY_GOALS)
+
+test: ## Run the Go race tests with loopback networking only
+	python3 scripts/verification/go_checks.py test
+
+check: check-scripts check-source ## Check repository scripts and Go source
+
+check-scripts: ## Check migration versions and verification scripts
+	python3 .github/scripts/check-migration-versions.py
+	python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+	bash .github/scripts/check-pr-naming_test.sh
+
+check-source: ## Check Go format and run vet
+	python3 scripts/verification/go_checks.py format
+	go vet ./...
+
+check-go: check-source ## Run Go analysis and the race tests
+	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+	$(MAKE) test
+
+check-fuzz: ## Exercise each Go fuzz target for ten seconds
+	python3 scripts/verification/go_checks.py fuzz
 
 clean: ## Remove build artifacts
 	$(GOCLEAN)

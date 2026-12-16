@@ -187,12 +187,12 @@ Personal follow-up tasks can be created without saving a parcel as a lead. They 
 
 ## Verify the project
 
-Install Poppler first and confirm that `pdftotext` is on `PATH`. Run Go checks from the repository root:
+Use Linux with Python 3.10 or later, Poppler, iproute2, and util-linux. Enable user and network namespaces. The checks download Go dependencies before they isolate the tests. The tests can use the loopback interface only. Verification targets do not load the root `.env`.
 
 ```sh
-pdftotext -v
-go test ./...
-go vet ./...
+make check
+make check-go
+make check-fuzz  # Optional. Generate inputs for ten seconds per target.
 ```
 
 Run UI checks from `ui/`:
