@@ -71,6 +71,7 @@ def check_results(events):
 def isolated_go(fuzz=False):
     env = {key: os.environ[key] for key in ("PATH", "HOME", "GOCACHE", "GOMODCACHE", "GOPATH")
            if key in os.environ}
+    env.update(GOENV="off", GOWORK="off")
     subprocess.run(["go", "mod", "download"], env=env, check=True)
     # Drop capabilities after enabling loopback. Root would invalidate permission tests.
     command = ["unshare", "--map-current-user", "--net", "--keep-caps", "sh", "-ec",

@@ -42,6 +42,9 @@ class GoChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as cwd:
             root = Path(cwd)
             (root / "go.mod").write_text("module example.test/fixture\n\ngo 1.26\n")
+            config = root / ".config/go"
+            config.mkdir(parents=True)
+            (config / "env").write_text("GOFLAGS=-skip=^TestResult$\n")
             source = root / "example_test.go"
             for action, diagnostic in [
                 ('t.Skip("missing")', "Unexpected skip"),
@@ -56,7 +59,8 @@ func TestResult(t *testing.T) {{ {action} }}
 ''')
                 result = subprocess.run(
                     [sys.executable, go_checks.__file__, "test"], cwd=cwd,
-                    capture_output=True, text=True, env={**os.environ, "DATABASE_URL": "forbidden"},
+                    capture_output=True, text=True, env={**os.environ, "HOME": cwd, "DATABASE_URL": "forbidden",
+                                            "GOCACHE": subprocess.check_output(["go", "env", "GOCACHE"], text=True).strip()},
                 )
                 self.assertNotEqual(result.returncode, 0)
                 output = result.stdout + result.stderr

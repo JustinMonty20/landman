@@ -1,5 +1,8 @@
-VERIFY_GOALS := test all check check-go check-source check-scripts check-fuzz
+VERIFY_GOALS := test all check check-go check-source check-scripts check-fuzz check-db
 ifneq ($(filter $(VERIFY_GOALS),$(MAKECMDGOALS)),)
+override export GOENV := off
+override export GOWORK := off
+override export GOFLAGS :=
 ifneq ($(filter-out $(VERIFY_GOALS),$(MAKECMDGOALS)),)
 $(error Run verification separately from application commands)
 endif
@@ -49,6 +52,9 @@ check-source: ## Check Go format and run vet
 check-go: check-source ## Run Go analysis and the race tests
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 	$(MAKE) test
+
+check-db: ## Run the PostgreSQL matrix with disposable Docker databases
+	python3 scripts/verification/postgres.py
 
 check-fuzz: ## Exercise each Go fuzz target for ten seconds
 	python3 scripts/verification/go_checks.py fuzz

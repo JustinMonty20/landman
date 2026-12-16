@@ -121,7 +121,7 @@ make -s migrate-version
 
 The connection check waits for the final database listener, not the temporary server used during first initialization. Compose starts the maintenance database, `postgres`. `db-create` creates the application database, `landman`, if it does not exist. Migrations create the schema; they do not load parcel data. The API does not apply migrations automatically.
 
-The Makefile and Compose read the root `.env`. Make runs Goose, the SQL migration tool, in a Docker container that shares the PostGIS container's network. A separate local Goose installation is not required. Use `make -s` to suppress recipe output that can contain database connection settings.
+The application and migration targets and Compose read the root `.env`. Migration targets run Goose, the SQL migration tool, in a Docker container that shares the PostGIS container's network. Only the verification suite needs a local Goose executable. Use `make -s` to suppress recipe output that can contain database connection settings.
 
 The checked-in Compose mapping and the local replacement above both use a fixed host port. Changing `POSTGRES_PORT` alone does not change that mapping. If you change the mapping, distinguish the host connection used by Go from the container connection used by the Make database targets. The Make database targets still use port 5432 inside the container.
 
@@ -208,7 +208,7 @@ npm run test:e2e
 
 The browser suite starts its own preview on port **5174** and uses explicit API fixtures. It does not require a running application API, a populated database, Google sign-in, or paid providers. Keep that port free. Linux may also need Playwright's browser system dependencies.
 
-PostgreSQL integration tests use the `postgres` build tag and require explicitly configured, migrated disposable databases. Their expected database names and environment variables differ by package. Never point these tests at your application database. See [review verification](docs/review-verification.md) and the repository's [CI workflow](.github/workflows/go-checks.yml) for the checked commands and database setup.
+For database tests, install Docker, `psql`, `socat`, and a packaged Chrome or Chromium browser. Install Goose with `go install github.com/pressly/goose/v3/cmd/goose@v3.30.0`. Put the executable on `PATH`. Run `make check-db` for the disposable PostGIS databases. The runner creates and removes its own containers. It does not use the application database. Run `python3 scripts/verification/postgres.py --check` to check package assignments without Docker.
 
 ## Current limits and safety
 
