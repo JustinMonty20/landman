@@ -2,6 +2,59 @@
   "version": 1,
   "rules": [
     {
+      "id": "go",
+      "paths": ["cmd/**", "internal/**", "go.mod", "go.sum", ".cursor/**/*.go", "scripts/verification/go_checks.py", "Makefile"],
+      "inputs": ["db/**"],
+      "required": true,
+      "checks": [
+        {"type": "command", "command": "make check-go", "cwd": ".", "timeoutSeconds": 1200}
+      ]
+    },
+    {
+      "id": "postgres",
+      "paths": ["cmd/**", "internal/**", "go.mod", "go.sum", "db/**", "scripts/verification/postgres*", "scripts/verification/collector-network.sh", ".github/scripts/setup-records-browser.sh", "Makefile"],
+      "inputs": ["scripts/verification/go_checks.py"],
+      "required": true,
+      "checks": [
+        {"type": "command", "command": "make check-db", "cwd": ".", "timeoutSeconds": 1800}
+      ]
+    },
+    {
+      "id": "ui",
+      "paths": ["ui/**", ".agents/skills/landman-ui-evidence/**", ".cursor/skills/verify-landman-ui/**", "Makefile"],
+      "required": true,
+      "checks": [
+        {"type": "command", "command": "make check-ui", "cwd": ".", "timeoutSeconds": 300},
+        {"type": "command", "command": "make check-browser", "cwd": ".", "timeoutSeconds": 1200}
+      ]
+    },
+    {
+      "id": "verification",
+      "paths": ["Makefile", ".github/**", "scripts/verification/**", "db/migrations/**", "AGENTS.md", ".pi/verification-rules.json", ".pi/extensions/path-verification/**", "test/fixtures/path-verification-provider.ts"],
+      "inputs": ["go.mod", "go.sum", "cmd/**", "internal/**", "ui/package.json"],
+      "required": true,
+      "checks": [
+        {"type": "command", "command": "make check-scripts", "cwd": ".", "timeoutSeconds": 300}
+      ]
+    },
+    {
+      "id": "path-coverage",
+      "paths": ["cmd/**", "ui/src/routes/**", "ui/tests/**", "Makefile", ".pi/extensions/path-verification/**", ".pi/verification-rules.json", "scripts/verification/paths*.mjs", "test/fixtures/path-verification-provider.ts"],
+      "required": true,
+      "checks": [
+        {"type": "command", "command": "make check-paths", "cwd": ".", "timeoutSeconds": 120}
+      ]
+    },
+    {
+      "id": "lint",
+      "paths": ["**/*.go", "go.mod", "go.sum", "**/*.sh", "ui/**", ".github/**", "scripts/verification/**", "Makefile"],
+      "inputs": ["internal/**", "cmd/**"],
+      "required": true,
+      "checks": [
+        {"type": "command", "command": "make check-lint", "cwd": ".", "timeoutSeconds": 1200}
+      ]
+    },
+    {
       "id": "terraform",
       "paths": ["infra/terraform/**", ".agents/skills/verify-tfe/**"],
       "exclude": [],

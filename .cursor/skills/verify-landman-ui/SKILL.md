@@ -15,11 +15,14 @@ Run from `ui/`:
 ```sh
 npm ci
 npm run check
+npm run lint
 npm test
 npm run build
 npx playwright install chromium
 npm run test:e2e -- --workers=2
 ```
+
+Import `test` from `./fixtures` in every browser spec. Use the configured origin. Verify failures with the real response status and a named test case.
 
 Playwright builds and starts one local preview for the pass. It drives desktop and tablet projects. Require the configured port to be free. Do not reuse or stop an operator server. Tests supply signed-in and signed-out API fixtures; the application build retains authentication.
 

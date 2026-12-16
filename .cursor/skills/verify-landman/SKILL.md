@@ -4,6 +4,8 @@ description: Select Landman verification skills for CLI ingestion and replay, ma
 ---
 # Verify Landman
 
+First run `make check-plan` at the repository root. Follow the [repository checks](../../../docs/checks.md) for every changed path. Then select the product checks below.
+
 Select every skill that covers the changed user path. Default to small seeded datasets and local edge-case fixtures. Live-source requests, full-county imports, operator-file drives, and performance checks require explicit selection. Report those optional checks as not run, not as blockers for a default fixture pass. A default pass is not a full release verification.
 
 ## Select

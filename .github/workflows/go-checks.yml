@@ -9,6 +9,31 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    name: Check new findings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version-file: go.mod
+      - name: Install scanners
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          go install github.com/kisielk/errcheck@v1.30.0
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          pipx install zizmor==1.6.0
+          shellcheck --version
+      - name: Compare findings with the target commit
+        env:
+          CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: make check-lint
+
   go:
     name: Go source
     runs-on: ubuntu-latest
@@ -54,6 +79,8 @@ jobs:
   ui:
     name: Browser UI
     runs-on: ubuntu-latest
+    env:
+      CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     timeout-minutes: 15
     defaults:
       run:
@@ -62,11 +89,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: ui/package-lock.json
+      - name: Check verification paths
+        run: make -C .. check-paths
       - name: Install UI dependencies
         run: npm ci
       - name: Check UI source, tests, and build

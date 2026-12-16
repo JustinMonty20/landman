@@ -22,7 +22,7 @@ A skill check can name a Pi-discovered project, user or package skill with `{"ty
 
 The SKILL.md instructions are always bound automatically. Include other files the check needs in `inputs` or `dependencies`; these globs are project-relative and do not silently include external runner dependencies. Pi discovery, not a hardcoded skills directory, determines available skills. Project-local custom skill paths follow the corresponding target worktree; external discovered skills use their canonical path. An unavailable skill blocks its selected check individually, not unrelated checks or unchanged worktrees. An unavailable advisory check remains visibly BLOCKED but does not gate required completion. Unreadable policy or skill files and escaping skill paths still fail closed. The same check in more than one rule runs once. All matching rules apply.
 
-The initial configuration only matches `infra/terraform/**` and `.agents/skills/verify-tfe/**`. It calls the existing local Terraform runner. It does not use live AWS, deploy resources, run apply or destroy, or access a remote backend. The runner needs a trusted local provider mirror. If it is missing, mark the check incomplete. Do not install providers from a live backend to make it pass.
+See [repository checks](checks.md) for the command checks. Use `make check-plan` to list checks for a branch. The Terraform rule still calls the local Terraform runner. It does not use live AWS, deploy resources, run apply or destroy, or access a remote backend. The runner needs a trusted local provider mirror. If it is missing, mark the check incomplete. Do not install providers from a live backend to make it pass.
 
 ## Run and inspect
 
