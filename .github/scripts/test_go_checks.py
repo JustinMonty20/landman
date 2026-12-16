@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -36,6 +37,31 @@ class GoChecks(unittest.TestCase):
             mixed = subprocess.run(command + ["test", "api"], cwd=cwd, capture_output=True)
             self.assertNotEqual(mixed.returncode, 0)
             self.assertIn(b"separately", mixed.stderr)
+
+    def test_isolated_race_runner_rejects_failed_and_skipped_tests(self):
+        with tempfile.TemporaryDirectory() as cwd:
+            root = Path(cwd)
+            (root / "go.mod").write_text("module example.test/fixture\n\ngo 1.26\n")
+            source = root / "example_test.go"
+            for action, diagnostic in [
+                ('t.Skip("missing")', "Unexpected skip"),
+                ('t.Fatal("failed fixture")', "failed fixture"),
+            ]:
+                source.write_text(f'''package fixture
+import ("os"; "testing")
+func TestSettings(t *testing.T) {{
+    if os.Getenv("DATABASE_URL") != "" {{ t.Fatal("inherited database") }}
+}}
+func TestResult(t *testing.T) {{ {action} }}
+''')
+                result = subprocess.run(
+                    [sys.executable, go_checks.__file__, "test"], cwd=cwd,
+                    capture_output=True, text=True, env={**os.environ, "DATABASE_URL": "forbidden"},
+                )
+                self.assertNotEqual(result.returncode, 0)
+                output = result.stdout + result.stderr
+                self.assertNotIn("inherited database", output)
+                self.assertIn(diagnostic, output)
 
     def test_skip_is_limited_to_an_exact_fixture(self):
         def events(package, test):
