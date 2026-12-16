@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { ESLint } from 'eslint';
 import typescript from 'typescript';
 import ts from 'typescript-eslint';
+import { comparisonBase } from '../../.pi/extensions/path-verification/changes.ts';
 
 const rules = [
   'no-floating-promises', 'no-unsafe-assignment', 'no-unsafe-call',
@@ -44,8 +45,7 @@ async function scan(cwd) {
   return findings;
 }
 
-const base = process.env.CHECK_BASE || 'origin/main';
-const commit = execFileSync('git', ['merge-base', '--', base, 'HEAD'], { encoding: 'utf8' }).trim();
+const commit = comparisonBase('..');
 const dir = mkdtempSync(join(tmpdir(), 'landman-types-'));
 try {
   const archive = execFileSync('git', ['-C', '..', 'archive', commit + ':ui'], { maxBuffer: 32 * 1024 * 1024 });

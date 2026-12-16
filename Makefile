@@ -50,11 +50,9 @@ check-plan: ## List the checks for this branch and worktree
 watch: ## Repeat fast checks after file changes
 	node scripts/verification/paths.mjs --watch
 
-check-lint-fast:
-	python3 scripts/verification/lint.py --base "$${CHECK_BASE:-origin/main}" --fast
-
-check-lint:
-	python3 scripts/verification/lint.py --base "$${CHECK_BASE:-origin/main}"
+check-lint-fast check-lint:
+	base=$$(node scripts/verification/paths.mjs --base) && \
+		python3 scripts/verification/lint.py --base "$$base" $(if $(filter check-lint-fast,$@),--fast)
 
 check-types: ## Reject new unsafe TypeScript calls and unhandled promises
 	cd ui && node scripts/check-types.mjs

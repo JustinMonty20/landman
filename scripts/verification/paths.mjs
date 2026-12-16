@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
+import { comparisonBase } from '../../.pi/extensions/path-verification/changes.ts';
 import { applicable, parseRules, plan } from '../../.pi/extensions/path-verification/rules.ts';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).split('\0').filter(Boolean);
@@ -11,8 +12,7 @@ function selected(paths) {
 }
 
 function list() {
-  const base = process.env.CHECK_BASE || 'origin/main';
-  const ancestor = execFileSync('git', ['merge-base', '--', base, 'HEAD'], { encoding: 'utf8' }).trim();
+  const ancestor = comparisonBase('.');
   const paths = [
     ...git('diff', '--name-only', '--no-renames', '-z', ancestor, 'HEAD', '--'),
     ...git('diff', '--name-only', '--no-renames', '-z', '--'),
@@ -62,4 +62,5 @@ async function watch() {
 }
 
 if (process.argv[2] === '--watch') await watch();
+else if (process.argv[2] === '--base') console.log(comparisonBase('.'));
 else list();

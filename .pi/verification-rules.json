@@ -24,7 +24,7 @@
       "paths": ["ui/**", ".agents/skills/landman-ui-evidence/**", ".cursor/skills/verify-landman-ui/**", "Makefile"],
       "required": true,
       "checks": [
-        {"type": "command", "command": "make check-ui", "cwd": ".", "timeoutSeconds": 300},
+        {"type": "command", "command": "make check-ui", "cwd": ".", "timeoutSeconds": 300, "compareBase": true},
         {"type": "command", "command": "make check-browser", "cwd": ".", "timeoutSeconds": 1200}
       ]
     },
@@ -51,7 +51,7 @@
       "inputs": ["internal/**", "cmd/**"],
       "required": true,
       "checks": [
-        {"type": "command", "command": "make check-lint", "cwd": ".", "timeoutSeconds": 1200}
+        {"type": "command", "command": "make check-lint", "cwd": ".", "timeoutSeconds": 1200, "compareBase": true}
       ]
     },
     {

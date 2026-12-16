@@ -38,6 +38,32 @@ test('the branch report includes commits, renames, untracked files and working c
   assert.throws(report);
 });
 
+test('a child uses its configured parent even after the branches diverge', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'stack-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const base = (CHECK_BASE = '') => execFileSync(process.execPath,
+    [resolve('scripts/verification/paths.mjs'), '--base'], {
+      cwd, env: { ...process.env, CHECK_BASE }, encoding: 'utf8', stdio: 'pipe',
+    }).trim();
+  git('init', '-q', '-b', 'parent');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'user.name', 'Fixture');
+  git('commit', '--allow-empty', '-qm', 'main');
+  git('branch', 'origin/main');
+  git('commit', '--allow-empty', '-qm', 'parent');
+  const common = git('rev-parse', 'HEAD');
+  git('branch', 'child');
+  git('commit', '--allow-empty', '-qm', 'new parent');
+  git('switch', '-q', 'child');
+  git('commit', '--allow-empty', '-qm', 'child work');
+  git('config', 'branch.child.gh-merge-base', 'parent');
+  assert.equal(base(), common);
+  assert.equal(base('parent'), common);
+  assert.equal(base('origin/main'), git('rev-parse', 'origin/main'));
+  assert.throws(() => base('missing'));
+});
+
 test('watch runs fast checks and detects deletion after failure', { timeout: 15000 }, async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'watch-'));
   execFileSync('git', ['init', '-q'], { cwd });

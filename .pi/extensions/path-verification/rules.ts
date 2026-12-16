@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 export type Check =
-  | { type: 'command'; command: string; cwd: string; timeoutSeconds: number }
+  | { type: 'command'; command: string; cwd: string; timeoutSeconds: number; compareBase?: true }
   | { type: 'skill'; name: string; runner?: { command: string; cwd: string; timeoutSeconds: number }; dependencies: string[] };
 export type Rule = { id: string; paths: string[]; exclude: string[]; inputs: string[]; required: boolean; checks: Check[] };
 export type Rules = { version: 1; rules: Rule[] };
@@ -53,8 +53,10 @@ export function parseRules(value: unknown): Rules {
       const pos = `${at}.checks[${j}]`;
       if (!object(check)) throw new Error(`${pos}: expected object`);
       if (check.type === 'command') {
-        fields(check, ['type', 'command', 'cwd', 'timeoutSeconds'], ['type', 'command', 'cwd', 'timeoutSeconds'], pos);
-        return { type: 'command', ...runner({command:check.command,cwd:check.cwd,timeoutSeconds:check.timeoutSeconds}, pos) };
+        fields(check, ['type', 'command', 'cwd', 'timeoutSeconds', 'compareBase'], ['type', 'command', 'cwd', 'timeoutSeconds'], pos);
+        if ('compareBase' in check && check.compareBase !== true) throw new Error(`${pos}.compareBase: expected true`);
+        return { type: 'command', ...runner({command:check.command,cwd:check.cwd,timeoutSeconds:check.timeoutSeconds}, pos),
+          ...(check.compareBase ? { compareBase: true as const } : {}) };
       }
       if (check.type === 'skill') {
         fields(check, ['type', 'name', 'runner', 'dependencies'], ['type', 'name'], pos);

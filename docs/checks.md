@@ -4,7 +4,15 @@ Use the project root. Use Linux with user and network namespaces, Python 3.10 or
 
 ## Select checks
 
-Run `make check-plan` in each worktree. The command lists the checks for the difference from the common ancestor with `origin/main`. It includes staged changes and untracked files. For a child PR, set `CHECK_BASE` to its parent branch. Fetch the base first. The command lists checks but does not run them.
+Fetch the PR target. Run `make check-plan` in each worktree. The command lists checks for committed, staged, unstaged, and untracked changes. It does not run them.
+
+For a child PR, set the Git comparison branch in the child worktree. For example:
+
+```sh
+git config --local "branch.$(git branch --show-current).gh-merge-base" origin/chore/browser-checks
+```
+
+Update this setting when the PR target changes. For one command, set `CHECK_BASE` to override the setting. Without either setting, the default is `origin/main`.
 
 Pi and the command use the same [path rules](../.pi/verification-rules.json). Pi compares the session changes, not the PR. In Pi, inspect `/verify-rules`. Only the operator can approve the exact rules for a branch with `/verify-trust`. Use `/verify` and inspect `/verify-status`. Report blocked checks separately. A local command cannot issue a Pi receipt. See [Pi verification](pi-path-verification.md) for the trust and receipt limits.
 
@@ -14,7 +22,7 @@ Outside Pi, run each listed command. For a skill, follow its instructions. Give 
 
 Install the scanner versions in the [lint job](../.github/workflows/go-checks.yml) on `PATH`. Use ShellCheck 0.10.0. Install the UI packages with `npm ci --prefix ui`. For Pi, install Chromium in the worktree with `cd ui && PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium`. Pi uses a temporary home directory. A browser under the operator's home directory is not sufficient.
 
-Use a complete Git history for the comparison. Set `CHECK_BASE` to the direct parent of a stacked PR. The comparison uses findings from that revision, not a file of accepted counts. A fix removes the finding from the next baseline when it reaches the parent. A missing tool or scan error must fail the check.
+Use a complete Git history. Use the direct parent of a stacked PR. If the branches diverge, the path report and both lint checks use their last common commit. The comparison uses findings from that commit, not a file of accepted counts. A fix removes the finding from the next baseline when it reaches the parent. A missing tool or scan error must fail the check.
 
 ## Run checks
 
