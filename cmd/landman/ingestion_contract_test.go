@@ -4,15 +4,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// checkIngestionWiring checks command wiring, not the importer implementations.
-// The executable may configure the job but must not parse county files itself or
-// invoke tax ingestion outside a runner-backed job definition.
 func checkIngestionWiring(fset *token.FileSet, file *ast.File) []string {
 	var problems []string
 	aliases := map[string]string{}
@@ -26,7 +24,10 @@ func checkIngestionWiring(fset *token.FileSet, file *ast.File) []string {
 			name = imp.Name.Name
 		}
 		aliases[name] = path
-		if path == "encoding/csv" {
+		if name == "." && strings.Contains(path, "/internal/") {
+			problems = append(problems, fset.Position(imp.Pos()).String()+": use a named package for internal imports")
+		}
+		if path == "encoding/csv" && filepath.Dir(fset.Position(imp.Pos()).Filename) == filepath.Join("cmd", "landman") {
 			problems = append(problems, fset.Position(imp.Pos()).String()+": county tax file parsing belongs in taxjob, not the command")
 		}
 	}
@@ -38,10 +39,7 @@ func checkIngestionWiring(fset *token.FileSet, file *ast.File) []string {
 		id, ok := sel.X.(*ast.Ident)
 		return ok && strings.HasSuffix(aliases[id.Name], pkg)
 	}
-	// Mark calls made by the Run callback of a jobs.Definition. Direct
-	// importer calls in the command bypass durable attempts.
-	inJob := map[*ast.CallExpr]bool{}
-	inTaxJob := map[*ast.CallExpr]bool{}
+	callbacks := make(map[*ast.FuncLit]bool)
 	implicitDefinitions := map[*ast.CompositeLit]bool{}
 	ast.Inspect(file, func(node ast.Node) bool {
 		lit, ok := node.(*ast.CompositeLit)
@@ -87,61 +85,56 @@ func checkIngestionWiring(fset *token.FileSet, file *ast.File) []string {
 			problems = append(problems, fset.Position(lit.Pos()).String()+": offline county tax job must not have a calendar schedule")
 		}
 		if run != nil {
-			ast.Inspect(run.Body, func(node ast.Node) bool {
-				if call, ok := node.(*ast.CallExpr); ok {
-					inJob[call] = true
-					if taxID {
-						inTaxJob[call] = true
-					}
-				}
-				return true
-			})
+			callbacks[run] = taxID
 		}
 		return true
 	})
-	ast.Inspect(file, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
+	ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
+		sel, ok := node.(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
-		for _, name := range []string{"Run", "Replay"} {
-			if !inTaxJob[call] && isSelector(call.Fun, "/internal/connector/union/taxjob", name) {
-				problems = append(problems, fset.Position(call.Pos()).String()+": taxjob."+name+" must run inside jobs.Definition.Run via jobs.Runner")
-			}
+		name := sel.Sel.Name
+		tax := (name == "Run" || name == "Replay") && isSelector(sel, "/internal/connector/union/taxjob", name)
+		if tax {
+			name = "taxjob." + name
+		} else if call, ok := stack[len(stack)-1].(*ast.CallExpr); !ok || call.Fun != sel {
+			return true
+		} else if name != "Import" && name != "Replay" && name != "Reprocess" && name != "RefreshWithGate" {
+			return true
 		}
-		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && !inJob[call] {
-			switch sel.Sel.Name {
-			case "Import", "Replay", "Reprocess", "RefreshWithGate":
-				if !isSelector(call.Fun, "/internal/connector/union/taxjob", "Replay") {
-					problems = append(problems, fset.Position(call.Pos()).String()+": "+sel.Sel.Name+" must run inside jobs.Definition.Run via jobs.Runner")
+		for i := len(stack) - 1; i >= 0; i-- {
+			fn, _ := stack[i].(*ast.FuncLit)
+			if isTaxJob, found := callbacks[fn]; found {
+				if !tax || isTaxJob {
+					return true
 				}
+				break
 			}
 		}
+		problems = append(problems, fset.Position(sel.Pos()).String()+": "+name+" must run inside jobs.Definition.Run via jobs.Runner")
 		return true
 	})
 	return problems
 }
 
 func TestCommandIngestionWiring(t *testing.T) {
-	files, err := filepath.Glob(repositoryPath("cmd", "landman", "*.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) == 0 {
-		t.Fatal("no cmd/landman production files found")
-	}
-	for _, path := range files {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
+	err := filepath.WalkDir("cmd", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
 		}
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 		for _, problem := range checkIngestionWiring(fset, file) {
 			t.Error(problem)
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -152,7 +145,9 @@ import (
  "github.com/JustinMonty20/landman/internal/jobs"
 )`
 	for _, tc := range []struct{ name, source, want string }{
+		{"aliased tax", "package main\nimport tx \"github.com/JustinMonty20/landman/internal/connector/union/taxjob\"\nfunc bad() { tx.Run(ctx, pool, input) }", "taxjob.Run must run inside"},
 		{"direct call", imports + "\n" + `func bad() { taxjob.Run(ctx, pool, input) }`, "inside jobs.Definition.Run"},
+		{"method value", imports + "\n" + `var bypass = taxjob.Run`, "taxjob.Run must run inside"},
 		{"direct replay", imports + "\n" + `func bad() { taxjob.Replay(ctx, pool, dir, id) }`, "inside jobs.Definition.Run"},
 		{"scheduled tax", imports + "\n" + `var bad = jobs.Definition{ID: taxJobID, Schedule: calendar, Run: func(ctx context.Context) (jobs.Result, error) { return taxjob.Run(ctx, pool, input) }}`, "must not have a calendar"},
 		{"direct importer", imports + "\n" + `func bad() { parcelJob.Import(ctx) }`, "Import must run inside jobs.Definition.Run"},
@@ -161,7 +156,7 @@ import (
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fset := token.NewFileSet()
-			file, err := parser.ParseFile(fset, "fixture.go", tc.source, 0)
+			file, err := parser.ParseFile(fset, "cmd/landman/fixture.go", tc.source, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
