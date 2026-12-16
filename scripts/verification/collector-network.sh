@@ -25,9 +25,17 @@ shift
 [[ $port =~ ^[0-9]+$ && $port -gt 1024 && $port -le 65535 && $port -ne 5432 ]] || exit 2
 dir=$(mktemp -d)
 cleanup() {
-  kill "$relay" 2>/dev/null || :
-  wait "$relay" || :
+  local status=$? relay_status=0
+  if ! kill "$relay" 2>/dev/null; then
+    echo "Database relay exited before cleanup" >&2
+    if ((status == 0)); then status=1; fi
+  fi
+  wait "$relay" || relay_status=$?
+  if ((relay_status != 0 && relay_status != 143 && status == 0)); then
+    status=$relay_status
+  fi
   rm -rf -- "$dir"
+  exit "$status"
 }
 socat "UNIX-LISTEN:$dir/db,fork" "TCP4:127.0.0.1:$port" &
 relay=$!
