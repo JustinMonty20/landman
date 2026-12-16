@@ -5,6 +5,7 @@ package vacancy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"regexp"
@@ -121,13 +122,14 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	}
 	// Exercise the public publisher with admitted synthetic generations. Clearing
 	// only the derived cache simulates the first publish after a shape upgrade.
-	for _, sample := range []struct {
+	type footprint struct {
 		name, rings  string
 		crs          int
 		parcel, tier string
 		parts        int
 		usable       bool
-	}{
+	}
+	samples := []footprint{
 		{"web mercator alias", `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, 102100, "vacancy-test-b", "review", 1, true},
 		{"null ordinate", `[[[null,1],[15,1],[15,5],[0,5],[null,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
 		{"false ordinate", `[[[false,1],[15,1],[15,5],[0,5],[false,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
@@ -145,7 +147,13 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 		{"empty rings", `[]`, 3857, "vacancy-test-a", "unknown", 0, false},
 		{"parcel boundary contact", `[[[30,0],[32,0],[32,10],[30,10],[30,0]]]`, 3857, "vacancy-test-c", "conflict", 1, true},
 		{"unknown crs", `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, 4326, "vacancy-test-a", "unknown", 0, false},
-	} {
+	}
+	for _, depth := range []int{1, 4, 7} {
+		// All four corners are inside. Both horizontal edges cross the notch.
+		rings := fmt.Sprintf(`[[[10,0],[20,0],[20,10],[17,10],[17,%d],[13,%d],[13,10],[10,10],[10,0]],[[12,8],[18,8],[18,9],[12,9],[12,8]]]`, depth, depth)
+		samples = append(samples, footprint{fmt.Sprintf("crossing at %d", depth), rings, 3857, "vacancy-test-a", "unknown", 0, false})
+	}
+	for _, sample := range samples {
 		t.Run(sample.name, func(t *testing.T) {
 			_, err := pool.Exec(ctx, `UPDATE vacancy_live_structures SET geometry=jsonb_build_object('rings',$1::jsonb),source_crs=$2
  WHERE generation_id=(SELECT id FROM vacancy_live_generations WHERE capture_id=(SELECT capture_id FROM vacancy_latest_observations WHERE source_name='union_structures_171'))`, sample.rings, sample.crs)

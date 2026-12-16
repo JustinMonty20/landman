@@ -565,6 +565,19 @@ func TestBillingMeasuredFile(t *testing.T) {
 	t.Logf("operator ZIP: RE=%d PP=%d billed cents=%d", count, pp, cents)
 }
 
+func FuzzBillingExactCents(f *testing.F) {
+	f.Add(uint64(29))
+	f.Add(uint64(99999999999999))
+	f.Fuzz(func(t *testing.T, value uint64) {
+		want := int64(value % 100000000000000)
+		amount := fmt.Sprintf("%d.%02d", want/100, want%100)
+		got, err := parseBillingMoney(amount)
+		if err != nil || got != want {
+			t.Fatalf("parse %q: got %d cents, want %d: %v", amount, got, want, err)
+		}
+	})
+}
+
 func FuzzBillingMoney(f *testing.F) {
 	for _, seed := range []string{".00", ".65", "$1,359.48", "-1.00", "1000000000000.00", "bad"} {
 		f.Add(seed)

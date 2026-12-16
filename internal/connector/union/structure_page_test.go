@@ -1,10 +1,35 @@
 package union
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
 )
+
+func FuzzStructurePageMembership(f *testing.F) {
+	for _, rows := range [][]byte{{1, 2, 3}, {1, 3}, {1, 2, 2}, {3, 2, 1}} {
+		f.Add(rows)
+	}
+	ids := make([]int64, 2003)
+	for i := range ids {
+		ids[i] = int64(i + 1)
+	}
+	f.Fuzz(func(t *testing.T, rows []byte) {
+		if len(rows) > 8 {
+			return
+		}
+		features := make([]string, len(rows))
+		for i, row := range rows {
+			features[i] = fmt.Sprintf(`{"attributes":{"OBJECTID":%d}}`, 2000+int(row))
+		}
+		page := []byte(`{"features":[` + strings.Join(features, ",") + `]}`)
+		err := ValidateStructurePage(page, 2000, len(ids), ids)
+		if (err == nil) != bytes.Equal(rows, []byte{1, 2, 3}) {
+			t.Fatalf("final page membership %v: %v", rows, err)
+		}
+	})
+}
 
 func TestValidateStructurePageTransferLimit(t *testing.T) {
 	ids := make([]int64, 2001)
