@@ -70,7 +70,7 @@ The later `vacancy_tier` migration must replace the planned `tax_owed` view's `p
 
 ### Status and scope
 
-The operator selected AWS `us-east-1` and approved an event-driven Union tax upload workflow. This section defines the cloud input mode. It supersedes earlier instructions to select a cloud platform or design an unspecified upload trigger. The dated local-mode sections and completed implementation checklists remain historical records. Preserve the existing manual local-file command.
+The operator selected AWS `us-east-2` and approved an event-driven Union tax upload workflow. This section defines the cloud input mode. It supersedes earlier instructions to select a cloud platform or design an unspecified upload trigger. The dated local-mode sections and completed implementation checklists remain historical records. Preserve the existing manual local-file command.
 
 This is a plan-only update. It does not implement the trigger, add Terraform resources, authorize an apply, or claim that the current executable accepts S3 input paths. PostgreSQL stays available. The workflow must operate while the Go API VM is stopped.
 

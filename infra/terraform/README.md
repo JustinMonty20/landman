@@ -36,6 +36,6 @@ The application root `.env` is not a Terraform input. Do not copy it into this d
 
 ## Next work
 
-Select the database runtime and resource sizes before adding deployment resources. Keep the database available when the API is stopped. Preserve independent ingestion and SMS execution. Keep CloudFront available for the offline page.
+Follow the [dev deployment design](../../docs/aws-deployment.md). The current default differs from the selected Region. Correct it before any live plan. Verify remote state and locking before deploying application resources.
 
 This initial configuration does not select a database runtime, provision a state bucket, or authorize an apply.
