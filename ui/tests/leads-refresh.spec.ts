@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
-const origin = 'http://127.0.0.1:5174';
+const origin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const states = [
  { id: '11111111-1111-4111-8111-111111111111', name: 'New', position: 0, revision: 1, count: 1 },
  { id: '22222222-2222-4222-8222-222222222222', name: 'Review', position: 1, revision: 1, count: 0 },

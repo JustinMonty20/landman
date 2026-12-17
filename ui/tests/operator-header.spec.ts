@@ -1,11 +1,11 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 const user = { id: 'fixture', email: 'fixture@example.test', name: 'Fixture Buyer' };
 for (const photo of ['', 'https://lh3.googleusercontent.com/a/fixture']) {
  test(`shared header and avatar menu ${photo ? 'photo failure' : 'missing photo'}`, async ({ page }, info) => {
   await page.route('**/*', route => {
    const url = new URL(route.request().url());
-   if (url.origin !== 'http://127.0.0.1:5174' || /^\/(api|auth)(\/|$)/.test(url.pathname)) return route.abort();
+   if (url.origin !== `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}` || /^\/(api|auth)(\/|$)/.test(url.pathname)) return route.abort();
    return route.continue();
   });
   await page.route('**/api/me', route => route.fulfill({ json: { ...user, ...(photo ? { profile_image_url: photo } : {}) } }));
@@ -42,7 +42,7 @@ for (const photo of ['', 'https://lh3.googleusercontent.com/a/fixture']) {
 test('header measurement waits for the signed-in brand after a delayed session', async ({ page }) => {
  await page.route('**/*', route => {
   const url = new URL(route.request().url());
-  if (url.origin !== 'http://127.0.0.1:5174' || /^\/(api|auth)(\/|$)/.test(url.pathname)) return route.abort();
+  if (url.origin !== `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}` || /^\/(api|auth)(\/|$)/.test(url.pathname)) return route.abort();
   return route.continue();
  });
  let reads = 0;

@@ -200,13 +200,14 @@ Run UI checks from `ui/`:
 ```sh
 npm ci
 npm run check
+npm run lint
 npm test
 npm run build
 npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite starts its own preview on port **5174** and uses explicit API fixtures. It does not require a running application API, a populated database, Google sign-in, or paid providers. Keep that port free. Linux may also need Playwright's browser system dependencies.
+The browser suite starts its own preview on port **5174** and uses explicit API fixtures. It does not require a running application API, a populated database, Google sign-in, or paid providers. Keep that port free or set `PLAYWRIGHT_PORT` to another unused port. Linux may also need Playwright's browser system dependencies.
 
 For database tests, install Docker, `psql`, `socat`, and a packaged Chrome or Chromium browser. Install Goose with `go install github.com/pressly/goose/v3/cmd/goose@v3.30.0`. Put the executable on `PATH`. Run `make check-db` for the disposable PostGIS databases. The runner creates and removes its own containers. It does not use the application database. Run `python3 scripts/verification/postgres.py --check` to check package assignments without Docker.
 

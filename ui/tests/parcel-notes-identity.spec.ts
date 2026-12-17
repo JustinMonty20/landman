@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 const parcel = '11111111-1111-4111-8111-111111111111';
-const origin = 'http://127.0.0.1:5174';
+const origin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const second = '22222222-2222-4222-8222-222222222222';
 test.use({ video: 'on' });
 

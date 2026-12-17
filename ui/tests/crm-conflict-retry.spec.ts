@@ -1,5 +1,5 @@
-import {expect,test} from '@playwright/test';
-const origin='http://127.0.0.1:5174';
+import {expect,test} from './fixtures';
+const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const states=Array.from({length:52},(_,i)=>({id:`${String(i+1).padStart(8,'0')}-1111-4111-8111-111111111111`,name:`State ${i+1}`,position:i,revision:1,count:0}));
 async function fixture(page:import('@playwright/test').Page){
  await page.route('**/*',route=>{const url=new URL(route.request().url());return url.origin!==origin || /^\/(api|auth)(\/|$)/.test(url.pathname)?route.abort():route.continue()});

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test('shows stored flood zones and evidence for a visible parcel', async ({ page }, testInfo) => {
   const id = 'a0000000-0000-4000-8000-000000000001';

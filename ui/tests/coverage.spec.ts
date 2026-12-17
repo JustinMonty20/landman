@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test('coverage page requires sign-in', async ({ page }) => {
   await page.route('**/api/me', (route) => route.fulfill({ status: 401 }));
@@ -26,9 +26,9 @@ test('coverage details are separate from the map and link to each county', async
   await expect(page.getByRole('link', { name: 'Return to map' })).toHaveAttribute('href', '/?county=45091');
   await page.getByRole('link', { name: 'Return to map' }).click();
   await expect(page.getByRole('link', { name: 'County coverage', exact: true })).toHaveAttribute('href', '/coverage?county=45091');
-  await expect(page.getByRole('status')).toContainText('York County is locked.');
+  await expect(page.getByRole('status').filter({ hasText: 'York County is locked.' })).toBeVisible();
   await page.getByRole('link', { name: 'County coverage', exact: true }).click();
-  await page.getByRole('link', { name: 'Show Union County on map' }).click();
+  await page.getByRole('link', { name: 'Show on map: Union County' }).click();
   await expect(page.getByRole('heading', { name: 'Filter Union parcels' })).toBeVisible();
   await expect(page.getByText('Ingestion configured', { exact: true })).toHaveCount(0);
 });

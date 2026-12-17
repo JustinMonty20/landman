@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test('signed-out users see Google sign-in, not the discovery application', async ({ page }) => {
   await page.route('**/api/me', (route) => route.fulfill({ status: 401, body: 'Sign-in required' }));

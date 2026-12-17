@@ -1,4 +1,4 @@
-VERIFY_GOALS := test all check check-go check-source check-scripts check-fuzz check-db
+VERIFY_GOALS := test all check check-go check-source check-scripts check-fuzz check-db check-ui check-browser
 ifneq ($(filter $(VERIFY_GOALS),$(MAKECMDGOALS)),)
 override export GOENV := off
 override export GOWORK := off
@@ -52,6 +52,12 @@ check-source: ## Check Go format and run vet
 check-go: check-source ## Run Go analysis and the race tests
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 	$(MAKE) test
+
+check-ui: ## Check the browser source, tests, and production build
+	cd ui && npm run check && npm run lint && npm test && npm run build
+
+check-browser: ## Test desktop and tablet on a private preview
+	cd ui && npm run test:e2e
 
 check-db: ## Run the PostgreSQL matrix with disposable Docker databases
 	python3 scripts/verification/postgres.py

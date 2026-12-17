@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 async function chooseTime(page:import('@playwright/test').Page, time:string){
  await page.getByRole('button',{name:'Due time'}).click();
  const popup=page.getByRole('dialog',{name:'Choose due time'});
@@ -7,7 +7,7 @@ async function chooseTime(page:import('@playwright/test').Page, time:string){
  await popup.getByLabel('AM or PM').selectOption(Number(time.slice(0,2))<12?'AM':'PM');
  await popup.getByRole('button',{name:'Set time'}).click();
 }
-const origin='http://127.0.0.1:5174';
+const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const parcel='33333333-3333-4333-8333-333333333333';
 const task='44444444-4444-4444-8444-444444444444';
 const state='11111111-1111-4111-8111-111111111111';

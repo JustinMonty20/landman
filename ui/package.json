@@ -6,7 +6,8 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "lint": "eslint --max-warnings 0 'tests/**/*.spec.ts' tests/fixtures.ts && stylelint 'src/**/*.css' --max-warnings 0",
     "test": "tsx --test src/lib/*.test.ts",
     "test:e2e": "playwright test"
   },
@@ -20,6 +21,7 @@
     "vite": "^8.3.8"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.56.0",
     "@skeletonlabs/skeleton": "^5.0.5",
     "@skeletonlabs/skeleton-svelte": "^5.0.5",
@@ -27,9 +29,12 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^24.0.0",
+    "eslint": "^10.17.0",
+    "stylelint": "^18.2.0",
     "svelte-check": "^4.3.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.20.0",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0"
   }
 }

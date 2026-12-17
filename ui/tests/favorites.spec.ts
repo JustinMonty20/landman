@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-const origin = 'http://127.0.0.1:5174';
+import { expect, test } from './fixtures';
+const origin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
 const first = '11111111-1111-4111-8111-111111111111';
 const second = '22222222-2222-4222-8222-222222222222';
 const parcel = '33333333-3333-4333-8333-333333333333';
@@ -111,7 +111,7 @@ await last.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath(
 });
 test('populated Leads board exposes Skeleton state and card actions with cancellable dialogs',async ({page},info)=>{
  await page.emulateMedia({reducedMotion:'reduce'});
- await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===origin && u.pathname==='/api/me/crm/tasks')return route.fulfill({json:{items:[],next:''}});if(u.origin!=='http://127.0.0.1:5174'||/^\/(api|auth)(\/|$)/.test(u.pathname))return route.abort();return route.continue()});
+ await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===origin && u.pathname==='/api/me/crm/tasks')return route.fulfill({json:{items:[],next:''}});if(u.origin!==`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`||/^\/(api|auth)(\/|$)/.test(u.pathname))return route.abort();return route.continue()});
  await page.route('**/api/me',route=>route.fulfill({json:{id:'fixture',email:'buyer@example.test',name:'Buyer'}}));
  const third='44444444-4444-4444-8444-444444444444';
  const states=[{id:first,name:'New',position:0,revision:1,count:3},{id:second,name:'Contacted',position:1,revision:1,count:2},{id:third,name:'Review',position:2,revision:1,count:2}];
@@ -122,7 +122,7 @@ test('populated Leads board exposes Skeleton state and card actions with cancell
  await page.getByRole('button',{name:'Actions for parcel 10018845'}).click();await page.getByRole('menuitem',{name:'Exclude lead…'}).click();await expect(page.getByRole('dialog')).toContainText('Exclusion reason');await page.getByRole('button',{name:'Cancel'}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 test('state and parcel dialogs send revisions, retain failed form and confirm destructive actions',async ({page})=>{
- await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===origin && u.pathname==='/api/me/crm/tasks')return route.fulfill({json:{items:[],next:''}});if(u.origin!=='http://127.0.0.1:5174'||/^\/(api|auth)(\/|$)/.test(u.pathname))return route.abort();return route.continue()});
+ await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===origin && u.pathname==='/api/me/crm/tasks')return route.fulfill({json:{items:[],next:''}});if(u.origin!==`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`||/^\/(api|auth)(\/|$)/.test(u.pathname))return route.abort();return route.continue()});
  await page.route('**/api/me',route=>route.fulfill({json:{id:'fixture',email:'buyer@example.test',name:'Buyer'}}));
  const states=[{id:first,name:'New',position:0,revision:1,count:1},{id:second,name:'Contacted',position:1,revision:1,count:0}];let defaultId=first,boardRevision=1,cardRevision=1,excluded=false,removed=false,failCreate=true,failDelete=true;
  await page.route('**/api/me/crm/board',route=>route.fulfill({json:{states,default_state_id:defaultId,revision:boardRevision,next:''}}));

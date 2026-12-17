@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -110,7 +110,7 @@ test('locked county labels show a short notice and keyboard selection can return
 test('map labels select counties and all regional outlines fit the map', async ({ page }) => {
   const external: string[] = [];
   page.on('request', (request) => {
-    if (/^https?:/.test(request.url()) && !request.url().startsWith('http://127.0.0.1:5174')) external.push(request.url());
+    if (/^https?:/.test(request.url()) && !request.url().startsWith(`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`)) external.push(request.url());
   });
   await page.goto('/');
   const york = page.getByRole('button', { name: 'Inspect York, SC: Locked', exact: true });
@@ -141,9 +141,9 @@ test('coverage page provides county selection without WebGL', async ({ page }) =
   await page.goto('/');
   await expect(page.getByRole('status')).toContainText('Map unavailable.');
   await page.getByRole('link', { name: 'County coverage', exact: true }).click();
-  await page.getByRole('link', { name: 'Show Anson County on map' }).click();
+  await page.getByRole('link', { name: 'Show on map: Anson County' }).click();
   await expect(page.getByText('Anson County is locked. Parcel discovery is not available.')).toBeVisible();
   await page.getByRole('link', { name: 'County coverage', exact: true }).click();
-  await page.getByRole('link', { name: 'Show Union County on map' }).click();
+  await page.getByRole('link', { name: 'Show on map: Union County' }).click();
   await expect(page.getByRole('heading', { name: 'Filter Union parcels' })).toBeVisible();
 });

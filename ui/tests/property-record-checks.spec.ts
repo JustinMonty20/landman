@@ -1,4 +1,4 @@
-import {expect,test} from '@playwright/test';
+import {expect,test} from './fixtures';
 const origin=`http://127.0.0.1:${process.env.PLAYWRIGHT_PORT??'5174'}`;
 const parcel='33333333-3333-4333-8333-333333333333',state='11111111-1111-4111-8111-111111111111',stamp='2026-11-20T12:00:00Z';
 const spatial={identity:{PID:'00012345',PHYSSTRADD:'1 Fixture Lane',ownernames:'Fixture Owner'},classification:{PropClassDesc:'Fixture',LEGDESC_1:'Fixture lot'},values:{market_total:{state:'value',cents:10000000},assessed_total:{state:'value',cents:9000000}},land:[],structures:[],sales:[],assessments:[]};

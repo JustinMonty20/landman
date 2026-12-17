@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 for (const surface of ['global', 'parcel'] as const) {
   test(`${surface} Research keeps changes unreviewed after stale settings revision`, async ({page}) => {
