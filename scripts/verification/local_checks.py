@@ -64,8 +64,11 @@ def hook_text():
 
 
 def directory_value(root):
-    # WorkingDirectory= is not shell-like: quotes would become part of the path.
-    return safe(str(root)).replace("%", "%%").replace("\\", "\\x5c").replace('"', "\\x22").replace(" ", "\\x20")
+    # WorkingDirectory takes a literal path. Quotes and escape sequences are literal too.
+    path = safe(str(root))
+    if path.endswith((" ", "\\")):
+        raise RuntimeError("worktree name cannot end in a space or backslash")
+    return path.replace("%", "%%")
 
 
 def unit_text(root):

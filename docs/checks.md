@@ -33,7 +33,7 @@ python3 scripts/verification/local_checks.py install
 python3 scripts/verification/local_checks.py status
 ```
 
-The installer enables a user service and a Git pre-commit hook. The service starts now and at user login. It does not need Pi or an open terminal. It uses the tool search path from installation. Read its output with `journalctl --user -f -u UNIT`. Replace `UNIT` with the service name from the status command. Service status indicates whether the process runs, not whether checks passed.
+The installer enables a user service and a Git pre-commit hook. It refuses to replace a custom hook path or hide existing executable hooks. It enables Git’s shared `extensions.worktreeConfig` setting to select a hook path for this worktree only. Removal leaves that setting enabled to preserve other worktree settings. The service starts now and at user login. It does not need Pi or an open terminal. It uses the tool search path from installation. Read its output with `journalctl --user -f -u UNIT`. Replace `UNIT` with the service name from the status command. Service status indicates whether the process runs, not whether checks passed.
 
 **Trust:** The watcher and hook execute code from the worktree as your user. They do not use Pi permission prompts. Remove them before you switch to untrusted code, move the worktree, or delete it:
 

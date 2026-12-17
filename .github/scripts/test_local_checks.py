@@ -68,6 +68,7 @@ class LocalChecksTest(unittest.TestCase):
         self.assertIn("is-active: active", status.stdout)
         unit = units[0].read_text()
         self.assertIn(" --watch\n", unit)
+        self.assertIn("WorkingDirectory=" + str(self.repo).replace("%", "%%") + "\n", unit)
         self.assertIn("Environment=\"PATH=", unit)
         self.assertIn("%%", unit)  # systemd does not expand literal % in the worktree path
         node = self.bin / "node"
