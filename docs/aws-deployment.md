@@ -76,9 +76,13 @@ Start with the CloudFront address. The operator plans to purchase `landmangis.co
 
 ## First environment: fresh ingestion
 
-Start with an empty PostgreSQL database. Apply the schema migrations. Do not restore a workstation backup, replay earlier captures, or copy private user data. Use only the reference data that migrations require. Verify that no imported parcels, source history or user records exist before the first job.
+**First launch requires a migration exception.** [Migration 000063](../db/migrations/000063_vacancy_admission_protocol.sql) rejects every downgrade. The full initial schema cannot pass the [lossless rollback check](#migration-approval-and-recovery). Before applying it, obtain explicit operator approval for an exception and a separate recovery procedure. Do not attempt an automatic downgrade across this migration.
+
+Start with an empty PostgreSQL database. Apply the approved schema migrations. Do not restore a workstation backup, replay earlier captures, or copy private user data. Use only the reference data that migrations require. Verify that no imported parcels, source history or user records exist before the first job.
 
 Run the first full import as part of the initial dev launch, after explicit approval. Do not repeat this initialization on later application releases. Start with parcels. Verify parcel publication before starting jobs that depend on parcel IDs. Obtain fresh inputs through each approved source path. For file-based sources, use operator-supplied files. For Union tax, verify the four-file upload workflow. Do not substitute an automated county download.
+
+The aggregate import does not calculate vacancy tiers. After importing structures and assessed values, set `VACANCY_SOURCE_POLICY_PATH` to a trusted county source policy. Do not use the synthetic fixture. Run `./landman run union.gis.vacancy_assessments` separately. Verify [source admission and tier results](vacancy-admission.md). Report unknown tiers as incomplete evidence.
 
 Record the input origin, job and attempt IDs, capture IDs where available, source and published counts, rejected records, elapsed time, peak memory and disk growth. Verify completeness and derived results before enabling recurring jobs. Keep missing or denied sources visible as incomplete. A successful individual job does not prove that the entire initial import works.
 

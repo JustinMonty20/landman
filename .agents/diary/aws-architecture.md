@@ -1,0 +1,1 @@
+- **Out-of-scope decision.** The independent review reported a path verification error in five other worktrees. Their rules use `compareBase`, which the extension on this branch does not accept. Leave those worktrees and verification settings unchanged.
