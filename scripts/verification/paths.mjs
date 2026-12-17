@@ -1,5 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { comparisonBase } from '../../.pi/extensions/path-verification/changes.ts';
 import { applicable, parseRules, plan } from '../../.pi/extensions/path-verification/rules.ts';
@@ -36,6 +38,7 @@ function snapshot() {
 // Watch mode runs only the fast subset. It cannot approve rules or issue Pi receipts.
 const fast = new Map([
   ['make check-go', 'check-source'],
+  ['make check-standards', 'check-standards-watch'],
   ['make check-ui', 'check-ui'],
   ['make check-scripts', 'check-scripts'],
   ['make check-paths', 'check-paths'],
@@ -43,6 +46,11 @@ const fast = new Map([
 ]);
 
 async function watch() {
+  const dir = mkdtempSync(join(tmpdir(), 'landman-watch-'));
+  const cache = join(dir, 'base.json');
+  process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
+  process.once('SIGTERM', () => process.exit(143));
+  process.once('SIGINT', () => process.exit(130));
   let before = new Map();
   for (;;) {
     const after = snapshot();
@@ -50,9 +58,14 @@ async function watch() {
     const changed = [...paths].filter(p => before.get(p) !== after.get(p));
     before = after;
     if (changed.length) {
+      if (changed.some(p => p.startsWith('scripts/verification/') || p === 'Makefile')) {
+        rmSync(cache, { force: true });
+      }
       const targets = selected(changed).map(({ check }) => fast.get(check.command)).filter(Boolean);
       if (targets.length) {
-        const result = spawnSync('make', ['-k', ...new Set(targets)], { stdio: 'inherit' });
+        const result = spawnSync('make', ['-k', ...new Set(targets)], {
+          stdio: 'inherit', env: { ...process.env, STANDARDS_WATCH_CACHE: cache },
+        });
         if (result.error) throw result.error;
         console.log(result.status === 0 ? 'Fast checks passed.' : 'Fast checks failed.');
       }

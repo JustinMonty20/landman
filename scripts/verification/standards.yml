@@ -1,0 +1,33 @@
+version: "2"
+run:
+  relative-path-mode: wd
+  modules-download-mode: readonly
+  timeout: 5m
+linters:
+  default: none
+  enable:
+    - errcheck
+    - errorlint
+    - wrapcheck
+    - err113
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    - contextcheck
+    - noctx
+    - sloglint
+  settings:
+    errcheck:
+      check-blank: true
+    sloglint:
+      context: scope
+      key-naming-case: snake
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+output:
+  formats:
+    json:
+      path: stdout
+  show-stats: false

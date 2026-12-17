@@ -187,10 +187,11 @@ Personal follow-up tasks can be created without saving a parcel as a lead. They 
 
 ## Verify the project
 
-Use Linux with Python 3.10 or later, Poppler, iproute2, and util-linux. Enable user and network namespaces. The checks download Go dependencies before they isolate the tests. The tests can use the loopback interface only. Verification targets do not load the root `.env`.
+Use Linux with Python 3.10 or later, Poppler, iproute2, and util-linux. Enable user and network namespaces. Install the [verification tools](docs/checks.md#prepare-tools) before you run `make check`. The checks download Go dependencies before they isolate the tests. The tests can use the loopback interface only. Verification targets do not load the root `.env`.
 
 ```sh
 make check
+make check-standards  # Run only the Go engineering standards checks.
 make check-go
 make check-fuzz  # Optional. Generate inputs for ten seconds per target.
 ```

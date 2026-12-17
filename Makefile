@@ -1,5 +1,5 @@
 VERIFY_GOALS := test all check check-go check-source check-scripts check-fuzz check-db check-ui check-browser
-VERIFY_GOALS += check-types check-ci check-plan check-paths watch check-lint check-lint-fast
+VERIFY_GOALS += check-types check-ci check-plan check-paths watch check-lint check-lint-fast check-standards check-standards-watch
 ifneq ($(filter $(VERIFY_GOALS),$(MAKECMDGOALS)),)
 override export GOENV := off
 override export GOWORK := off
@@ -39,7 +39,7 @@ build: ## Build the binary
 test: ## Run the Go race tests with loopback networking only
 	python3 scripts/verification/go_checks.py test
 
-check: check-scripts check-source check-paths check-lint-fast ## Run fast repository checks
+check: check-scripts check-source check-paths check-lint-fast check-standards ## Run fast repository checks
 
 check-paths: ## Check path selection and product test assignments
 	node --test .pi/extensions/path-verification/path-verification.test.mjs scripts/verification/paths.test.mjs
@@ -54,10 +54,14 @@ check-lint-fast check-lint:
 	base=$$(node scripts/verification/paths.mjs --base) && \
 		python3 scripts/verification/lint.py --base "$$base" $(if $(filter check-lint-fast,$@),--fast)
 
+check-standards-watch check-standards: ## Compare Go error handling and resource checks with the PR base
+	base=$$(node scripts/verification/paths.mjs --base) && \
+		python3 scripts/verification/standards.py --base "$$base" $(if $(filter check-standards-watch,$@),--watch-cache "$$STANDARDS_WATCH_CACHE")
+
 check-types: ## Reject new unsafe TypeScript calls and unhandled promises
 	cd ui && node scripts/check-types.mjs
 
-check-ci: check-scripts check-paths check-lint check-go check-db check-ui check-browser ## Run local CI checks
+check-ci: check-scripts check-paths check-lint check-standards check-go check-db check-ui check-browser ## Run local CI checks
 
 check-scripts: ## Check migration versions and verification scripts
 	python3 .github/scripts/check-migration-versions.py

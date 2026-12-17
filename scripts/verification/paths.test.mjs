@@ -74,6 +74,7 @@ test('watch runs fast checks and detects deletion after failure', { timeout: 150
   writeFileSync(page, 'invalid');
   writeFileSync(join(cwd, 'Makefile'), [
     'check-ui:', '\t@test ! -e ui/example.ts',
+    'check-standards-watch:', '\t@test -n "$$STANDARDS_WATCH_CACHE" && test ! -e example.go',
     'check-source check-paths check-scripts check-lint-fast:', '\t@true', '',
   ].join('\n'));
   const child = spawn(process.execPath, [resolve('scripts/verification/paths.mjs'), '--watch'], { cwd });
@@ -92,6 +93,10 @@ test('watch runs fast checks and detects deletion after failure', { timeout: 150
   };
   assert.equal(await result(), 'Fast checks failed.');
   rmSync(page);
+  assert.equal(await result(), 'Fast checks passed.');
+  writeFileSync(join(cwd, 'example.go'), 'invalid');
+  assert.equal(await result(), 'Fast checks failed.');
+  rmSync(join(cwd, 'example.go'));
   assert.equal(await result(), 'Fast checks passed.');
 });
 
@@ -119,13 +124,16 @@ test('each executable has a test package and a verification rule', () => {
   }
 });
 
-const go = ['make check-go', 'make check-db', 'make check-lint'];
+const go = ['make check-go', 'make check-db', 'make check-lint', 'make check-standards'];
 const scripts = ['make check-scripts', 'make check-lint'];
 const ui = ['make check-ui', 'make check-browser'];
 
 for (const [paths, expected] of [
   [['cmd/new/main.go', 'internal/jobs/runner_test.go'], [...go, 'make check-paths']],
   [['go.mod'], go],
+  [['scripts/verification/standards.yml'], [...scripts, 'make check-standards']],
+  [['scripts/verification/landmancheck/main.go'], [...scripts, 'make check-go', 'make check-standards']],
+  [['internal/jobs/postgres.go'], go],
   [['Makefile'], [...go, ...ui, 'make check-paths', 'make check-scripts']],
   [['ui/tests/fixtures.ts'], [...ui, 'make check-lint', 'make check-paths']],
   [['internal/jobs/testdata/queue.json'], go.slice(0, 2)],
