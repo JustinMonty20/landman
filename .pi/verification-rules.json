@@ -3,7 +3,7 @@
   "rules": [
     {
       "id": "go",
-      "paths": ["cmd/**", "internal/**", "go.mod", "go.sum", ".cursor/**/*.go", "scripts/verification/go_checks.py", "Makefile"],
+      "paths": ["cmd/**", "internal/**", "go.mod", "go.sum", ".cursor/**/*.go", "scripts/verification/landmancheck/**", "scripts/verification/go_checks.py", "Makefile"],
       "inputs": ["db/**"],
       "required": true,
       "checks": [
@@ -43,6 +43,15 @@
       "required": true,
       "checks": [
         {"type": "command", "command": "make check-paths", "cwd": ".", "timeoutSeconds": 120}
+      ]
+    },
+    {
+      "id": "go-standards",
+      "paths": ["**/*.go", "go.mod", "go.sum", "Makefile", "scripts/verification/standards.*", "scripts/verification/testdata/errors.go", "scripts/verification/landmancheck/**", "scripts/verification/lint.py", ".github/scripts/test_standards.py"],
+      "inputs": ["scripts/verification/paths.mjs", ".pi/extensions/path-verification/changes.ts"],
+      "required": true,
+      "checks": [
+        {"type": "command", "command": "make check-standards", "cwd": ".", "timeoutSeconds": 1200, "compareBase": true}
       ]
     },
     {
