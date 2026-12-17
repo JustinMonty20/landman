@@ -11,7 +11,8 @@
 - Set `UNION_PARCELS_CRON`, `UNION_SOIL_CRON`, `UNION_ZONING_CRON`, `UNION_ROADS_CRON`, and `UNION_QUALIFICATION_CRON`. Each value is `CRON_TZ=<zone>` plus five calendar fields.
 - Run `./landman schedule`. Stop only that process with `SIGTERM`.
 
-## Driving make and landman binary
+## Driving it with make and the landman binary
+
 Preconditions:
 - The verify database exists and all current migrations have been applied.
 - `./landman` exists after `verify_make build`.

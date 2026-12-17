@@ -27,7 +27,7 @@ Preconditions:
 - Ensure no other verification import runs. Preserve source request budgets.
 
 - Follow the exact runner command in `live-gis.md`. It invokes soil, then parcels. It stops on the first failure and captures each command's stdout, stderr, and exit status. Do not run additional bare imports.
-- Run `classify` even after a failed runner. A pass requires empty stdout, published parcel and soil full scans, successful screening, a screening head, and one assessment per county parcel. Soil and overlap counts must exceed the seed. Seeded sale slots must match current county evidence. Do not query a county-wide sale total.
+- Run `classify` even after a failed runner. A pass requires published parcel and soil full scans, successful screening, a screening head, and one current-head assessment per county parcel. The GIS commands write logs on stderr, so stdout is empty. Soil and overlap counts must exceed the seed. Seeded sale slots must match current county evidence. Do not query a county-wide sale total.
 - Keep source-specific logs, combined `import.*` logs, `page-timings.json`, and `drive-outcome.json` under `artifacts/verify/$RUN_ID/`. Require `import.exit.txt` to match the runner exit.
 - Run `env -u DATABASE_URL ./landman import`. Require exit 1 and usage text containing `run <job ID>`.
 - Run `env -u DATABASE_URL ./landman reprocess union.gis.parcels --limit 0`. Require exit 1 and `reprocess limit must be between 1 and 100`.
@@ -35,11 +35,11 @@ Preconditions:
 
 ## Gotchas
 
-- Soil runs before parcel fetch progress. `Fetch complete:` ends only parcel fetching, not derived refreshes. Quiet output is not proof of completion.
+- Soil runs before parcel fetch progress. Soil progress is `captured <so-far>/<count> records`. The last page has equal counts. `Parcel capture complete:` ends parcel capture, not publication or screening. Quiet output is not proof of completion.
 - The runner's two commands each have a ten-minute outer deadline. The combined bare command has separate step deadlines; use the tax skill for that path.
 - Quarantined parcel records can leave prior parcel values unchanged. `success_with_quarantine` is non-clean and stops that source's derived work.
 - A parcel command without an active soil set can publish parcels and then fail with pending screening. The seed alone does not supply an active soil set.
 - `classify` reports `inconclusive: county-source-slow` only for its existing deadline and timed-probe conditions. USDA HTTP 502 is an external drive failure, not a slow-county pass. Keep the helper verdict distinct from the maintenance outcome `blocked`.
 - Qualification is a separate stored-input command or calendar. The GIS classifier does not prove qualification correctness; run the qualification recipe separately.
-- Likely vacancy is provisional. Missing tax data is not zero debt. The GIS journey does not verify tax ingestion.
+- Parcel and soil import do not publish a vacancy tier. `union.gis.vacancy_assessments` does that after admitted structure and assessed-value generations. Missing tax data is not zero debt. The GIS journey does not verify tax ingestion or vacancy publication.
 - `make run` loads `.env`. Never use it for verification. Keep verify database overrides on every database Make command.

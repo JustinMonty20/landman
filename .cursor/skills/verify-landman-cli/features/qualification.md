@@ -40,7 +40,7 @@ DATABASE_URL="$VERIFY_DATABASE_URL" go test -race -tags postgres \
   -count=1 -v
 ```
 
-Require the captured full stored replay, group publication/retirement, failed repair, stored-topology, long-edge distance, failure-order, and all six named CLI host-lock tests to execute. The default CLI skill separately runs the full command-package unit suite and parcel fixtures; this selection keeps unrelated operator-file and performance gates separate. Save verbose output. Read `docs/union-qualification-verification.md` for the approximation limits; do not claim exact curved-edge measurements.
+Require the captured full stored replay, group publication/retirement, failed repair, stored-topology, long-edge distance, failure-order, and the six named CLI tests to execute. `TestPostgresConcurrentSourceRefreshes` and `TestPostgresRefreshWaitCancellation` take the soil refresh lock. The other four are county-host tests. The default CLI skill separately runs the full command-package unit suite and parcel fixtures; this selection keeps unrelated operator-file and performance gates separate. Save verbose output. Read `docs/union-qualification-verification.md` for the approximation limits; do not claim exact curved-edge measurements.
 
 - Check the real no-source path in a new setup database, not the fixture database:
 
@@ -53,7 +53,7 @@ docker exec "$VERIFY_CONTAINER" psql -X -U verify -d "$VERIFY_DB_NAME" \
   -c 'SELECT count(*) FROM qualification_heads; SELECT count(*) FROM qualification_assessments;'
 ```
 
-Require a successful assessment attempt and zero heads/assessments on this empty database. This proves the unavailable-source path, not county source completeness.
+Require a successful assessment attempt and zero heads/assessments on this empty database. With no qualification head, reconcile logs `No active generation; skip` and writes nothing. That skip is not a stored `source_unavailable` assessment, and it does not prove county source completeness.
 
 - Only with explicit live approval, use another fresh setup database populated with verified parcel inputs. Build the CLI, run zoning once, roads once, and assessment once. Capture each exit and query:
 

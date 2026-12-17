@@ -37,11 +37,11 @@ Use a new setup shell with `VERIFY_DB_NAME=landman_api_test_verify`. Then run:
 ```sh
 export API_TEST_DATABASE_URL="$VERIFY_DATABASE_URL"
 go test -race -tags postgres ./internal/parcelapi \
-  -skip '^(TestFloodMapAndParcelEvidence|TestQualificationMapActiveGenerations)$' \
+  -skip '^(TestFloodMapAndParcelEvidence|TestQualificationMapActiveGenerations|TestStoredEvidenceGeometry)$' \
   -count=1 -v
 ```
 
-Require `TestHTTPPostGIS` and the tax, source, discovery, and owner-label database tests to run. An unset URL causes skips and is not a pass. Check list/map agreement, parcel lookup, cursor and source stamps, bounds, response limits, tax active-file selection, missing evidence, soil provenance, estate/heirs filters, and vacancy tiers. The two excluded map tests use a different database guard. Run them in the next lane. Exit this shell after the fixture tests. Keep it only when the optional process check is explicitly selected.
+Require `TestHTTPPostGIS` and the tax, source, discovery, and owner-label database tests to run. An unset URL causes skips and is not a pass. Check list/map agreement, parcel lookup, cursor and source stamps, bounds, response limits, tax active-file selection, missing evidence, soil provenance, estate/heirs filters, and vacancy tiers. Parcel detail `site_address` carries `line_1`, `line_2`, `city`, `state`, and `postal_code` from the situs columns. `line_1` is the list address. The mailing city stays separate. `estate_heirs_name_indicator` accepts `matched`, `not_detected`, or `unknown`, and the row must be classifier version 1. `vacancy_tier` accepts `strong_candidate`, `review`, `conflict`, or `unknown`. The excluded map and evidence-geometry tests use the FEMA database guard. Run them in the next lane. Exit this shell after the fixture tests. Keep it only when the optional process check is explicitly selected.
 
 ## Flood and qualification-map database lane
 
@@ -50,11 +50,11 @@ Use a new setup shell with `VERIFY_DB_NAME=landman_api_test_fema`:
 ```sh
 FEMA_API_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" \
   go test -race -tags postgres ./internal/parcelapi \
-  -run '^(TestFloodMapAndParcelEvidence|TestQualificationMapActiveGenerations)$' \
+  -run '^(TestFloodMapAndParcelEvidence|TestQualificationMapActiveGenerations|TestStoredEvidenceGeometry)$' \
   -count=1 -v
 ```
 
-Require both named tests to pass without skips. They reject the ordinary API database name. Check stored flood evidence, list/map agreement, active qualification generations, jurisdiction filters, response limits, and unavailable-source behavior. Exit this shell to remove its container.
+Require the named tests to pass without skips. They reject the ordinary API database name. Check stored flood evidence, stored evidence geometry for a selected zoning, road, or flood result, list/map agreement, active qualification generations, jurisdiction filters, response limits, and unavailable-source behavior. `TestStoredEvidenceGeometry` reads `GET /api/v1/parcels/{id}/evidence`. Exit this shell to remove its container.
 
 ## Private property-record database lane
 
