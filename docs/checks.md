@@ -51,7 +51,7 @@ Run `make check-standards` for a focused check. The same command runs in `make c
 
 The command checks a small Go example with known errors. It then scans the base and your worktree with the same tools. It includes untracked Go files, PostgreSQL tests, and the verification CLI. It does not run the examples or connect to a database.
 
-- **Errors.** Correct new unchecked errors, including errors assigned to `_`. Preserve causes with `%w` and use `errors.Is` or `errors.As` for wrapped errors. Close HTTP bodies and SQL resources. Check `rows.Err()`. Pass the caller context. Use context-aware structured logging and snake_case keys.
+- **Errors.** Correct new unchecked errors, including errors assigned to `_`. Preserve causes with `%w` and use `errors.Is` or `errors.As` for wrapped errors. Close HTTP bodies and SQL resources. Check `rows.Err()` for both `database/sql` and `pgx/v5`. Closing the rows does not check for a failure during iteration. Pass the caller context. Use context-aware structured logging and snake_case keys.
 - **Suggestions.** `wrapcheck` reports unwrapped errors from other packages. `err113` reports error creation and comparison patterns. These two checks do not block a change. A caller can already have the necessary context.
 - **Existing findings.** The comparison uses the file, rule, diagnostic, and source line without extra whitespace. Moving a line within a file does not create a new finding. Adding a second copy does. A changed line can require a fix. Do not suppress a warning to pass the comparison.
 - **Tool errors.** A missing analyzer, a failed scan, or a failed example stops the check. Fix the tool error before you use the result.

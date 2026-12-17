@@ -30,6 +30,8 @@ func TestRules(t *testing.T) {
 		{"sensitive keys", `package p; import "log/slog"; func f() { slog.Info("stage", "token", "hidden"); slog.Info("stage", slog.String("raw_record", "hidden")); slog.Info("stage", "capture_id", "safe") }`, []string{"sensitive_log_key", "sensitive_log_key"}},
 		{"job ID missing", `package p; import ("log"; "github.com/JustinMonty20/landman/internal/jobs"); func f(ctx any) { attempt, _ := jobs.AttemptID(ctx); log.Printf("attempt=%s stage", attempt) }`, []string{"job_log_id"}},
 		{"nested range", `package p; func f(rows []R) error { for _, row := range rows { for _, sub := range row.Items { if err := save(row.ID, sub.ID); err != nil { return err } } }; return nil }`, []string{"record_error_context"}},
+		{"group key", `package p; import "log/slog"; func f() { slog.Group("request", "access_token", "hidden") }`, []string{"sensitive_log_key"}},
+		{"group name", `package p; import "log/slog"; func f() { slog.Group("token", "status", "ok") }`, nil},
 		{"mixed attributes", `package p; import "log/slog"; func f() { slog.Info("start", slog.String("stage", "token"), "password", "hidden") }`, []string{"sensitive_log_key"}},
 		{"non-slog text", `package p; import "fmt"; func f() { fmt.Printf("token=%s", "not a structured key") }`, nil},
 	}

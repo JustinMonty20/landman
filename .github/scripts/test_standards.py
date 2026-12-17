@@ -29,6 +29,9 @@ if 'broken' in lines:
 issues = [{'FromLinter': line.split()[0], 'Text': 'fixture issue',
            'Pos': {'Filename': 'internal/example.go', 'Line': i}}
           for i, line in enumerate(lines, 1) if line and line != 'disabled']
+if pathlib.Path('errors.go').exists():
+    issues.extend({'FromLinter': 'rowserrcheck', 'Text': 'rows.Err must be checked',
+                   'Pos': {'Filename': name, 'Line': 1}} for name in ('errors.go', 'pgx.go'))
 print(json.dumps({'Issues': issues, 'Report': {'Linters': [
     {'Name': rule, 'Enabled': True} for rule in rules]}}))
 """

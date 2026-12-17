@@ -50,9 +50,16 @@ def standard_findings(root, files):
 def verify_analyzers(probe):
     # A valid report alone does not prove that an analyzer detects its example.
     probe.mkdir()
-    (probe / "go.mod").write_text("module example.invalid/probe\n\ngo 1.26\n")
-    (probe / "errors.go").write_bytes((HERE / "testdata/errors.go").read_bytes())
-    detected = {rule for _, _, rule, _ in standard_findings(probe, ["errors.go"])}
+    for name in ("go.mod", "go.sum"):
+        (probe / name).write_bytes((HERE.parents[1] / name).read_bytes())
+    sources = ["errors.go", "pgx.go"]
+    for name in sources:
+        (probe / name).write_bytes((HERE / "testdata" / name).read_bytes())
+    findings = list(standard_findings(probe, sources))
+    for name in sources:
+        if not any(path == name and rule == "rowserrcheck" for path, _, rule, _ in findings):
+            raise LintError(f"missing rows.Err() diagnostic in {name}")
+    detected = {rule for _, _, rule, _ in findings}
     if missing := REQUIRED - detected:
         raise LintError(f"Go analyzers missed the known errors: {sorted(missing)}")
 

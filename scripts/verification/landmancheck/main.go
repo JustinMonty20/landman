@@ -271,9 +271,9 @@ func checkLog(call *ast.CallExpr, imports map[string]string, attempts map[string
 	}
 	var start int
 	switch sel.Sel.Name {
-	case "String", "Any", "With", "Group":
+	case "String", "Any", "With":
 		start = 0
-	case "Info", "Warn", "Error", "Debug":
+	case "Info", "Warn", "Error", "Debug", "Group":
 		start = 1
 	case "InfoContext", "WarnContext", "ErrorContext", "DebugContext":
 		start = 2

@@ -19,6 +19,9 @@ linters:
   settings:
     errcheck:
       check-blank: true
+    rowserrcheck:
+      packages:
+        - github.com/jackc/pgx/v5
     sloglint:
       context: scope
       key-naming-case: snake
