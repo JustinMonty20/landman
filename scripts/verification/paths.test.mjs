@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { applicable, parseRules, plan } from '../../.pi/extensions/path-verification/rules.ts';
@@ -64,6 +64,52 @@ test('a child uses its configured parent even after the branches diverge', t => 
   assert.throws(() => base('missing'));
 });
 
+test('pre-commit checks only the staged tree, including a partial commit index', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'staged checks-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'user.name', 'Fixture');
+  mkdirSync(join(cwd, '.pi'));
+  copyFileSync('.pi/verification-rules.json', join(cwd, '.pi/verification-rules.json'));
+  writeFileSync(join(cwd, 'Makefile'), [
+    'check-standards:', '\t@grep -qx good example.go && test ! -e private && test "$$(git rev-parse HEAD)" = "$$CHECK_BASE"',
+    'check-lint-fast:', '\t@true', '',
+  ].join('\n'));
+  const file = join(cwd, 'example.go');
+  writeFileSync(file, 'initial');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const staged = (env = process.env) => execFileSync(process.execPath,
+    [resolve('scripts/verification/paths.mjs'), '--staged'], { cwd, env, encoding: 'utf8', stdio: 'pipe' });
+  writeFileSync(join(cwd, 'private'), 'not staged');
+  writeFileSync(file, 'bad');
+  git('add', 'example.go');
+  writeFileSync(file, 'good');
+  assert.throws(() => staged());
+  assert.equal(git('show', ':example.go'), 'bad');
+  assert.equal(readFileSync(file, 'utf8'), 'good');
+  const env = { ...process.env, GIT_INDEX_FILE: join(cwd, '.git', 'partial') };
+  execFileSync('git', ['read-tree', 'HEAD'], { cwd, env });
+  execFileSync('git', ['add', 'example.go'], { cwd, env });
+  writeFileSync(file, 'bad');
+  assert.match(staged(env), /Staged checks:.*check-standards/);
+  assert.equal(git('show', ':example.go'), 'bad');
+  assert.throws(() => staged());
+
+  const hook = join(cwd, '.git', 'hooks', 'pre-commit');
+  mkdirSync(join(cwd, '.git', 'hooks'), { recursive: true });
+  git('config', 'core.hooksPath', join(cwd, '.git', 'hooks'));
+  git('config', 'commit.gpgSign', 'false');
+  symlinkSync(resolve('scripts/verification/paths.mjs'), join(cwd, '.git', 'paths.mjs'));
+  writeFileSync(hook, '#!/bin/sh\nexec node .git/paths.mjs --staged\n', { mode: 0o755 });
+  assert.throws(() => git('commit', '-qm', 'bad'));
+  writeFileSync(file, 'good');
+  git('commit', '-qm', 'partial', '--only', '--', 'example.go');
+  assert.equal(git('show', 'HEAD:example.go'), 'good');
+});
+
 test('watch runs fast checks and detects deletion after failure', { timeout: 15000 }, async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'watch-'));
   execFileSync('git', ['init', '-q'], { cwd });
@@ -73,9 +119,9 @@ test('watch runs fast checks and detects deletion after failure', { timeout: 150
   mkdirSync(join(cwd, 'ui'));
   writeFileSync(page, 'invalid');
   writeFileSync(join(cwd, 'Makefile'), [
-    'check-ui:', '\t@test ! -e ui/example.ts',
+    'check-ui-fast:', '\t@test ! -e ui/example.ts',
     'check-standards-watch:', '\t@test -n "$$STANDARDS_WATCH_CACHE" && test ! -e example.go',
-    'check-source check-paths check-scripts check-lint-fast:', '\t@true', '',
+    'check-source check-paths check-migrations check-lint-fast:', '\t@true', '',
   ].join('\n'));
   const child = spawn(process.execPath, [resolve('scripts/verification/paths.mjs'), '--watch'], { cwd });
   const lines = createInterface({ input: child.stdout });
