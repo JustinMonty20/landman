@@ -33,7 +33,7 @@ python3 scripts/verification/local_checks.py install
 python3 scripts/verification/local_checks.py status
 ```
 
-The installer enables a user service and a Git pre-commit hook. It refuses to replace a custom hook path or hide existing executable hooks. It enables Git’s shared `extensions.worktreeConfig` setting to select a hook path for this worktree only. Removal leaves that setting enabled to preserve other worktree settings. The service starts now and at user login. It does not need Pi or an open terminal. It uses the tool search path from installation. Read its output with `journalctl --user -f -u UNIT`. Replace `UNIT` with the service name from the status command. Service status indicates whether the process runs, not whether checks passed.
+The installer enables a user service and a Git pre-commit hook. It refuses to replace a custom hook path or hide existing executable hooks. It also refuses incompatible shared `core.worktree` or `core.bare=true` settings. It enables Git’s shared `extensions.worktreeConfig` setting to select a hook path for this worktree only. Removal leaves that setting enabled to preserve other worktree settings. The service starts now and at user login. It does not need Pi or an open terminal. It uses the tool search path from installation. Read its output with `journalctl --user -f -u UNIT`. Replace `UNIT` with the service name from the status command. Service status indicates whether the process runs, not whether checks passed.
 
 **Trust:** The watcher and hook execute code from the worktree as your user. They do not use Pi permission prompts. Remove them before you switch to untrusted code, move the worktree, or delete it:
 
@@ -42,7 +42,7 @@ python3 scripts/verification/local_checks.py remove
 ```
 
 - **Save:** The service checks the worktree at startup. It then checks changed paths about once per second when idle. It combines changes during a run for the next pass. This includes edits by people and agents. Do not also start `make watch` in that worktree.
-- **Commit:** Git checks the staged tree against HEAD in a temporary repository. It uses the current installation of UI dependencies. It does not stash files. Unstaged fixes cannot hide a staged error. A failed check stops the commit. Use `node scripts/verification/paths.mjs --staged` to reproduce it. A local hook is not a security boundary. CI checks the pushed changes independently.
+- **Commit:** The hook loads the selector and its imports from the Git index. Git checks the staged tree against HEAD in a temporary repository. It uses the current installation of UI dependencies. It does not stash files. Unstaged fixes cannot hide a staged error. A failed check stops the commit. Use `node scripts/verification/paths.mjs --staged` to reproduce it. A local hook is not a security boundary. CI checks the pushed changes independently.
 - **Fast checks:** The selected subset covers Go format and vet, Go standards, typed UI checks and lint, migration versions, path tests, and fast repository lint. It excludes race tests, database tests, the production build, browser tests, and skill reviews.
 - **Agent completion:** Enable [automatic Pi verification](pi-path-verification.md#automatic-completion) separately. Other agents must run the full selected checks before handoff.
 

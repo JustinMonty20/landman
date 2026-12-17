@@ -54,6 +54,7 @@ function targetsFor(checks) {
 function staged() {
   const head = git('rev-parse', '--verify', 'HEAD')[0].trim();
   const tree = git('write-tree')[0].trim();
+  if (process.argv[3] && process.argv[3] !== tree) throw new Error('Index changed while loading checks.');
   const paths = git('diff', '--name-only', '--no-renames', '-z', head, tree, '--');
   if (!paths.length) return;
   const checks = [head, tree].flatMap(ref => selected(paths, git('show', ref + ':' + policy)[0]));
@@ -65,8 +66,9 @@ function staged() {
   try {
     const env = { ...process.env, CHECK_BASE: head };
     for (const key of git('rev-parse', '--local-env-vars')[0].trim().split('\n')) delete env[key];
-    delete env.MAKEFLAGS;
-    delete env.MFLAGS;
+    for (const key of ['MAKEFLAGS', 'GNUMAKEFLAGS', 'MFLAGS', 'MAKEFILES', 'MAKE', 'MAKEOVERRIDES']) {
+      delete env[key];
+    }
     const snapshotGit = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, env });
     snapshotGit('init', '-q', '--template=');
     // Keep object access local to this snapshot. Tests create unrelated repositories.
@@ -78,7 +80,7 @@ function staged() {
       symlinkSync(join(process.cwd(), 'ui/node_modules'), join(cwd, 'ui/node_modules'), 'dir');
     }
     console.log('Staged checks:', targets.join(' '));
-    const result = spawnSync('make', ['-k', ...targets], { cwd, env, stdio: 'inherit' });
+    const result = spawnSync('make', ['-f', 'Makefile', '-k', ...targets], { cwd, env, stdio: 'inherit' });
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
     if (git('write-tree')[0].trim() !== tree) throw new Error('Index changed during checks. Retry the commit.');
@@ -105,7 +107,7 @@ async function watch() {
       }
       const targets = targetsFor(selected(changed));
       if (targets.length) {
-        const result = spawnSync('make', ['-k', ...targets], {
+        const result = spawnSync('make', ['-f', 'Makefile', '-k', ...targets], {
           stdio: 'inherit', env: { ...process.env, STANDARDS_WATCH_CACHE: cache },
         });
         if (result.error) throw result.error;

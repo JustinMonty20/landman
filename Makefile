@@ -76,7 +76,7 @@ check-source: ## Check Go format and run vet
 
 check-go: check-source ## Run Go analysis and the race tests
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-	$(MAKE) test
+	$(MAKE) -f Makefile test
 
 check-ui-fast: check-types
 	cd ui && npm run lint

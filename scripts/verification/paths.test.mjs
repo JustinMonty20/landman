@@ -88,6 +88,7 @@ test('pre-commit checks only the staged tree, including a partial commit index',
   git('add', 'example.go');
   writeFileSync(file, 'good');
   assert.throws(() => staged());
+  assert.throws(() => staged({ ...process.env, GNUMAKEFLAGS: '-n' }));
   assert.equal(git('show', ':example.go'), 'bad');
   assert.equal(readFileSync(file, 'utf8'), 'good');
   const env = { ...process.env, GIT_INDEX_FILE: join(cwd, '.git', 'partial') };

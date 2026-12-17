@@ -208,10 +208,17 @@ export default function (pi: ExtensionAPI) {
   pi.on('before_agent_start', (_event, ctx) => {
     const states = refresh(ctx);
     const pending = states.flatMap(s => s.items).filter(i => i.required && i.state !== 'passed');
-    return { message: { customType: 'path-verification', content: pending.length || fault || states.some(s => s.issue) ? `Verification incomplete. ${lastDetail}\nWhen automatic Make checks are on, leave pending eligible checks for settlement. Use path_verification with status/preflight/run/postflight for other checks. A runner result is not proof of the skill review. Never claim verified while required checks are incomplete.` : 'Verification status: required checks passed or not applicable. Recheck at settlement.', display: false } };
+    return { message: { customType: 'path-verification', content: pending.length || fault || states.some(s => s.issue) ? `Verification incomplete. ${lastDetail}\nWhen automatic Make checks are on, leave pending eligible checks for the final turn. Use path_verification with status/preflight/run/postflight for other checks. A runner result is not proof of the skill review. Never claim verified while required checks are incomplete.` : 'Verification status: required checks passed or not applicable. Recheck at settlement.', display: false } };
   });
   pi.on('tool_result', (_event, ctx) => { refresh(ctx); });
-  pi.on('turn_end', (_event, ctx) => { refresh(ctx); });
+  // Pi clears the run's abort signal before agent_before_settle.
+  pi.on('turn_end', async (event, ctx) => {
+    refresh(ctx);
+    if (event.outcome !== 'completed' || event.continue || event.toolResults.length ||
+        event.message.stopReason !== 'stop' || !ctx.signal || ctx.signal.aborted) return;
+    await finishChecks(ctx);
+    refresh(ctx);
+  });
   function automaticKey(s: Snapshot) {
     return digest(JSON.stringify([s.root, s.state.approvedConfig, s.configHash,
       fingerprint(s.root, ['Makefile', 'scripts/verification/**', '.github/scripts/**',
@@ -259,7 +266,6 @@ export default function (pi: ExtensionAPI) {
   }
   pi.on('agent_before_settle', async (event, ctx) => {
     try {
-    await finishChecks(ctx);
     const snapshots = refresh(ctx);
     const incomplete = fault || snapshots.some(s => s.issue || s.items.some(i => i.required && i.state !== 'passed'));
     if (!incomplete) return;

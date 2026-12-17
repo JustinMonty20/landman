@@ -246,6 +246,39 @@ test('automatic execution stops after Makefile changes and does not accept arbit
   });
 });
 
+test('operator abort stops an automatic check and cannot leave a pass', async () => {
+  await withRpc([command('make check-go', 12)], async ({rpc, root, receipts}) => {
+    writeFileSync(join(root, 'Makefile'), 'check-go:\n\t@sleep 6 & echo $$! > .git/child; wait; touch .git/finished\n');
+    await rpc.prompt('/verify-auto on');
+    const run = rpc.steps([]);
+    const pidFile = join(root, '.git', 'child');
+    for (let i = 0; i < 200 && !existsSync(pidFile); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert(existsSync(pidFile));
+    await rpc.send('abort');
+    await run;
+    assert.equal(receipts()[0].state, 'failed');
+    assert.equal(receipts()[0].cancelled, true);
+    assert(!existsSync(join(root, '.git', 'finished')));
+    const pid = readFileSync(pidFile, 'utf8').trim();
+    const status = spawnSync('ps', ['-o', 'stat=', '-p', pid], { encoding: 'utf8' }).stdout.trim();
+    assert(!status || status.startsWith('Z'), 'automatic recipe survived cancellation');
+  });
+});
+
+test('automatic completion uses only the approved Makefile', async () => {
+  await withRpc([command('make check-go')], async ({rpc, root, receipts}) => {
+    writeFileSync(join(root, 'Makefile'), 'check-go:\n\t@touch .git/checked\n');
+    await rpc.prompt('/verify-auto on');
+    for (const name of ['GNUmakefile','makefile']) {
+      writeFileSync(join(root, name), 'check-go:\n\t@touch .git/shadow\n');
+    }
+    await rpc.steps([]);
+    assert(!existsSync(join(root,'.git/shadow')));
+    assert(existsSync(join(root,'.git/checked')));
+    assert.equal(receipts()[0].state, 'passed');
+  });
+});
+
 test('automatic completion applies the deadline and does not repeat the timeout', async () => {
   await withRpc([command('make check-ui', 1)], async ({rpc, root, receipts}) => {
     writeFileSync(join(root, 'Makefile'), 'check-ui:\n\t@echo ran >> .git/runs; sleep 20\n');

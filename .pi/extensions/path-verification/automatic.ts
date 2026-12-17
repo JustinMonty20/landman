@@ -43,7 +43,7 @@ export async function runAutomatic(root: string, target: string, seconds: number
   const hash = createHash('sha256');
   try {
     signal?.throwIfAborted();
-    const child = spawn('make', [target], {
+    const child = spawn('make', ['-f', 'Makefile', target], {
       cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         PATH: process.env.PATH, HOME: home, CHECKPOINT_DISABLE: '1',

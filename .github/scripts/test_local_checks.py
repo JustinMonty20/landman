@@ -23,7 +23,11 @@ class LocalChecksTest(unittest.TestCase):
         self.git("config", "user.email", "local@example.test", cwd=self.repo)
         self.git("config", "user.name", "Local", cwd=self.repo)
         (self.repo / "scripts/verification").mkdir(parents=True)
-        (self.repo / "scripts/verification/paths.mjs").write_text("// fixture\n")
+        (self.repo / "scripts/verification/paths.mjs").write_text("process.exit(23);\n")
+        policy = self.repo / ".pi/extensions/path-verification"
+        policy.mkdir(parents=True)
+        for name in ("changes.ts", "rules.ts"):
+            (policy / name).write_text("// staged\n")
         (self.repo / "file").write_text("initial\n")
         self.git("add", ".", cwd=self.repo)
         self.git("commit", "-qm", "initial", cwd=self.repo)
@@ -71,14 +75,10 @@ class LocalChecksTest(unittest.TestCase):
         self.assertIn("WorkingDirectory=" + str(self.repo).replace("%", "%%") + "\n", unit)
         self.assertIn("Environment=\"PATH=", unit)
         self.assertIn("%%", unit)  # systemd does not expand literal % in the worktree path
-        node = self.bin / "node"
-        node.write_text("#!/bin/sh\nprintf '%s\\n' \"$PWD|$*\" > \"$NODE_LOG\"\n")
-        node.chmod(0o755)
-        self.env["NODE_LOG"] = str(self.base / "node.log")
+        # An unstaged selector must not change what the installed hook executes.
+        (self.repo / "scripts/verification/paths.mjs").write_text("process.exit(0);\n")
         result = subprocess.run([str(hook)], cwd=self.repo, env=self.env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.base / "node.log").read_text().strip(),
-                         f"{self.repo}|{self.repo}/scripts/verification/paths.mjs --staged")
+        self.assertEqual(result.returncode, 23, result.stderr)
         self.assertEqual(self.command("remove").returncode, 0)
         self.assertEqual(self.command("remove").returncode, 0)
         self.assertFalse(hook.exists())
@@ -92,6 +92,21 @@ class LocalChecksTest(unittest.TestCase):
         result = subprocess.run(["systemd-analyze", "verify", str(unit)],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_incompatible_shared_config_blocks_install_before_changes(self):
+        other = self.base / "linked"
+        self.git("worktree", "add", "-q", "-b", "linked", str(other))
+        for key, value in (("core.worktree", str(self.repo)), ("core.bare", "true")):
+            with self.subTest(key=key):
+                self.git("config", "--local", key, value)
+                try:
+                    result = self.command("install", cwd=other)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("shared Git", result.stderr)
+                    self.assertFalse(self.log.exists())
+                    self.assertNotIn("worktreeconfig", self.git("config", "--local", "--list", cwd=other))
+                finally:
+                    self.git("config", "--local", "--unset", key, cwd=other)
 
     def test_other_worktree_untouched(self):
         other = self.base / "other worktree"

@@ -57,10 +57,19 @@ def context():
 
 
 def hook_text():
-    return ("#!/bin/sh\n" + MARKER +
-            "root=$(git rev-parse --show-toplevel) || exit $?\n"
-            "cd \"$root\" || exit $?\n"
-            "exec node \"$root/scripts/verification/paths.mjs\" --staged\n")
+    # Load the selector and its imports from the same index as the commit.
+    return "#!/bin/sh\n" + MARKER + """set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+tree=$(git write-tree)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp/scripts/verification" "$tmp/.pi/extensions/path-verification"
+for file in scripts/verification/paths.mjs .pi/extensions/path-verification/changes.ts .pi/extensions/path-verification/rules.ts; do
+    git show "$tree:$file" > "$tmp/$file"
+done
+node "$tmp/scripts/verification/paths.mjs" --staged "$tree"
+"""
 
 
 def directory_value(root):
@@ -142,6 +151,11 @@ def install(root, hooks, unit):
     old_extension = setting("--local", "--get", "extensions.worktreeConfig", cwd=root)
     if old_extension not in (None, "true"):
         raise RuntimeError("extensions.worktreeConfig is disabled; cannot install worktree-only hook")
+    if old_extension is None:
+        worktree = setting("--local", "--get", "core.worktree", cwd=root)
+        bare = setting("--local", "--bool", "--get", "core.bare", cwd=root)
+        if worktree is not None or bare == "true":
+            raise RuntimeError("shared Git core.worktree or core.bare=true is incompatible with worktreeConfig")
     configured = inspect(root, hooks, unit)
     effective = setting("--get", "core.hooksPath", cwd=root)
     if effective is not None and not configured:
