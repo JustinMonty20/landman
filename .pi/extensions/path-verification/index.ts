@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { CONFIG_DIR_NAME } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { readFileSync, existsSync, mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { capture, comparisonBase, createdBaseline, changes, digest, fingerprint, identity, worktrees } from './changes.ts';
 import { applicable, parseRules, plan, type Check } from './rules.ts';
 import { load, newState, receiptState, save, type Receipt, type Saved } from './receipts.ts';
+import { automaticTarget, removeRunnerHome, runAutomatic } from './automatic.ts';
 import { complete, nextContinuation } from './verification.ts';
 
 type Item = ReturnType<typeof plan>[number];
@@ -170,8 +171,12 @@ export default function (pi: ExtensionAPI) {
       if (!s.changed.length && !s.issue && s.root !== sessionRoot) continue;
       if (!full && !s.items.length) continue;
       lines.push(`${s.root}: ${s.changed.length} changed path(s), ${s.items.length} check(s)${s.items.length ? '' : ' NOT APPLICABLE'}`);
-      if (full) lines.push(`Changes: ${s.changed.join(', ') || '(none)'}`);
-      for (const item of s.items) lines.push(`${item.required ? 'REQUIRED' : 'ADVISORY'} ${item.state.toUpperCase()} ${item.rules.join(',')} ${item.check.type === 'skill' ? `skill ${item.check.name} (agent-reported review + machine runner)` : `command ${item.key}`} ${item.check.type === 'skill' && !item.skillText ? '(Pi-discovered skill unavailable)' : ''} ${item.receipt ? `${item.receipt.durationMs}ms ${item.receipt.evidence} ${item.receipt.reason}` : ''}`);
+      if (full) {
+        const status = !s.state.automaticApproval ? 'off'
+          : s.issue || automaticKey(s) !== s.state.automaticApproval ? 'expired' : 'on';
+        lines.push('Automatic Make checks: ' + status, `Changes: ${s.changed.join(', ') || '(none)'}`);
+      }
+      for (const item of s.items) lines.push(`${item.required ? 'REQUIRED' : 'ADVISORY'} ${item.state.toUpperCase()} ${item.rules.join(',')} ${item.check.type === 'skill' ? `skill ${item.check.name} (agent-reported review + machine runner)` : `command ${item.key}${automaticTarget(item.check) ? " make " + automaticTarget(item.check) : ""}`} ${item.check.type === 'skill' && !item.skillText ? '(Pi-discovered skill unavailable)' : ''} ${item.receipt ? `${item.receipt.durationMs}ms ${item.receipt.evidence} ${item.receipt.reason}` : ''}`);
     }
     return lines.join('\n') || 'NOT APPLICABLE: no matching changes';
   }
@@ -203,11 +208,63 @@ export default function (pi: ExtensionAPI) {
   pi.on('before_agent_start', (_event, ctx) => {
     const states = refresh(ctx);
     const pending = states.flatMap(s => s.items).filter(i => i.required && i.state !== 'passed');
-    return { message: { customType: 'path-verification', content: pending.length || fault || states.some(s => s.issue) ? `Verification incomplete. ${lastDetail}\nUse path_verification with status/preflight/run/postflight. A runner result is not proof of the skill review. Never claim verified while required checks are incomplete.` : 'Verification status: required checks passed or not applicable. Recheck at settlement.', display: false } };
+    return { message: { customType: 'path-verification', content: pending.length || fault || states.some(s => s.issue) ? `Verification incomplete. ${lastDetail}\nWhen automatic Make checks are on, leave pending eligible checks for the final turn. Use path_verification with status/preflight/run/postflight for other checks. A runner result is not proof of the skill review. Never claim verified while required checks are incomplete.` : 'Verification status: required checks passed or not applicable. Recheck at settlement.', display: false } };
   });
   pi.on('tool_result', (_event, ctx) => { refresh(ctx); });
-  pi.on('turn_end', (_event, ctx) => { refresh(ctx); });
-  pi.on('agent_before_settle', (event, ctx) => {
+  // Pi clears the run's abort signal before agent_before_settle.
+  pi.on('turn_end', async (event, ctx) => {
+    refresh(ctx);
+    if (event.outcome !== 'completed' || event.continue || event.toolResults.length ||
+        event.message.stopReason !== 'stop' || !ctx.signal || ctx.signal.aborted) return;
+    await finishChecks(ctx);
+    refresh(ctx);
+  });
+  function automaticKey(s: Snapshot) {
+    return digest(JSON.stringify([s.root, s.state.approvedConfig, s.configHash,
+      fingerprint(s.root, ['Makefile', 'scripts/verification/**', '.github/scripts/**',
+        '.pi/extensions/path-verification/**', 'ui/package.json', 'ui/scripts/**'], '')]));
+  }
+
+  async function finishChecks(ctx: ExtensionContext) {
+    if (![...roots.values()].some(s => s.automaticApproval) || !ctx.isProjectTrusted()) return;
+    for (const first of refresh(ctx)) {
+      if (first.issue || !first.state.automaticApproval || !first.state.approvedConfig) continue;
+      for (const original of first.items) {
+        const target = automaticTarget(original.check);
+        if (!target || !original.required || !['pending', 'stale'].includes(original.state)) continue;
+        const s = refresh(ctx).find(s => s.root === first.root);
+        if (!s || s.issue || s.state.automaticApproval !== automaticKey(s) || ctx.signal?.aborted) break;
+        const item = s.items.find(i => i.key === original.key);
+        if (!item || item.fingerprint !== original.fingerprint || !['pending', 'stale'].includes(item.state)) continue;
+        const check = item.check;
+        if (check.type !== 'command') continue;
+        const prior = item.receipt;
+        if (prior && ['blocked', 'running', 'skipped'].includes(prior.state)) continue;
+        if (prior?.state === 'failed' && prior.exitCode == null) continue;
+        const source = {
+          automatic: true, fingerprint: item.fingerprint, configHash: s.configHash,
+          comparisonBase: item.comparisonBase, sourceFingerprint: item.sourceFingerprint,
+          worktree: s.root, common: s.state.baseline.common, checkKey: item.key,
+          commandRef: 'command:' + item.key, commandHash: digest(check.command),
+          cwd: check.cwd, timeoutSeconds: check.timeoutSeconds,
+        };
+        s.state.receipts[item.key] = { ...source, state:'running', durationMs:0,
+          reason:'Automatic check running', evidence:'machine', at:new Date().toISOString() };
+        persist(s);
+        if (ctx.hasUI) ctx.ui.setStatus('path-verification', 'Running ' + check.command);
+        const result = await runAutomatic(s.root, target, check.timeoutSeconds, item.comparisonBase, ctx.signal);
+        const after = refresh(ctx).find(next => next.root === s.root);
+        result.changed = !after || !!after.issue || after.state.automaticApproval !== automaticKey(after)
+          || after.items.find(i => i.key === item.key)?.fingerprint !== item.fingerprint;
+        const receipt = complete(result, { ...source, timedOut: result.timedOut, cancelled: result.aborted }, false);
+        s.state.receipts[item.key] = receipt;
+        persist(s);
+        if (ctx.hasUI) ctx.ui.notify(check.command + ': ' + receipt.reason, receipt.state === 'passed' ? 'info' : 'error');
+        if (result.changed || result.aborted || result.timedOut) break;
+      }
+    }
+  }
+  pi.on('agent_before_settle', async (event, ctx) => {
     try {
     const snapshots = refresh(ctx);
     const incomplete = fault || snapshots.some(s => s.issue || s.items.some(i => i.required && i.state !== 'passed'));
@@ -254,6 +311,32 @@ export default function (pi: ExtensionAPI) {
       refresh(ctx);
       ctx.ui.notify('Rules trusted for this content and branch only.', 'info');
     } catch(e) { ctx.ui.notify(`BLOCK: ${(e as Error).message}`, 'error'); }
+  } });
+  pi.registerCommand('verify-auto', { description: 'Automatic Make checks at completion: on|off [worktree]', handler: async (args, ctx) => {
+    const request = /^(on|off)(?:\s+(.+))?$/.exec(args.trim());
+    if (!request) { ctx.ui.notify('Use /verify-auto on|off [worktree]', 'error'); return; }
+    const root = request[2] ? realpathSync(request[2]) : identity(ctx.cwd).root;
+    const s = refresh(ctx).find(s => s.root === root);
+    if (!s) { ctx.ui.notify('Unknown worktree', 'error'); return; }
+    if (request[1] === 'off') {
+      delete s.state.automaticApproval;
+      persist(s);
+      ctx.ui.notify('Automatic checks disabled.', 'info');
+      return;
+    }
+    if (!ctx.hasUI || !ctx.isProjectTrusted() || s.issue ||
+        s.state.approvedConfig !== approval(pi, root, s.config, sessionRoot)) {
+      ctx.ui.notify('Review and approve current rules with /verify-trust first.', 'error');
+      return;
+    }
+    const targets = plan(parseRules(JSON.parse(s.config)).rules)
+      .filter(i => i.required).map(i => automaticTarget(i.check)).filter(Boolean);
+    const key = automaticKey(s);
+    if (!targets.length || !await ctx.ui.confirm('Run automatic verification outside Pi Bash permissions?',
+        `Allow make targets ${targets.join(', ')} at task completion in ${root} on ${branch(root)}? This runs project code without Bash tool prompts. It can use Docker, downloads and local fixtures. Approval applies to this session and these checks only.`)) return;
+    s.state.automaticApproval = key;
+    persist(s);
+    ctx.ui.notify('Automatic checks enabled. Use /verify-auto off to disable.', 'info');
   } });
   pi.registerCommand('verify-reset', { description: 'Invalidate receipts after user confirmation', handler: async (args, ctx) => {
     const s = refresh(ctx).find(s => s.root === (args.trim() ? realpathSync(args.trim()) : identity(ctx.cwd).root));
@@ -327,7 +410,7 @@ export default function (pi: ExtensionAPI) {
       const ready = refresh(ctx).find(next => next.root === s.root)?.items.find(next => next.key === item.key);
       if (fault || !ready || ready.fingerprint !== item.fingerprint || ready.state !== 'running') {
         running.delete(runId);
-        rmSync(home, {recursive:true, force:true});
+        removeRunnerHome(home);
         s.state.receipts[item.key] = { ...s.state.receipts[item.key], state:'blocked', reason:'Inputs or trust changed before runner started' };
         persist(s);
         throw new Error('Inputs or trust changed before runner started');
@@ -335,7 +418,7 @@ export default function (pi: ExtensionAPI) {
       let response: Awaited<ReturnType<typeof ctx.executeTool>> | undefined;
       try { response = await ctx.executeTool('bash', { command: shell, timeout: command.timeoutSeconds }, { signal }); }
       catch { response = undefined; }
-      finally { rmSync(home, { recursive:true, force:true }); running.delete(runId); }
+      finally { removeRunnerHome(home); running.delete(runId); }
       const durationMs = Date.now() - started;
       const raw = response?.result?.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n') ?? '';
       const match = raw.match(new RegExp(`PV_EXIT:${marker}:(\\d+)`));

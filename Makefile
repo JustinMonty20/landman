@@ -1,5 +1,5 @@
 VERIFY_GOALS := test all check check-go check-source check-scripts check-fuzz check-db check-ui check-browser
-VERIFY_GOALS += check-types check-ci check-plan check-paths watch check-lint check-lint-fast check-standards check-standards-watch
+VERIFY_GOALS += check-types check-ui-fast check-migrations check-ci check-plan check-paths watch check-lint check-lint-fast check-standards check-standards-watch
 ifneq ($(filter $(VERIFY_GOALS),$(MAKECMDGOALS)),)
 override export GOENV := off
 override export GOWORK := off
@@ -63,8 +63,10 @@ check-types: ## Reject new unsafe TypeScript calls and unhandled promises
 
 check-ci: check-scripts check-paths check-lint check-standards check-go check-db check-ui check-browser ## Run local CI checks
 
-check-scripts: ## Check migration versions and verification scripts
+check-migrations:
 	python3 .github/scripts/check-migration-versions.py
+
+check-scripts: check-migrations ## Check migration versions and verification scripts
 	python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 	bash .github/scripts/check-pr-naming_test.sh
 
@@ -74,7 +76,10 @@ check-source: ## Check Go format and run vet
 
 check-go: check-source ## Run Go analysis and the race tests
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-	$(MAKE) test
+	$(MAKE) -f Makefile test
+
+check-ui-fast: check-types
+	cd ui && npm run lint
 
 check-ui: check-types ## Check the browser source, tests, and production build
 	cd ui && npm run check && npm run lint && npm test && npm run build
