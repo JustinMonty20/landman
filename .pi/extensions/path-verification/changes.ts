@@ -9,6 +9,16 @@ function git(root: string, ...args: string[]): Buffer {
   return execFileSync('git', ['-C', root, ...args], { maxBuffer: 32 * 1024 * 1024, timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 const names = (raw: Buffer) => raw.toString('utf8').split('\0').filter(Boolean);
+// Use the same fork point for the path report, lint tools and Pi receipts.
+export function comparisonBase(root: string, requested = process.env.CHECK_BASE): string {
+  const branch = git(root, 'branch', '--show-current').toString().trim();
+  const ref = requested || (branch
+    ? git(root, 'config', '--get', '--default', 'origin/main', `branch.${branch}.gh-merge-base`).toString().trim()
+    : 'origin/main');
+  const target = git(root, 'rev-parse', '--verify', '--end-of-options', ref + '^{commit}').toString().trim();
+  return git(root, 'merge-base', target, 'HEAD').toString().trim();
+}
+
 export function worktrees(root: string): string[] {
   const entries = git(root, 'worktree', 'list', '--porcelain').toString('utf8').split('\n');
   return entries.filter(line => line.startsWith('worktree ')).map(line => line.slice(9)).filter(existsSync).map(realpathSync);

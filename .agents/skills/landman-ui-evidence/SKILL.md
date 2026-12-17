@@ -23,12 +23,12 @@ Capture a screenshot after each asserted state. For popup checks, capture the op
 Create a temporary test like this. Replace the route, fixtures, action, and assertions with the selected check.
 
 ```ts
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 test.use({ video: 'on' });
 
-test('evidence: county coverage', async ({ page }, testInfo) => {
-  const origin = 'http://127.0.0.1:5174';
+test('evidence: county coverage', async ({ page, baseURL }, testInfo) => {
+  const origin = new URL(baseURL!).origin;
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());

@@ -1,4 +1,5 @@
 VERIFY_GOALS := test all check check-go check-source check-scripts check-fuzz check-db check-ui check-browser
+VERIFY_GOALS += check-types check-ci check-plan check-paths watch check-lint check-lint-fast
 ifneq ($(filter $(VERIFY_GOALS),$(MAKECMDGOALS)),)
 override export GOENV := off
 override export GOWORK := off
@@ -38,7 +39,25 @@ build: ## Build the binary
 test: ## Run the Go race tests with loopback networking only
 	python3 scripts/verification/go_checks.py test
 
-check: check-scripts check-source ## Check repository scripts and Go source
+check: check-scripts check-source check-paths check-lint-fast ## Run fast repository checks
+
+check-paths: ## Check path selection and product test assignments
+	node --test .pi/extensions/path-verification/path-verification.test.mjs scripts/verification/paths.test.mjs
+
+check-plan: ## List the checks for this branch and worktree
+	node scripts/verification/paths.mjs
+
+watch: ## Repeat fast checks after file changes
+	node scripts/verification/paths.mjs --watch
+
+check-lint-fast check-lint:
+	base=$$(node scripts/verification/paths.mjs --base) && \
+		python3 scripts/verification/lint.py --base "$$base" $(if $(filter check-lint-fast,$@),--fast)
+
+check-types: ## Reject new unsafe TypeScript calls and unhandled promises
+	cd ui && node scripts/check-types.mjs
+
+check-ci: check-scripts check-paths check-lint check-go check-db check-ui check-browser ## Run local CI checks
 
 check-scripts: ## Check migration versions and verification scripts
 	python3 .github/scripts/check-migration-versions.py
@@ -53,11 +72,14 @@ check-go: check-source ## Run Go analysis and the race tests
 	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 	$(MAKE) test
 
-check-ui: ## Check the browser source, tests, and production build
+check-ui: check-types ## Check the browser source, tests, and production build
 	cd ui && npm run check && npm run lint && npm test && npm run build
 
 check-browser: ## Test desktop and tablet on a private preview
-	cd ui && npm run test:e2e
+	cd ui && { \
+		if test -d node_modules/playwright-core/.local-browsers; then export PLAYWRIGHT_BROWSERS_PATH=0; fi; \
+		npm run test:e2e; \
+	}
 
 check-db: ## Run the PostgreSQL matrix with disposable Docker databases
 	python3 scripts/verification/postgres.py

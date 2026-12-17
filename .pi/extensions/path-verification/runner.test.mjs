@@ -80,6 +80,36 @@ test('registered runner uses nested permission-aware bash, retains exit, reuses 
     assert(rpc.rows.some(r=>r.type==='tool_execution_end' && r.toolName==='bash' && r.parentToolCallId));
   });
 });
+test('Pi pins the comparison commit and invalidates receipts when the PR parent changes', async () => {
+  const root = fixture([{ ...command('printf %s "$CHECK_BASE" > .git/observed'), compareBase: true }]);
+  const initial = git(root, 'rev-parse', 'HEAD');
+  git(root, 'branch', 'parent');
+  git(root, 'commit', '--allow-empty', '-qm', 'parent work');
+  const parent = git(root, 'rev-parse', 'HEAD');
+  git(root, 'commit', '--allow-empty', '-qm', 'child work');
+  const rpc = new Rpc(root, { CHECK_BASE: 'parent' });
+  try {
+    await rpc.prompt('/verify-status');
+    writeFileSync(join(root, 'src/checked.txt'), 'changed');
+    await rpc.prompt('/verify-trust');
+    const key = keyFor(root);
+    const observed = () => readFileSync(join(root, '.git/observed'), 'utf8');
+    await rpc.steps([{ action: 'run', key }]);
+    assert.equal(observed(), initial);
+    const original = state(root).receipts[key];
+    git(root, 'branch', '-f', 'parent', parent);
+    await rpc.steps([{ action: 'run', key }]);
+    assert.equal(observed(), parent);
+    const current = state(root).receipts[key];
+    assert.equal(current.state, 'passed');
+    assert.equal(current.comparisonBase, parent);
+    assert.notEqual(current.fingerprint, original.fingerprint);
+  } finally {
+    await rpc.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 function keyFor(root){const text=readFileSync(join(root,'.pi/verification-rules.json'),'utf8');const check=JSON.parse(text).rules[0].checks[0];return awaitKey(check.type==='skill' && !check.dependencies ? {...check,dependencies:[]} : check);}
 const awaitKey=check=>createHash('sha256').update(JSON.stringify(check)).digest('hex');
 test('exit status, timeout, cancellation and permission denial remain incomplete', async t=>{

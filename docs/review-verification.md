@@ -4,6 +4,8 @@ Use this procedure for every PR. Select checks before review, and use it again b
 
 ## Select checks for a PR
 
+Use [repository checks](checks.md) for the path rules and local commands. Run `make check-plan` in the PR worktree. Give reviewers the base branch, required checks, and saved results.
+
 Before the first PR-facing push, run the local equivalent of the repository's CI checks and focused tests for each changed behavior. Open the PR after this candidate passes; let CI check the pushed head. Add a PostgreSQL test when code changes database behavior. Use checked-in fixtures in CI when possible. Keep private-file tests separate and use only an approved disposable database.
 
 At the code-ready head, choose independent checks for the changed behavior and its main failure risks. For new PRs, use relevant plan lane lists as catalogs, not fixed ten-lane requirements. Completed plans remain historical records; do not edit them to change this policy. Record the chosen checks and the reason for any relevant lane not selected in the PR body. One final independent review must inspect the diff and the saved results. Add more lanes or a full swarm only when the change crosses independent components, changes a destructive database path, or leaves a failure risk that focused checks cannot measure. State that reason before the extra work starts. The live gate passes when the selected lanes pass; unselected catalog entries are not failures.

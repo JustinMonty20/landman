@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { capture, createdBaseline, changes, digest, fingerprint, identity, worktrees } from './changes.ts';
+import { capture, comparisonBase, createdBaseline, changes, digest, fingerprint, identity, worktrees } from './changes.ts';
 import { applicable, parseRules, plan, type Check } from './rules.ts';
 import { load, newState, receiptState, save, type Receipt, type Saved } from './receipts.ts';
 import { complete, nextContinuation } from './verification.ts';
 
 type Item = ReturnType<typeof plan>[number];
-type Snapshot = { root: string; state: Saved; config: string; configHash: string; items: (Item & { fingerprint: string; sourceFingerprint: string; skillFingerprint?: string; state: string; receipt?: Receipt; skillText?: string })[]; changed: string[]; issue?: string };
+type Snapshot = { root: string; state: Saved; config: string; configHash: string; items: (Item & { comparisonBase?: string; fingerprint: string; sourceFingerprint: string; skillFingerprint?: string; state: string; receipt?: Receipt; skillText?: string })[]; changed: string[]; issue?: string };
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 const configFile = (root: string) => join(root, CONFIG_DIR_NAME, 'verification-rules.json');
 function branch(root: string) {
@@ -138,6 +138,7 @@ export default function (pi: ExtensionAPI) {
       try { approved = state.approvedConfig === approval(pi, root, source, sessionRoot); }
       catch (error) { trustIssue = (error as Error).message; }
       const trusted = !trustIssue && ((!selected.length && configHash === state.originalConfig) || approved);
+      let base: string | undefined;
       const items = plan(selected).map(entry => {
         const check = entry.check;
         let skillText: string | undefined;
@@ -151,10 +152,13 @@ export default function (pi: ExtensionAPI) {
           }
         }
         const skillFingerprint = skillText === undefined ? undefined : digest(JSON.stringify([skillIdentity, skillText]));
-        const sourceFingerprint = fingerprint(root, entry.inputs, '');
-        const fp = fingerprint(root, [...entry.inputs, ...(check.type === 'skill' ? check.dependencies : [])], configHash, skillFingerprint);
+        const compare = check.type === 'command' && check.compareBase;
+        if (compare) base ??= comparisonBase(root, root === sessionRoot ? process.env.CHECK_BASE : '');
+        const comparison = compare ? base : undefined;
+        const sourceFingerprint = fingerprint(root, entry.inputs, comparison ?? '');
+        const fp = fingerprint(root, [...entry.inputs, ...(check.type === 'skill' ? check.dependencies : [])], comparison ? digest(configHash + ':' + comparison) : configHash, skillFingerprint);
         const receipt = state.receipts[entry.key];
-        return { ...entry, fingerprint: fp, sourceFingerprint, skillFingerprint, skillText, receipt, state: skillIssue || (check.type === 'skill' && !check.runner) ? 'blocked' : !trusted ? 'blocked' : receipt?.state === 'running' && running.has(`${root}:${entry.key}`) ? 'running' : receiptState(receipt, fp, configHash, root) };
+        return { ...entry, comparisonBase: comparison, fingerprint: fp, sourceFingerprint, skillFingerprint, skillText, receipt, state: skillIssue || (check.type === 'skill' && !check.runner) ? 'blocked' : !trusted ? 'blocked' : receipt?.state === 'running' && running.has(`${root}:${entry.key}`) ? 'running' : receiptState(receipt, fp, configHash, root) };
       });
       return { root, state, config: source, configHash, items, changed, issue: trustIssue || (trusted ? undefined : 'Executable rules not explicitly trusted for this branch and content hash') };
     });
@@ -313,11 +317,12 @@ export default function (pi: ExtensionAPI) {
       if (!isAbsolute(cwd) || !existsSync(cwd) || (realpathSync(cwd) !== s.root && !realpathSync(cwd).startsWith(s.root + '/'))) throw new Error('Command cwd missing or outside worktree');
       const home = mkdtempSync(join(tmpdir(), 'pi-verify-'));
       const marker = randomBytes(16).toString('hex');
-      const shell = `cd ${quote(cwd)} && { env -i PATH=${quote(process.env.PATH ?? '/usr/bin:/bin')} HOME=${quote(home)} CHECKPOINT_DISABLE=1 AWS_EC2_METADATA_DISABLED=true TF_INPUT=0 bash -c ${quote(command.command)}; pv_result=$?; printf '\\nPV_EXIT:${marker}:%s\\n' "$pv_result"; exit "$pv_result"; }`;
+      const baseEnv = item.comparisonBase ? ` CHECK_BASE=${quote(item.comparisonBase)}` : '';
+      const shell = `cd ${quote(cwd)} && { env -i PATH=${quote(process.env.PATH ?? '/usr/bin:/bin')} HOME=${quote(home)} CHECKPOINT_DISABLE=1 AWS_EC2_METADATA_DISABLED=true TF_INPUT=0${baseEnv} bash -c ${quote(command.command)}; pv_result=$?; printf '\\nPV_EXIT:${marker}:%s\\n' "$pv_result"; exit "$pv_result"; }`;
       const started = Date.now();
       const runId = `${s.root}:${item.key}`;
       running.add(runId);
-      s.state.receipts[item.key] = { ...prior, sourceFingerprint: item.sourceFingerprint, skillFingerprint: item.skillFingerprint, commandRef: check.type === 'skill' ? `skill:${check.name}:runner` : `command:${item.key}`, commandHash: digest(command.command), cwd: command.cwd, timeoutSeconds: command.timeoutSeconds, timedOut: false, cancelled: false, state:'running', fingerprint:item.fingerprint, configHash:s.configHash, skillHash:check.type==='skill' ? digest(item.skillText!) : undefined, worktree:s.root, common:s.state.baseline.common, checkKey:item.key, durationMs:0, reason:'Command running', evidence:'machine', at:new Date().toISOString() };
+      s.state.receipts[item.key] = { ...prior, comparisonBase: item.comparisonBase, sourceFingerprint: item.sourceFingerprint, skillFingerprint: item.skillFingerprint, commandRef: check.type === 'skill' ? `skill:${check.name}:runner` : `command:${item.key}`, commandHash: digest(command.command), cwd: command.cwd, timeoutSeconds: command.timeoutSeconds, timedOut: false, cancelled: false, state:'running', fingerprint:item.fingerprint, configHash:s.configHash, skillHash:check.type==='skill' ? digest(item.skillText!) : undefined, worktree:s.root, common:s.state.baseline.common, checkKey:item.key, durationMs:0, reason:'Command running', evidence:'machine', at:new Date().toISOString() };
       persist(s);
       const ready = refresh(ctx).find(next => next.root === s.root)?.items.find(next => next.key === item.key);
       if (fault || !ready || ready.fingerprint !== item.fingerprint || ready.state !== 'running') {
@@ -341,7 +346,7 @@ export default function (pi: ExtensionAPI) {
       catch { /* A missing skill or invalidated policy is stale, never a passed run. */ }
       const stale = !still || still.fingerprint !== item.fingerprint || !trustCurrent || checkMissing(check, still.skillText);
       const receipt = complete({isError: !response || !!response.isError, exitCode: code, aborted: !!signal?.aborted || raw === 'Command aborted', timedOut: raw === `Command timed out after ${command.timeoutSeconds} seconds`, changed: stale, durationMs, outputHash:digest(raw)}, { fingerprint:item.fingerprint, configHash:s.configHash, skillHash:check.type==='skill' ? digest(item.skillText!) : undefined, worktree:s.root, common:s.state.baseline.common, checkKey:item.key }, check.type === 'skill');
-      Object.assign(receipt, { preflightHash: prior?.preflightHash, sourceFingerprint: item.sourceFingerprint, skillFingerprint: item.skillFingerprint, commandRef: check.type === 'skill' ? `skill:${check.name}:runner` : `command:${item.key}`, commandHash: digest(command.command), cwd: command.cwd, timeoutSeconds: command.timeoutSeconds, timedOut: raw === `Command timed out after ${command.timeoutSeconds} seconds`, cancelled: !!signal?.aborted || raw === 'Command aborted' });
+      Object.assign(receipt, { comparisonBase: item.comparisonBase, preflightHash: prior?.preflightHash, sourceFingerprint: item.sourceFingerprint, skillFingerprint: item.skillFingerprint, commandRef: check.type === 'skill' ? `skill:${check.name}:runner` : `command:${item.key}`, commandHash: digest(command.command), cwd: command.cwd, timeoutSeconds: command.timeoutSeconds, timedOut: raw === `Command timed out after ${command.timeoutSeconds} seconds`, cancelled: !!signal?.aborted || raw === 'Command aborted' });
       const { state, reason } = receipt;
       s.state.receipts[item.key] = receipt;
       persist(s); refresh(ctx);
