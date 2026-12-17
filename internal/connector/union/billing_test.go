@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -72,6 +73,50 @@ func TestBillingGolden(t *testing.T) {
 	second, err := list.Read(context.Background(), func(row BillRow) error { again = append(again, row); return nil })
 	if err != nil || !reflect.DeepEqual(again, rows) || second.Artifact.Key() != meta.Artifact.Key() {
 		t.Fatalf("repeat rows=%+v meta=%+v err=%v", again, second, err)
+	}
+}
+
+func TestBillingExactCentsAndLeadingZeroKeys(t *testing.T) {
+	const header = "property_key,source,year,TOTAL TAXES AND CHARGES,PROPERTY ADDRESS,Taxpayer Name 1,Taypayer Address 1\n"
+	cases := []struct {
+		key, amount string
+		cents       int64
+	}{
+		{"00000001", ".01", 1},
+		{"00000002", "0.29", 29},
+		{"00000003", "1,234.56", 123456},
+		{"00000004", "999999999999.99", 99999999999999},
+	}
+	var body strings.Builder
+	body.WriteString(header)
+	for _, tc := range cases {
+		fmt.Fprintf(&body, "%s,RE,2026,%q,ROAD,OWNER,MAIL\n", tc.key, tc.amount)
+	}
+	list, _, _ := billingTestSource(t, "WKBILA-cents.csv", body.String())
+	var got []BillRow
+	_, err := list.Read(context.Background(), func(row BillRow) error {
+		got = append(got, row)
+		return nil
+	})
+	if err != nil || len(got) != len(cases) {
+		t.Fatalf("rows=%+v error=%v", got, err)
+	}
+	for i, tc := range cases {
+		if got[i].ParcelKey != tc.key || got[i].TotalTaxes != tc.cents {
+			t.Errorf("row %d: key=%q cents=%d, want %q %d", i, got[i].ParcelKey, got[i].TotalTaxes, tc.key, tc.cents)
+		}
+	}
+	for _, amount := range []string{"1.005", ".001", "-1.00", "1000000000000.00"} {
+		t.Run(amount, func(t *testing.T) {
+			body := header + "00000001,RE,2026,1.00,ROAD,OWNER,MAIL\n" +
+				"00000002,RE,2026," + amount + ",ROAD,OWNER,MAIL\n"
+			list, _, _ := billingTestSource(t, "WKBILA-cents.csv", body)
+			yielded := 0
+			_, err := list.Read(context.Background(), func(BillRow) error { yielded++; return nil })
+			if err == nil || yielded != 0 {
+				t.Fatalf("invalid amount %q: error=%v yielded=%d", amount, err, yielded)
+			}
+		})
 	}
 }
 
@@ -518,6 +563,19 @@ func TestBillingMeasuredFile(t *testing.T) {
 		t.Fatal("operator ZIP was not retained before parsing")
 	}
 	t.Logf("operator ZIP: RE=%d PP=%d billed cents=%d", count, pp, cents)
+}
+
+func FuzzBillingExactCents(f *testing.F) {
+	f.Add(uint64(29))
+	f.Add(uint64(99999999999999))
+	f.Fuzz(func(t *testing.T, value uint64) {
+		want := int64(value % 100000000000000)
+		amount := fmt.Sprintf("%d.%02d", want/100, want%100)
+		got, err := parseBillingMoney(amount)
+		if err != nil || got != want {
+			t.Fatalf("parse %q: got %d cents, want %d: %v", amount, got, want, err)
+		}
+	})
 }
 
 func FuzzBillingMoney(f *testing.F) {

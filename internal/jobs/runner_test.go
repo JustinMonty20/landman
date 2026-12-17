@@ -88,6 +88,28 @@ func TestRunnerRun(t *testing.T) {
 	}
 }
 
+func TestRunnerPassesDurableAttemptIDToJob(t *testing.T) {
+	store := &fakeStore{claimed: true}
+	var gotID string
+	outcome, _, err := newRunner(store).Run(context.Background(), Definition{
+		ID: "union.tax",
+		Run: func(ctx context.Context) (Result, error) {
+			var ok bool
+			gotID, ok = AttemptID(ctx)
+			if !ok {
+				t.Error("job context missing durable attempt ID")
+			}
+			return Result{Processed: 4}, nil
+		},
+	})
+	if err != nil || outcome != OutcomeSuccess || gotID != "test-attempt" || store.result.Processed != 4 {
+		t.Fatalf("outcome=%s error=%v attempt=%q persisted=%+v", outcome, err, gotID, store.result)
+	}
+	if id, ok := AttemptID(context.Background()); ok || id != "" {
+		t.Fatalf("attempt ID escaped the running job: %q %t", id, ok)
+	}
+}
+
 func TestRunnerRejectsInvalidDefinition(t *testing.T) {
 	runner := newRunner(&fakeStore{claimed: true})
 	_, _, err := runner.Run(context.Background(), Definition{})

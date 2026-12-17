@@ -44,6 +44,11 @@ func TestStoredTopologyMeasuredEvidence(t *testing.T) {
 		{"positive-tiny-conflict", rect(0, 0, 1000, 100), []string{rect(0, 0, 1000, 100), rect(500, 50, 500.01, 50.01)}, []string{"A", "B"}, false, true, false, 2},
 		{"duplicate-district", rect(0, 0, 1000, 100), []string{rect(0, 0, 1000, 100), rect(0, 0, 1000, 100)}, []string{"A", "A"}, false, false, false, 2},
 		{"exact-cover-hole", withHole, []string{withHole}, []string{"A"}, false, false, false, 1},
+		// A shared boundary has zero area; neither district nor jurisdiction may claim it.
+		{"shared-edge-only", rect(0, 0, 1000, 100), []string{rect(1000, 0, 1100, 100)}, []string{"A"}, true, false, false, 0},
+		// The four vertices of the notch are inside the parcel's bounding box,
+		// but the missing concave region must remain unmapped.
+		{"concave-notch", outer, []string{fmt.Sprintf("POLYGON((%g %g,%g %g,%g %g,%g %g,%g %g,%g %g,%g %g,%g %g,%g %g))", x, y, x+1000, y, x+1000, y+100, x+700, y+100, x+700, y+30, x+300, y+30, x+300, y+100, x, y+100, x, y)}, []string{"A"}, true, false, false, 1},
 		{"near-full-notch", outer, []string{fmt.Sprintf("POLYGON((%g %g,%g %g,%g %g,%g %g,%g %g,%g %g,%g %g,%g %g))", x, y, x+1000, y, x+1000, y+100, x+500.5, y+100, x+500, y+99, x+499.5, y+100, x, y+100, x, y)}, []string{"A"}, true, false, false, 1},
 		{"filled-notch", outer, []string{fmt.Sprintf("POLYGON((%g %g,%g %g,%g %g,%g %g,%g %g,%g %g,%g %g,%g %g))", x, y, x+1000, y, x+1000, y+100, x+500.5, y+100, x+500, y+99, x+499.5, y+100, x, y+100, x, y), fmt.Sprintf("POLYGON((%g %g,%g %g,%g %g,%g %g))", x+499.5, y+100, x+500, y+99, x+500.5, y+100, x+499.5, y+100)}, []string{"A", "B"}, false, false, true, 2},
 		{"unnamed-jurisdiction", rect(0, 0, 1000, 100), []string{rect(0, 0, 1000, 100)}, []string{"A"}, false, false, false, 1},
