@@ -100,16 +100,12 @@ func TestAssessmentRangeCaptureReplay(t *testing.T) {
 		fmt.Fprint(w, `}`)
 	}))
 	defer server.Close()
-	source, err := union.NewGISSource(union.GISSourceConfig{BaseURL: server.URL + "/server/rest/services/OperationalLayers/MapServer/215/query", RateLimit: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
 	capture := func() (ingest.VerifiedCapture, error) {
 		r, err := ingest.NewRecorder(store, "union_assessed_value_0", time.Now())
 		if err != nil {
 			return ingest.VerifiedCapture{}, err
 		}
-		_, err = source.CaptureVacancyLayer(ctx, union.AssessedValueLayer, func(u string, b []byte, crs, status int, complete bool) error {
+		err = captureStatisticsTape(ctx, server.Client(), server.URL+"/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query", func(u string, b []byte, crs, status int, complete bool) error {
 			return r.RecordHTTP(ctx, u, union.AssessmentStatisticsRevision, crs, status, complete, strings.NewReader(string(b)))
 		})
 		if err != nil {
@@ -356,15 +352,11 @@ func TestAssessmentStatisticsCaptureReplayBounds(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			source, err := union.NewGISSource(union.GISSourceConfig{BaseURL: server.URL + "/server/rest/services/OperationalLayers/MapServer/215/query", RateLimit: 1000})
-			if err != nil {
-				t.Fatal(err)
-			}
 			recorder, err := ingest.NewRecorder(store, "union_assessed_value_0", time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, liveErr := source.CaptureVacancyLayer(ctx, union.AssessedValueLayer, func(u string, b []byte, crs, status int, complete bool) error {
+			liveErr := captureStatisticsTape(ctx, server.Client(), server.URL+"/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query", func(u string, b []byte, crs, status int, complete bool) error {
 				return recorder.RecordHTTP(ctx, u, union.AssessmentStatisticsRevision, crs, status, complete, strings.NewReader(string(b)))
 			})
 			if (liveErr != nil) != (tc.wantError != "") || liveErr != nil && !strings.Contains(liveErr.Error(), tc.wantError) {

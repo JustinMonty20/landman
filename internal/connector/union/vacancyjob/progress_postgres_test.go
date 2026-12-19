@@ -52,6 +52,18 @@ func TestAssessmentProgressIncludesAttemptAndRequestCount(t *testing.T) {
 			fmt.Fprint(w, `{"features":[{"attributes":{"row_count":2001,"min_objectid":1,"max_objectid":1}}]}`)
 			return
 		}
+		if r.URL.Query().Get("where") == union.AssessmentWhere(0, 0) || r.URL.Query().Get("where") == "OBJECTID IS NULL OR OBJECTID < 0" {
+			if r.URL.Query().Has("returnCountOnly") {
+				if _, err := fmt.Fprint(w, `{"count":0}`); err != nil {
+					t.Errorf("write fixture count: %v", err)
+				}
+			} else {
+				if _, err := fmt.Fprint(w, `{"features":[]}`); err != nil {
+					t.Errorf("write fixture page: %v", err)
+				}
+			}
+			return
+		}
 		fmt.Fprint(w, `{"count":2001}`)
 	}))
 	defer server.Close()
@@ -73,7 +85,7 @@ func TestAssessmentProgressIncludesAttemptAndRequestCount(t *testing.T) {
 	if len(start) != 2 {
 		t.Fatal("missing capture attempt ID")
 	}
-	want := "attempt=" + start[1] + ": Capture 2001 source rows by OBJECTID range"
+	want := "attempt=" + start[1] + ": Capture progress: rows=0 requests=1/2048"
 	if !strings.Contains(output.String(), want) {
 		t.Fatalf("missing attempt-linked capture stage: %s", output.String())
 	}

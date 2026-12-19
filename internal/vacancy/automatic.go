@@ -73,14 +73,14 @@ func validateAndAdmit(ctx context.Context, tx pgx.Tx, source string) (validation
  AND g.normalized_sha256 ~ '^[0-9a-f]{64}$'
  AND c.published_at IS NOT NULL AND digest(c.manifest,'sha256')=c.manifest_sha256
  AND g.parser_manifest_sha256 IS NOT DISTINCT FROM c.manifest_sha256
- AND (g.source_name<>'union_assessed_value_0' OR g.parser_admission_verified)
+ AND (g.source_name<>'union_assessed_value_0' OR (g.parser_admission_verified AND NOT g.temporal_uncertain))
  FROM vacancy_live_generations g JOIN ingest_captures c ON c.id=g.capture_id
  JOIN vacancy_source_policy p ON p.id=$2 WHERE g.id=$1::uuid`, r.generation, r.policyID).Scan(&policyDate, &admitted)
 	if err != nil {
 		return r, fmt.Errorf("%s: capture integrity: %w", source, err)
 	}
 	if !admitted {
-		return r, fmt.Errorf("%s: incomplete capture or parser integrity proof", source)
+		return r, fmt.Errorf("%s: incomplete capture, parser integrity proof, or unbounded temporal uncertainty", source)
 	}
 	var changedProof bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_validation_result WHERE generation_id=$1::uuid AND accepted AND normalized_sha256<>$2)`, r.generation, r.hash).Scan(&changedProof); err != nil {
