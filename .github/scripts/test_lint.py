@@ -28,8 +28,16 @@ if name == 'zizmor':
     findings = [{'ident':'danger', 'locations':[{'symbolic':{'key':{'Local':{'verbatim_path':'./.github/workflows/check.yml'}}, 'route':{'route':[{'Key':'jobs'}]}}}]}] if 'DANGER' in workflow.read_text() else []
     print(json.dumps(findings))
     sys.exit(1 if findings else 0)
+if name in ('errcheck', 'gosec', 'govulncheck'):
+    args = [arg for arg in sys.argv[1:] if not arg.startswith('-')]
+    if (root / 'newpkg/added.go').exists():
+        if sorted(args) != ['./.', './.hidden/cli', './newpkg']:
+            sys.exit(7)
+        if (root / 'ignored.go').exists() or (root / 'artifacts/nested/clone.go').exists():
+            sys.exit(8)
+        go = root / 'newpkg/added.go'
 if name == 'errcheck':
-    print('main.go:2:1: unchecked error' if 'BAD' in go.read_text() else '')
+    print(str(go.relative_to(root)) + ':2:1: unchecked error' if 'BAD' in go.read_text() else '')
     sys.exit(1 if 'BAD' in go.read_text() else 0)
 if name == 'gosec':
     print(json.dumps({'Issues':[{'file':str(go), 'line':'2','rule_id':'G101','details':'hardcoded secret'}] if 'BAD' in go.read_text() else [], 'Golang errors':{}}))
@@ -117,6 +125,31 @@ class LintGateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         for name in ("errcheck", "gosec", "govulncheck"):
             self.assertIn('NEW ["' + name + '"', result.stdout)
+
+    def test_only_git_visible_go_sources_reach_all_three_scanners(self):
+        self.write(".hidden/cli/tool.go", "package cli\n")
+        self.write("testdata/fail/example.go", "fixture\n")
+        self.write("vendor/library/source.go", "package library\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "tracked hidden package and fixtures")
+        self.write(".gitignore", "artifacts/\nignored.go\n.hidden/\n")
+        self.write("artifacts/nested/clone.go", "BAD\n")
+        self.write("ignored.go", "BAD\n")
+        self.write("newpkg/added.go", "package newpkg\n")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.write("newpkg/added.go", "package newpkg\nBAD\n")
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        for name in ("errcheck", "gosec", "govulncheck"):
+            self.assertIn('NEW ["' + name + '"', result.stdout)
+        self.assertIn("newpkg/added.go", result.stdout)
+
+    def test_empty_go_selection_is_an_error(self):
+        (self.repo / "main.go").unlink()
+        result = self.check()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no Go packages found", result.stderr)
 
     def test_protects_policy_and_suppressions_even_if_findings_drop(self):
         self.write("check.sh", "#!/bin/sh\n# shellcheck disable=SC2086\necho ok\n")

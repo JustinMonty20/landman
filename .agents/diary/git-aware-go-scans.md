@@ -1,0 +1,1 @@
+**Scope tangent:** Concurrent standards checks can compete for the golangci-lint process lock. The watch timing check failed while full verification used that lock. Measure watch time separately from a full scan.

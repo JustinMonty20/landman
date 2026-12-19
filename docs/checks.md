@@ -68,6 +68,8 @@ python3 scripts/verification/local_checks.py remove
 | `make check-ci` | All required local code checks. This does not check GitHub metadata or approve Pi rules. |
 | `make check-fuzz` | Optional generated inputs. Each fuzz target runs for ten seconds. The race tests always run the saved examples. |
 
+Full lint and Go standards use a temporary copy of tracked files and non-ignored new files. They read the working copy, including unstaged edits. Explicit package paths include hidden tools such as the verification CLI. The checks do not select `vendor` or `testdata` directories as packages. An ignored file cannot enter the scan through a package that contains tracked files. A symbolic link to a file stops the copy. The base scan uses the Git archive of the comparison commit.
+
 The watch command saves only hashes and counts for the standards comparison in a temporary directory. It checks the worktree on each applicable edit. It discards the saved counts when the comparison commit or the checker changes. Pi, CI, and `make check-standards` always scan both revisions.
 
 The watch command does not run the database or browser suites. It does not run skill commands. Use the full selected checks before handoff.

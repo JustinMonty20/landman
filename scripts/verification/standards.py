@@ -11,7 +11,7 @@ import sys
 import tarfile
 import tempfile
 
-from lint import LintError, git_bytes, identity, normalize_path, run, tracked
+from lint import LintError, git_bytes, go_packages, identity, normalize_path, run, source_snapshot, tracked
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "standards.yml"
@@ -23,11 +23,7 @@ ADVISORY = {"err113", "wrapcheck"}
 
 
 def standard_findings(root, files):
-    # ./... includes installed UI dependencies and omits the hidden verification CLI.
-    packages = sorted({"./" + str(Path(p).parent) for p in files
-                       if p.endswith(".go") and not {"testdata", "vendor"}.intersection(Path(p).parts)})
-    if not packages:
-        raise LintError("no Go packages found")
+    packages = go_packages(files)
     output = run([
         "golangci-lint", "run", "--config", str(CONFIG), "--build-tags", "postgres",
         "--issues-exit-code=0", *packages,
@@ -141,9 +137,10 @@ def main():
         run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], root)
         with tempfile.TemporaryDirectory(prefix="landman-standards-") as temp:
             checker = Path(temp) / "landmancheck"
-            run(["go", "build", "-o", str(checker), "./scripts/verification/landmancheck"], root)
+            current = source_snapshot(root, Path(temp) / "current")
+            run(["go", "build", "-o", str(checker), "./scripts/verification/landmancheck"], current)
             remaining = baseline(root, Path(temp), commit, checker, args.watch_cache)
-            return compare(root, remaining, checker)
+            return compare(current, remaining, checker)
     except (LintError, OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.SubprocessError) as exc:
         print(f"Go standards: scan failed: {exc}", file=sys.stderr)
         return 2
