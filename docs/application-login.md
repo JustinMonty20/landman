@@ -18,7 +18,7 @@ Use separate UI and Go API processes with separate build artifacts. Present both
 | `/auth/*` | Go authentication routes |
 | All other application paths | SvelteKit UI in `ui/` |
 
-Keep the Vite proxy for local development. Select the production hosting platform and request-routing configuration separately. This decision does not select a cloud platform or add deployment configuration.
+Keep the Vite proxy for local development. For the planned dev routes, see [AWS deployment](aws-deployment.md).
 
 Use the existing Google sign-in and database-backed application sessions. Send the application session token in an HttpOnly cookie. Require Secure cookies under HTTPS. Do not store authentication tokens in browser local storage or add a browser bearer-token flow.
 
@@ -95,7 +95,7 @@ Select **Sign in with Google**. A successful login opens parcel discovery. An un
 - Keep session identity on the server. Never use an email or user ID supplied by the browser as proof of identity. Future private tables must reference `app_users.id` and enforce ownership in their API operations.
 - Accept logout only by POST from the exact configured origin. Rotate the browser's prior session after a successful login. Return no-store headers on authentication responses. Keep tokens and provider error details out of logs and URLs returned to the UI.
 
-A cloud runtime and deployment configuration are not selected. The local proxy is not a production deployment design.
+The local proxy does not test CloudFront or the VM proxy.
 
 ## Verification
 

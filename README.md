@@ -232,7 +232,9 @@ For database tests, install Docker, `psql`, `socat`, and a packaged Chrome or Ch
 | `cmd/landman/` | Manual ingestion, repair, replay, and source schedules. |
 | `cmd/property-records/` | Bounded private property-record worker, independent of the API. |
 | `internal/` | Source clients, job runner, spatial/data storage, authenticated APIs, and private workflow modules. |
-| [`infra/terraform/`](infra/terraform/README.md) | Initial AWS Terraform configuration. No resources are deployed. |
+| [Application architecture](docs/ARCHITECTURE.md) | Current processes, data ownership, and job execution. |
+| [AWS deployment architecture](docs/aws-deployment.md) | Target design, cost assumptions, recovery, and hosting decisions. |
+| [`infra/terraform/`](infra/terraform/README.md) | AWS provider configuration only. Check the Region before planning. |
 | `ui/` | SvelteKit application and fixture-based browser tests. |
 | `db/migrations/` | Goose SQL migrations for shared evidence and private account records. |
 | `docs/` | Detailed API, source, operation, and verification references. |
