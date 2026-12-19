@@ -103,10 +103,14 @@ func WalkAssessmentRanges(ctx context.Context, request func(url.Values) ([]byte,
 		return result, err
 	}
 	var observedMin, observedMax int64
-	var scan func(int64, int64, int64, int) error
-	scan = func(lo, hi, expected int64, retries int) error {
+	var scan func(int64, int64, int64, int, bool) error
+	scan = func(lo, hi, expected int64, retries int, fromSplit bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		// Empty split halves cannot reduce receipt count below migration 78's 7-receipt minimum.
+		if fromSplit && retries == 0 && expected == 0 {
+			return nil
 		}
 		if expected > 2000 {
 			if lo == hi {
@@ -124,10 +128,10 @@ func WalkAssessmentRanges(ctx context.Context, request func(url.Values) ([]byte,
 			if left+right != expected {
 				result.Uncertain = true
 			}
-			if err := scan(lo, mid, left, 0); err != nil {
+			if err := scan(lo, mid, left, 0, true); err != nil {
 				return err
 			}
-			return scan(mid+1, hi, right, 0)
+			return scan(mid+1, hi, right, 0, true)
 		}
 		where := AssessmentWhere(lo, hi)
 		raw, err := next(assessmentPageQuery(where))
@@ -196,15 +200,15 @@ func WalkAssessmentRanges(ctx context.Context, request func(url.Values) ([]byte,
 				if left+right != after {
 					result.Uncertain = true
 				}
-				if err := scan(lo, mid, left, 0); err != nil {
+				if err := scan(lo, mid, left, 0, true); err != nil {
 					return err
 				}
-				return scan(mid+1, hi, right, 0)
+				return scan(mid+1, hi, right, 0, true)
 			}
 			if flag.Bool() || retries >= 2 {
 				return fmt.Errorf("indivisible assessment range %d incomplete: page=%d count=%d transfer_limit=%t", lo, len(features), after, flag.Bool())
 			}
-			return scan(lo, hi, after, retries+1)
+			return scan(lo, hi, after, retries+1, fromSplit)
 		}
 		if result.Rows+int64(len(features)) > AssessmentRowLimit {
 			return errors.New("assessment observed row limit")
@@ -246,7 +250,7 @@ func WalkAssessmentRanges(ctx context.Context, request func(url.Values) ([]byte,
 		if err != nil {
 			return result, err
 		}
-		if err := scan(r[0], r[1], n, 0); err != nil {
+		if err := scan(r[0], r[1], n, 0, false); err != nil {
 			return result, err
 		}
 	}
