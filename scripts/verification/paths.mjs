@@ -81,18 +81,14 @@ function staged() {
   }
 }
 
-function fastResult(result, targets) {
-  const failed = new Set();
+function locationsOf(result) {
   const locations = new Set();
   for (const line of (result.stdout + '\n' + result.stderr).split('\n')) {
-    for (const target of targets) {
-      if (line.includes(' ' + target + ']')) failed.add(target);
-    }
     // Do not copy arbitrary command output or source lines into Pi.
     const match = line.match(/^(?:\.\/)?([a-zA-Z0-9_./-]+:\d+(?::\d+)?)(?:[: ]|$)/);
     if (match && match[1].length < 160 && locations.size < 8) locations.add(match[1]);
   }
-  return { ok: result.status === 0, targets: [...(failed.size ? failed : targets)], locations: [...locations] };
+  return [...locations];
 }
 
 export async function watch(authorized) {
@@ -113,13 +109,16 @@ export async function watch(authorized) {
     if (changed.length && authorized && !authorized()) return;
     if (changed.length) {
       const version = report && stamp(root, after);
-      let summary;
+      const outcomes = new Map();
       if (changed.some(p => p.startsWith('scripts/verification/') || p === 'Makefile')) {
         rmSync(cache, { force: true });
       }
       const targets = targetsFor(selected(changed));
-      if (targets.length) {
-        const result = spawnSync('make', ['-f', 'Makefile', '-k', ...targets], {
+      // A failed prerequisite can skip a target. Only its own Make exit can prove a pass.
+      const batches = report ? targets.map(target => [target]) : targets.length ? [targets] : [];
+      for (const batch of batches) {
+        if (authorized && !authorized()) return;
+        const result = spawnSync('make', ['-f', 'Makefile', '-k', ...batch], {
           stdio: report ? ['ignore', 'pipe', 'pipe'] : 'inherit', encoding: 'utf8', maxBuffer: 4096 * 1024,
           env: { ...process.env, STANDARDS_WATCH_CACHE: cache },
         });
@@ -127,7 +126,7 @@ export async function watch(authorized) {
         if (report) {
           process.stdout.write(result.stdout);
           process.stderr.write(result.stderr);
-          summary = fastResult(result, targets);
+          outcomes.set(batch[0], result.status === 0 ? null : locationsOf(result));
         }
         console.log(result.status === 0 ? 'Fast checks passed.' : 'Fast checks failed.');
       }
@@ -135,9 +134,9 @@ export async function watch(authorized) {
         if (!authorized()) return;
         if (stamp(root) !== version) continue;
         // A check stays failed until that same target succeeds on stable input.
-        for (const target of targets) {
-          if (!summary.ok && summary.targets.includes(target)) failures.set(target, summary.locations);
-          else failures.delete(target);
+        for (const [target, locations] of outcomes) {
+          if (locations === null) failures.delete(target);
+          else failures.set(target, locations);
         }
         writePrivate(report, {
           version, ok: failures.size === 0, targets: [...failures.keys()],

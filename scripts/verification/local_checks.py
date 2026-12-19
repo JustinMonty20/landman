@@ -135,11 +135,13 @@ def installed_hook(root, hooks):
     return value == str(hooks)
 
 
-def inspect(root, hooks, unit):
+def inspect(root, hooks, unit, *, repair=False):
     hook = hooks / "pre-commit"
     configured = installed_hook(root, hooks)
     known = owned(hook, hook_text()) or owned(hook, hook_text(True))
-    if configured and not known:
+    if hook.is_symlink():
+        raise RuntimeError(f"refusing symlinked hook: {hook}")
+    if configured and not known and not (repair and not hook.exists()):
         raise RuntimeError(f"configured hook was changed or removed: {hook}")
     if unit.exists() and not owned(unit):
         raise RuntimeError(f"refusing to replace unmanaged unit: {unit}")
@@ -173,7 +175,7 @@ def install(root, hooks, unit, managed=False):
         bare = setting("--local", "--bool", "--get", "core.bare", cwd=root)
         if worktree is not None or bare == "true":
             raise RuntimeError("shared Git core.worktree or core.bare=true is incompatible with worktreeConfig")
-    configured = inspect(root, hooks, unit)
+    configured = inspect(root, hooks, unit, repair=managed)
     effective = setting("--get", "core.hooksPath", cwd=root)
     inherited = old_extension == "true" and not configured and managed and inherited_hook(root, effective)
     if effective is not None and not configured and not inherited:
@@ -208,7 +210,7 @@ def install(root, hooks, unit, managed=False):
         if old_extension is None:
             git("config", "--local", "extensions.worktreeConfig", "true", cwd=root)
             extension_changed = True
-        if made_hook:
+        if made_hook or (managed and not os.access(hook, os.X_OK)):
             atomic_write(hook, hook_text(managed), 0o755)
         if made_unit:
             atomic_write(unit, desired_unit, 0o644)

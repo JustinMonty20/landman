@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, symlinkSync } from 'node:fs';
+import { accessSync, chmodSync, constants, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, symlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -195,7 +195,7 @@ test('advisory failure does not gate completion; reset requires confirmation and
   });
 });
 function managedFixture() {
-  const root = fixture([command('make check-standards', 10), command('touch unsafe')]);
+  const root = fixture([command('make check-standards', 10), command('make check-ui'), command('touch unsafe')]);
   writeFileSync(join(root,'.gitignore'),'.worktrees/\n');
   mkdirSync(join(root,'scripts/verification'), {recursive:true});
   mkdirSync(join(root,'.pi/extensions/path-verification'), {recursive:true});
@@ -221,7 +221,7 @@ chmod +x node_modules/.bin/playwright`);
   mkdirSync(join(root,'ui'));
   writeFileSync(join(root,'ui/.gitignore'),'node_modules/\n');
   writeFileSync(join(root,'scripts/verification/setup.sh'),readFileSync('scripts/verification/setup.sh'));
-  writeFileSync(join(root,'Makefile'), 'check-standards:\n\t@echo full >> "$$(git rev-parse --absolute-git-dir)/full"\ncheck-standards-watch:\n\t@grep -q fixed src/checked.txt && exit 0; echo "src/checked.txt:12:2: private-data"; exit 1\n');
+  writeFileSync(join(root,'Makefile'), 'check-ui:\n\t@true\ncheck-ui-fast: check-types\n\t@true\ncheck-types:\n\t@grep -q fixed src/checked.txt\ncheck-standards:\n\t@echo full >> "$$(git rev-parse --absolute-git-dir)/full"\ncheck-standards-watch:\n\t@grep -q fixed src/checked.txt && exit 0; echo "src/checked.txt:12:2: private-data"; exit 1\n');
   git(root,'add','.');
   git(root,'commit','-qm','verification program');
   git(root,'branch','origin/main');
@@ -320,6 +320,7 @@ test('the managed watcher sends current, bounded diagnostics to Pi without raw c
     assert(existsSync(report),errors);
     const data = JSON.parse(readFileSync(report,'utf8'));
     assert.equal(data.ok,false);
+    assert(data.targets.includes('check-ui-fast'), 'failed prerequisite must fail its requested target');
     assert(!JSON.stringify(data).includes('private-data'));
     await rpc.steps([{fixtureWrite:'agent edit'}]);
     assert.equal(readFileSync(join(root,'src/checked.txt'),'utf8'),'agent edit');
@@ -357,6 +358,13 @@ test('managed status detects disconnected hooks and stopped services; retry repa
     await rpc.prompt('/verify-project retry');
     assert.equal(git(root,'config','--get','core.hooksPath'),join(root,'.git/landman-local-checks-hooks'));
     assert(!existsSync(join(root,'.git/stopped')));
+    const hook = join(root,'.git/landman-local-checks-hooks/pre-commit');
+    chmodSync(hook,0o644);
+    await rpc.prompt('/verify-project retry');
+    accessSync(hook, constants.X_OK);
+    rmSync(hook);
+    await rpc.prompt('/verify-project retry');
+    accessSync(hook, constants.X_OK);
     writeFileSync(join(root,'.git/stopped'),'');
     const start = rpc.rows.length;
     await rpc.prompt('/verify-project status');
