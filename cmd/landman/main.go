@@ -65,11 +65,15 @@ func (r loggingRunner) Run(ctx context.Context, definition jobs.Definition) (job
 
 func runRequired(ctx context.Context, runner requiredRunner, definition jobs.Definition) error {
 	outcome, _, err := runner.Run(ctx, definition)
+	return requiredOutcome(definition.ID, outcome, err)
+}
+
+func requiredOutcome(id string, outcome jobs.Outcome, err error) error {
 	if err != nil {
-		return fmt.Errorf("required %s: %w", definition.ID, err)
+		return fmt.Errorf("required %s: %w", id, err)
 	}
 	if outcome != jobs.OutcomeSuccess {
-		return fmt.Errorf("required %s did not complete cleanly: %s", definition.ID, outcome)
+		return fmt.Errorf("required %s did not complete cleanly: %s", id, outcome)
 	}
 	return nil
 }
@@ -594,28 +598,74 @@ func acknowledgeHandoffs(ctx context.Context, pool *pgxpool.Pool, column string,
 	return err
 }
 
+type manualJobResult struct {
+	attempted bool
+	outcome   jobs.Outcome
+	err       error
+}
+
+func (r manualJobResult) clean() bool {
+	return r.attempted && r.outcome == jobs.OutcomeSuccess && r.err == nil
+}
+
 func runManual(ctx context.Context, mode string, runner requiredRunner, executor unionExecutor, definitions []jobs.Definition, refresh func(context.Context) error) error {
 	if mode == screeningJobID {
 		return refresh(ctx)
 	}
 	if mode == "all" {
+		results := make(map[string]manualJobResult, len(definitions))
+		var failures []error
+		var successes, failed, skipped []string
+		runSource := func(definition jobs.Definition) {
+			result := manualJobResult{attempted: true}
+			result.err = runManualStep(ctx, manualImportTimeout(definition.ID), func(runCtx context.Context) error {
+				var err error
+				result.outcome, _, err = runner.Run(runCtx, definition)
+				return requiredOutcome(definition.ID, result.outcome, err)
+			})
+			results[definition.ID] = result
+			if result.clean() {
+				successes = append(successes, definition.ID)
+			} else {
+				failed = append(failed, definition.ID)
+				failures = append(failures, result.err)
+			}
+			log.Printf("[union.manual] Job: id=%s outcome=%s", definition.ID, result.outcome)
+		}
 		for _, definition := range definitions {
 			if definition.ID == taxJobID {
 				continue
 			}
-			if err := runManualStep(ctx, manualImportTimeout(definition.ID), func(runCtx context.Context) error { return runRequired(runCtx, runner, definition) }); err != nil {
-				return err
+			if err := ctx.Err(); err != nil {
+				failures = append(failures, err)
+				break
 			}
+			runSource(definition)
 		}
-		if err := runManualStep(ctx, jobTimeout, refresh); err != nil {
-			return err
+		if ctx.Err() == nil {
+			if results[parcelJobID].clean() && results[soilJobID].clean() {
+				if err := runManualStep(ctx, jobTimeout, refresh); err != nil {
+					failed = append(failed, screeningJobID)
+					failures = append(failures, fmt.Errorf("required %s: %w", screeningJobID, err))
+				} else {
+					successes = append(successes, screeningJobID)
+				}
+			} else {
+				skipped = append(skipped, screeningJobID)
+				log.Printf("[union.manual] Job: id=%s outcome=skipped prerequisites=%s,%s", screeningJobID, parcelJobID, soilJobID)
+			}
 		}
 		for _, definition := range definitions {
-			if definition.ID == taxJobID {
-				return runManualStep(ctx, jobTimeout, func(runCtx context.Context) error { return runRequired(runCtx, runner, definition) })
+			if definition.ID != taxJobID || ctx.Err() != nil {
+				continue
 			}
+			runSource(definition)
 		}
-		return nil
+		if err := ctx.Err(); err != nil && !errors.Is(errors.Join(failures...), err) {
+			failures = append(failures, err)
+		}
+		log.Printf("[union.manual] Summary: success=%v failed=%v skipped=%v", successes, failed, skipped)
+		return errors.Join(failures...)
 	}
 	for _, definition := range definitions {
 		if mode == definition.ID {
@@ -636,7 +686,11 @@ func manualImportTimeout(id string) time.Duration {
 func runManualStep(ctx context.Context, timeout time.Duration, run func(context.Context) error) error {
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return run(runCtx)
+	err := run(runCtx)
+	if err != nil {
+		return err
+	}
+	return runCtx.Err()
 }
 
 // Retry a derived overlap while the caller's deadline remains. A lost advisory-lock session must not discard a source success.

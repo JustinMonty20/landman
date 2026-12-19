@@ -58,7 +58,7 @@ DATABASE_URL="$VERIFY_DATABASE_URL" go test -race -tags postgres ./internal/qual
   -count=1 -v
 ```
 
-The command-package unit tests check dispatch and failure ordering. The selected qualification tests check a few stored shapes, source retirement, missing evidence, and independent refresh failures. For a qualification algorithm change, also run the full local qualification suite in [qualification checks](features/qualification.md). This uses local data, not live county requests.
+The command-package unit tests check dispatch and failure ordering. For aggregate ingestion changes, verify that a failed source does not stop independent sources or tax. Verify that failed parcel or soil prerequisites skip screening, cancellation stops further dispatch, and the final error preserves every failed source cause. Check source deadlines and the final job summary. The selected qualification tests check a few stored shapes, source retirement, missing evidence, and independent refresh failures. For a qualification algorithm change, also run the full local qualification suite in [qualification checks](features/qualification.md). This uses local data, not live county requests.
 
 ## Other ingestion paths
 
@@ -73,6 +73,12 @@ Select the matching row when its source or shared ingestion behavior changes. Us
 | Structure and assessed-value capture/replay | `landman_api_test_verify` | `API_TEST_DATABASE_URL="$VERIFY_DATABASE_URL" go test -race -tags postgres ./internal/connector/union/vacancyjob -count=1 -v` |
 
 FEMA is the Federal Emergency Management Agency. Its database fixture checks publication retention and replay. It does not parse a saved official archive or download a release. `TestSavedUnionArchive` needs an explicitly selected `FEMA_TEST_ARCHIVE` path; report its default skip. Structure and assessed-value fixtures use local HTTP services, not county requests. These checks do not prove full-county completeness or runtime limits. Tax capture and replay use `verify-landman-tax`. Full stored-soil assessment and performance checks remain separate selected checks; do not infer them from capture fixtures.
+
+## Live assessment capture changes
+
+Run `make check-go` for the source fixtures in a network without public access. Use the vacancy and capture/replay database rows above for publication checks. Require the range-walk tests to execute. Verify normal source growth, duplicate IDs, complete range coverage, resolved transfer limits, local count changes, invalid responses, resource limits, and cancellation. Verify that replay produces the same rows and capture-quality state without source requests. Preserve the rejection rules for older capture revisions.
+
+A stable multi-page capture must not become uncertain merely because an intermediate response reached its transfer limit. A resolved split is normal paging. Actual source-change evidence is separate from parser integrity. Verify that uncertain observations cannot establish an absence-based vacancy tier. Fixture tests do not prove a fixed county snapshot or live runtime limits.
 
 ## Isolated Make targets
 

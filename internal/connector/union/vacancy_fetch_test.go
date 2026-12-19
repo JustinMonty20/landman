@@ -31,11 +31,11 @@ func TestVacancyCaptureFailClosed(t *testing.T) {
 		want              int
 		fail              bool
 	}{
-		{"complete", `{"count":2}`, `{"features":[{"attributes":{"OBJECTID":1}},{"attributes":{"OBJECTID":1}}]}`, 5, false},
-		{"unsupported range", `{"count":2001}`, `{}`, 2, true},
+		{"complete", `{"count":2}`, `{"features":[{"attributes":{"OBJECTID":1}},{"attributes":{"OBJECTID":1}}]}`, 13, false},
+		{"unsupported range", `{"count":2001}`, `{}`, 6, true},
 		{"over row gate", `{"count":500001}`, `{}`, 1, true},
-		{"partial", `{"count":2}`, `{"features":[{}]}`, 3, true},
-		{"transfer limit", `{"count":1}`, `{"features":[{}],"exceededTransferLimit":true}`, 3, true},
+		{"partial", `{"count":2}`, `{"features":[{}]}`, 7, true},
+		{"transfer limit", `{"count":1}`, `{"features":[{}],"exceededTransferLimit":true}`, 7, true},
 		{"server error", `{"error":{"message":"denied"}}`, ``, 1, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -46,6 +46,22 @@ func TestVacancyCaptureFailClosed(t *testing.T) {
 					t.Errorf("wrong path %s", r.URL.Path)
 				}
 				q := r.URL.Query()
+				if tt.name == "server error" {
+					writeWalkResponse(t, w, tt.count)
+					return
+				}
+				bound := int64(1)
+				if tt.name == "unsupported range" {
+					bound = 7
+				}
+				if !q.Has("outStatistics") && q.Get("where") != AssessmentWhere(bound, bound) {
+					if q.Has("returnCountOnly") {
+						writeWalkResponse(t, w, `{"count":0}`)
+					} else {
+						writeWalkResponse(t, w, `{"features":[]}`)
+					}
+					return
+				}
 				if q.Get("returnCountOnly") == "true" {
 					fmt.Fprint(w, tt.count)
 					return
@@ -55,7 +71,9 @@ func TestVacancyCaptureFailClosed(t *testing.T) {
 						fmt.Fprint(w, `{"features":[{"attributes":{"row_count":2001,"min_objectid":7,"max_objectid":7}}]}`)
 					} else {
 						n := int64(0)
-						fmt.Sscanf(tt.count, `{"count":%d}`, &n)
+						if _, err := fmt.Sscanf(tt.count, `{"count":%d}`, &n); err != nil {
+							t.Errorf("fixture count: %v", err)
+						}
 						if n == 0 {
 							fmt.Fprint(w, `{"features":[{"attributes":{"row_count":0,"min_objectid":null,"max_objectid":null}}]}`)
 						} else {
@@ -96,7 +114,7 @@ func TestAssessmentRangeLogsProgressBeforeRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = source.CaptureVacancyLayer(context.Background(), AssessedValueLayer, func(string, []byte, int, int, bool) error { return nil })
-	if err == nil || !strings.Contains(output.String(), "Capture 2001 source rows") {
+	if err == nil || !strings.Contains(output.String(), "Capture progress: rows=0 requests=1/2048") {
 		t.Fatalf("missing progress before first page: err=%v logs=%s", err, output.String())
 	}
 }
@@ -105,7 +123,13 @@ func TestAssessmentCountAboveOldGateReachesPartitionCheck(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if r.URL.Query().Get("returnCountOnly") == "true" {
+		if r.URL.Query().Get("where") == AssessmentWhere(0, 0) || r.URL.Query().Get("where") == assessmentInvalidIdentityWhere {
+			if r.URL.Query().Has("returnCountOnly") {
+				writeWalkResponse(t, w, `{"count":0}`)
+			} else {
+				writeWalkResponse(t, w, `{"features":[]}`)
+			}
+		} else if r.URL.Query().Get("returnCountOnly") == "true" {
 			fmt.Fprint(w, `{"count":490180}`)
 		} else {
 			fmt.Fprint(w, `{"features":[{"attributes":{"row_count":490181,"min_objectid":1,"max_objectid":1}}]}`)
@@ -117,25 +141,34 @@ func TestAssessmentCountAboveOldGateReachesPartitionCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = source.CaptureVacancyLayer(context.Background(), AssessedValueLayer, func(string, []byte, int, int, bool) error { return nil })
-	if err == nil || !strings.Contains(err.Error(), "statistics count drift") || calls != 2 {
+	if err == nil || !strings.Contains(err.Error(), "indivisible") || calls != 6 {
 		t.Fatalf("drift=%v calls=%d", err, calls)
 	}
 }
 func TestAssessmentCaptureReportsPageAndRowFailures(t *testing.T) {
 	for _, tc := range []struct{ name, page, want string }{
-		{"decoder", `{"features":[],"features":[]}`, "duplicate assessment object key"},
+		{"decoder", `{"features":[],"features":[]}`, "duplicate assessment"},
 		{"identity", `{"features":[{"attributes":{}}]}`, "missing assessment OBJECTID"},
 		{"outside range", `{"features":[{"attributes":{"OBJECTID":2}}]}`, "outside range 1–1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				if !q.Has("outStatistics") && q.Get("where") != AssessmentWhere(1, 1) {
+					if q.Has("returnCountOnly") {
+						writeWalkResponse(t, w, `{"count":0}`)
+					} else {
+						writeWalkResponse(t, w, `{"features":[]}`)
+					}
+					return
+				}
 				switch {
 				case r.URL.Query().Get("outStatistics") != "":
 					fmt.Fprint(w, `{"features":[{"attributes":{"row_count":1,"min_objectid":1,"max_objectid":1}}]}`)
 				case r.URL.Query().Get("returnCountOnly") == "true":
 					fmt.Fprint(w, `{"count":1}`)
 				default:
-					fmt.Fprint(w, tc.page)
+					writeWalkResponse(t, w, tc.page)
 				}
 			}))
 			defer server.Close()
