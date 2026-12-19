@@ -369,6 +369,12 @@ test('managed status detects disconnected hooks and stopped services; retry repa
     const start = rpc.rows.length;
     await rpc.prompt('/verify-project status');
     assert(rpc.rows.slice(start).some(r=>r.message?.includes(root + ': repair')));
+    const edited = readFileSync(hook,'utf8').replaceAll('\n','\r\n');
+    writeFileSync(hook,edited);
+    chmodSync(hook,0o644);
+    await rpc.prompt('/verify-project retry');
+    assert.equal(readFileSync(hook,'utf8'),edited);
+    assert.throws(() => accessSync(hook, constants.X_OK));
     writeFileSync(join(root,'scripts/verification/setup.sh'),'touch unsafe');
     const result = spawnSync(process.execPath,['.git/landman-guard.mjs','--setup'],{cwd:root});
     assert.notEqual(result.status,0);

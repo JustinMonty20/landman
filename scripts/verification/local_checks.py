@@ -103,18 +103,18 @@ def owned(path, expected=None):
     if path.is_symlink():
         return False
     try:
-        content = path.read_text()
+        content = path.read_bytes()
     except FileNotFoundError:
         return False
-    return content.startswith(MARKER) if expected is None else content == expected
+    return content.startswith(MARKER.encode()) if expected is None else content == expected.encode()
 
 
 def atomic_write(path, content, mode):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + f".tmp-{os.getpid()}")
     try:
-        with temp.open("x") as stream:
-            stream.write(content)
+        with temp.open("xb") as stream:
+            stream.write(content.encode())
         temp.chmod(mode)
         temp.replace(path)
     finally:
