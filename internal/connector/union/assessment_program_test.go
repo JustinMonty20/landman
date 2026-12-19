@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-func TestAssessmentAdmissionAndDrift(t *testing.T) {
+func TestAssessmentStatisticsAdmissionAndDrift(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
 		total, post, final int
@@ -53,7 +53,7 @@ func TestAssessmentAdmissionAndDrift(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = source.CaptureVacancyLayer(context.Background(), AssessedValueLayer, func(string, []byte, int, int, bool) error { return nil })
+			_, err = captureStatisticsFixture(context.Background(), source)
 			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) || pages != tc.pages {
 				t.Fatalf("err=%v pages=%d", err, pages)
 			}
@@ -69,6 +69,14 @@ func TestAssessmentVerifiedProgress(t *testing.T) {
 			defer log.SetOutput(previous)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				q := r.URL.Query()
+				if q.Get("where") == AssessmentWhere(0, 0) || q.Get("where") == assessmentInvalidIdentityWhere {
+					if q.Has("returnCountOnly") {
+						writeWalkResponse(t, w, `{"count":0}`)
+					} else {
+						writeWalkResponse(t, w, `{"features":[]}`)
+					}
+					return
+				}
 				right := q.Get("where") == AssessmentWhere(math.MaxInt64/2+2, math.MaxInt64)
 				switch {
 				case q.Has("outStatistics"):
@@ -98,6 +106,9 @@ func TestAssessmentVerifiedProgress(t *testing.T) {
 					fmt.Fprint(w, `{"count":2002}`)
 				default:
 					n := 1001
+					if q.Get("where") == AssessmentWhere(1, math.MaxInt64) {
+						n = 2002
+					}
 					if right && fail == "post-count" {
 						n = 1000
 					}
@@ -114,7 +125,7 @@ func TestAssessmentVerifiedProgress(t *testing.T) {
 				t.Fatalf("capture=%v", err)
 			}
 			logs := output.String()
-			for _, want := range []string{"Admitted count plan: receipts=8/2048; count requests=3; resolved leaves=2; resolved rows=2002; checked 0/2002 rows", "Range checked: 1001/2002 rows"} {
+			for _, want := range []string{"Capture progress: rows=0", "Capture progress: rows=1001"} {
 				if !strings.Contains(logs, want) {
 					t.Errorf("missing %q: %s", want, logs)
 				}

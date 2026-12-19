@@ -59,6 +59,10 @@ func (s *GISSource) CaptureVacancyLayer(ctx context.Context, layer VacancyLayer,
 		return 0, errors.New("unsupported vacancy layer")
 	}
 	base.RawQuery = ""
+	if layer == AssessedValueLayer {
+		result, err := s.CaptureAssessmentRanges(ctx, base, save)
+		return int(result.Rows), err
+	}
 	q := url.Values{"where": {"1=1"}, "returnCountOnly": {"true"}, "f": {"json"}}
 	base.RawQuery = q.Encode()
 	countURL := base.String()
@@ -81,13 +85,6 @@ func (s *GISSource) CaptureVacancyLayer(ctx context.Context, layer VacancyLayer,
 	}
 	if count.Int() > limit {
 		return 0, fmt.Errorf("%s count %d exceeds safe capture gate %d", layer, count.Int(), limit)
-	}
-	if layer == AssessedValueLayer {
-		initial, err := AssessmentInitialCount(body)
-		if err != nil {
-			return 0, fmt.Errorf("initial assessment count receipt 1: %w", err)
-		}
-		return int(initial), s.CaptureAssessmentRanges(ctx, base, initial, save)
 	}
 	var ids []int64
 	if layer == StructuresLayer {

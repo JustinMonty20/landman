@@ -2,7 +2,6 @@ package union
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net/url"
@@ -17,63 +16,34 @@ func AssessmentWhere(lo, hi int64) string {
 	return fmt.Sprintf("OBJECTID >= %d AND OBJECTID <= %d", lo, hi)
 }
 
-// CaptureAssessmentRanges plans the complete range tree before requesting a feature page.
-func (s *GISSource) CaptureAssessmentRanges(ctx context.Context, base *url.URL, total int64, save func(string, []byte, int, int, bool) error) error {
+func (s *GISSource) CaptureAssessmentRanges(ctx context.Context, base *url.URL, save func(string, []byte, int, int, bool) error) (AssessmentWalkResult, error) {
 	label := "[union.gis.assessed_value] Assessed Value (layer 0)"
 	if attempt, ok := jobs.AttemptID(ctx); ok {
 		label += " attempt=" + attempt
 	}
-	log.Printf("%s: Capture %d source rows by OBJECTID range", label, total)
-	receipts := 1
-	var verifiedRows int64
-	planning := true
-	var census assessmentPlanningProgress
-	query := func(q url.Values) ([]byte, error) {
-		if receipts >= AssessmentRangeLimit {
-			return nil, errors.New("assessment partition receipt limit")
-		}
+	var loggedRows int64
+	result, err := WalkAssessmentRanges(ctx, func(q url.Values) ([]byte, error) {
 		base.RawQuery = q.Encode()
 		request := base.String()
-		body, status, err := s.getVacancy(ctx, request)
-		if len(body) != 0 {
-			if e := save(request, body, 0, status, err == nil); e != nil {
-				return nil, e
+		body, status, fetchErr := s.getVacancy(ctx, request)
+		if len(body) > 0 {
+			if e := save(request, body, 0, status, fetchErr == nil); e != nil {
+				return nil, fmt.Errorf("save assessment receipt %s: %w", q.Get("where"), e)
 			}
 		}
-		receipts++
-		if receipts%10 == 0 && !planning {
-			stage := "Count ranges"
-			if q.Get("resultRecordCount") != "" {
-				stage = "Read range page"
-			}
-			log.Printf("%s: %s: checked %d/%d rows; requests=%d/%d", label, stage, verifiedRows, total, receipts, AssessmentRangeLimit)
-		}
-		return body, err
-	}
-	logPlanning := func(requests int, progress assessmentPlanningProgress) {
-		log.Printf("%s: Count ranges: checked %d/%d rows; requests=%d/%d; resolved leaves=%d; resolved rows=%d", label, verifiedRows, total, requests, AssessmentRangeLimit, progress.resolvedLeaves, progress.resolvedRows)
-	}
-	program, err := planAssessmentStatistics(total, query, func(progress assessmentPlanningProgress) {
-		census = progress
-		if progress.requests%10 == 0 {
-			logPlanning(progress.requests, progress)
+		return body, fetchErr
+	}, func([]byte) error { return nil }, func(p AssessmentWalkResult) {
+		if p.Rows != loggedRows || p.Requests%10 == 0 || p.Requests == 1 {
+			loggedRows = p.Rows
+			log.Printf("%s: Capture progress: rows=%d requests=%d/%d uncertain=%t", label, p.Rows, p.Requests, AssessmentRangeLimit, p.Uncertain)
 		}
 	})
-	planning = false
 	if err != nil {
-		if receipts%10 == 0 && census.requests != receipts {
-			logPlanning(receipts, census)
-		}
-		return err
+		return result, fmt.Errorf("%s: capture range: %w", label, err)
 	}
-	log.Printf("%s: Admitted count plan: receipts=%d/%d; count requests=%d; resolved leaves=%d; resolved rows=%d; checked %d/%d rows", label, program.receipts, AssessmentRangeLimit, census.requests, census.resolvedLeaves, census.resolvedRows, verifiedRows, total)
-	err = ReadAssessmentStatistics(program, query, func([]byte) error { return nil }, func(n int64) {
-		verifiedRows += n
-		log.Printf("%s: Range checked: %d/%d rows; requests=%d/%d", label, verifiedRows, total, receipts, AssessmentRangeLimit)
-	})
-	if err != nil {
-		return err
+	if result.Uncertain {
+		log.Printf("%s: Warning: source changed during capture; observation cannot establish absence", label)
 	}
-	log.Printf("%s: Capture complete: checked %d/%d rows; requests=%d/%d", label, verifiedRows, total, receipts, AssessmentRangeLimit)
-	return nil
+	log.Printf("%s: Capture complete: rows=%d requests=%d/%d uncertain=%t", label, result.Rows, result.Requests, AssessmentRangeLimit, result.Uncertain)
+	return result, nil
 }
