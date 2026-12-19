@@ -104,6 +104,7 @@ export async function watch(authorized) {
   process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
   process.once('SIGTERM', () => process.exit(143));
   process.once('SIGINT', () => process.exit(130));
+  const failures = new Map();
   let before = new Map();
   for (;;) {
     const after = snapshot(root);
@@ -112,7 +113,7 @@ export async function watch(authorized) {
     if (changed.length && authorized && !authorized()) return;
     if (changed.length) {
       const version = report && stamp(root, after);
-      let summary = { ok: true, targets: [], locations: [] };
+      let summary;
       if (changed.some(p => p.startsWith('scripts/verification/') || p === 'Makefile')) {
         rmSync(cache, { force: true });
       }
@@ -133,7 +134,15 @@ export async function watch(authorized) {
       if (report) {
         if (!authorized()) return;
         if (stamp(root) !== version) continue;
-        writePrivate(report, { version, ...summary });
+        // A check stays failed until that same target succeeds on stable input.
+        for (const target of targets) {
+          if (!summary.ok && summary.targets.includes(target)) failures.set(target, summary.locations);
+          else failures.delete(target);
+        }
+        writePrivate(report, {
+          version, ok: failures.size === 0, targets: [...failures.keys()],
+          locations: [...new Set([...failures.values()].flat())].slice(0, 8),
+        });
       }
     }
     before = after;

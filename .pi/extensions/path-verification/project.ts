@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { identity, worktrees } from './changes.ts';
 import {
-  approvalPath, covered, permitted, policyHash, readProject, reportPath, stamp, writePrivate,
+  approvalPath, covered, healthy, permitted, policyHash, readProject, reportPath, stamp, worktreeId, writePrivate,
 } from '../../../scripts/verification/project.mjs';
 
-export type Grant = { version: number; common: string; active: string; tasks: string; excluded: string[]; policy: string };
+export type Grant = { version: number; common: string; active: string; activeId: string; tasks: string; excluded: string[]; policy: string };
 
 export function proposal(root: string): Grant {
   const { common } = identity(root);
@@ -15,8 +15,8 @@ export function proposal(root: string): Grant {
   const prior = readProject(common);
   const tasks = join(all[0], '.worktrees');
   return {
-    version: 1, common, active: root, tasks, policy: policyHash(root),
-    excluded: prior?.excluded ?? all.filter(candidate => candidate !== root),
+    version: 1, common, active: root, activeId: worktreeId(root), tasks, policy: policyHash(root),
+    excluded: prior?.excluded ?? all.filter(candidate => candidate !== root).map(worktreeId),
   };
 }
 
@@ -39,19 +39,21 @@ export function projectStatus(root: string, grant?: Grant) {
   } catch { return 'expired'; }
   const { gitdir } = identity(root);
   const path = readyFile(gitdir);
-  if (!existsSync(path) || !existsSync(join(gitdir, 'landman-guard.mjs')) ||
-      !existsSync(join(gitdir, 'landman-local-checks-hooks/pre-commit'))) return 'pending';
+  if (!existsSync(path)) return 'pending';
   const ready = JSON.parse(readFileSync(path, 'utf8'));
-  return ready.policy === grant.policy && ready.root === root ? 'on' : 'pending';
+  if (ready.policy !== grant.policy || ready.root !== root) return 'pending';
+  try {
+    return existsSync(join(gitdir, 'landman-guard.mjs')) && healthy(root) ? 'on' : 'repair';
+  } catch { return 'repair'; }
 }
 
-async function install(root: string, signal?: AbortSignal) {
+async function install(root: string, guard: string, repair: boolean, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const env: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'DBUS_SESSION_BUS_ADDRESS']) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  const child = spawn('bash', ['scripts/verification/setup.sh', '--managed'], {
+  const child = spawn('node', [guard, repair ? '--repair' : '--setup'], {
     cwd: root, env, stdio: 'ignore', detached: true,
   });
   const stop = () => {
@@ -84,17 +86,18 @@ export async function prepare(root: string, grant: Grant, signal?: AbortSignal) 
       if (latest?.policy !== grant.policy || !permitted(latest, root)) throw new Error('Project approval changed');
       return projectStatus(root, latest);
     };
-    if (current() === 'on') return;
+    const state = current();
+    if (state === 'on') return;
     const guard = join(gitdir, 'landman-guard.mjs');
     const program = readFileSync(join(root, 'scripts/verification/project.mjs'));
     const tmp = join(lock, 'guard');
     writeFileSync(tmp, program, { mode: 0o600 });
     renameSync(tmp, guard);
     current();
-    await install(root, signal);
+    await install(root, guard, state === 'repair', signal);
     current();
     writePrivate(readyFile(gitdir), { root, policy: grant.policy });
-    if (current() !== 'on') throw new Error('Missing managed pre-commit hook');
+    if (current() !== 'on') throw new Error('Managed hook or service not active');
   } finally {
     rmSync(lock, { recursive: true, force: true });
   }

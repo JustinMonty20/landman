@@ -143,6 +143,7 @@ export default function (pi: ExtensionAPI) {
       catch (error) { trustIssue = (error as Error).message; }
       const trusted = !trustIssue && ((!selected.length && configHash === state.originalConfig) || approved || project === 'on');
       if (project === 'expired' && (root === sessionRoot || changed.length)) trustIssue = 'Project verification code changed. Review it before /verify-trust --project.';
+      if (project === 'repair') trustIssue = 'Managed service or hook inactive. Use /verify-project retry.';
       if (project === 'pending') trustIssue = setupErrors.get(root) ?? 'Project setup pending';
       let base: string | undefined;
       const items = plan(selected).map(entry => {
@@ -217,13 +218,15 @@ export default function (pi: ExtensionAPI) {
   function persist(s: Snapshot) { save(s.root, session, s.state); }
   const lastEdit = new Map<string, string>();
   const setupErrors = new Map<string, string>();
-  async function prepareTasks(ctx: ExtensionContext) {
+  async function prepareTasks(ctx: ExtensionContext, repair = false) {
     const snapshots = refresh(ctx);
     if (fault || !ctx.isProjectTrusted()) return snapshots;
     const grant = readProject(roots.get(sessionRoot)!.baseline.common);
-    if (!grant || !snapshots.some(s => s.project === 'pending' && !setupErrors.has(s.root))) return snapshots;
-    for (const s of snapshots) {
-      if (s.project !== 'pending' || setupErrors.has(s.root) || ctx.signal?.aborted) continue;
+    const needed = snapshots.filter(s => !setupErrors.has(s.root) &&
+      (s.project === 'pending' || (repair && s.project === 'repair')));
+    if (!grant || !needed.length) return snapshots;
+    for (const s of needed) {
+      if (ctx.signal?.aborted) break;
       if (ctx.hasUI) ctx.ui.setStatus('path-verification', 'Preparing checks in ' + s.root);
       try {
         await prepare(s.root, grant, ctx.signal);
@@ -367,7 +370,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify('Approval revoked. Remove managed hooks and services with python3 scripts/verification/local_checks.py remove.', 'info');
       } else if (args.trim() === 'retry') {
         setupErrors.clear();
-        await prepareTasks(ctx);
+        await prepareTasks(ctx, true);
       } else if (args.trim() && args.trim() !== 'status') throw new Error('Use /verify-project status|retry|off');
       const grant = readProject(common);
       const snapshots = refresh(ctx);

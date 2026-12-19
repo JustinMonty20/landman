@@ -1,5 +1,5 @@
 // The installer copies this gate outside the checkout. Check policy before loading project code.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -35,10 +35,25 @@ export function readProject(common) {
   return grant;
 }
 
+// The private Git directory survives a worktree move. Its creation time distinguishes reuse.
+export function worktreeId(root) {
+  const dir = privateDir(root);
+  return hash(JSON.stringify([dir, lstatSync(dir, { bigint: true }).birthtimeNs.toString()]));
+}
+
 export function covered(grant, root) {
   if (!grant) return false;
-  if (root === grant.active) return true;
-  return dirname(root) === grant.tasks && !grant.excluded.includes(root);
+  if (root === grant.active) return worktreeId(root) === grant.activeId;
+  return dirname(root) === grant.tasks && !grant.excluded.includes(worktreeId(root));
+}
+
+export function healthy(root) {
+  const hook = join(privateDir(root), 'landman-local-checks-hooks/pre-commit');
+  const effective = git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks/pre-commit').trimEnd();
+  if (effective !== hook || !(lstatSync(hook).mode & 0o111) || realpathSync(hook) !== hook) return false;
+  const unit = 'landman-local-checks-' + hash(root).slice(0, 20) + '.service';
+  return ['is-active', 'is-enabled'].every(action =>
+    spawnSync('systemctl', ['--user', action, '--quiet', unit], {cwd:root, timeout:5000, stdio:'ignore'}).status === 0);
 }
 
 // Bind the index and the files on disk, including ignored runner overrides. Application
@@ -85,6 +100,15 @@ async function launch() {
   const root = realpathSync(process.cwd());
   const common = commonDir(root);
   const authorized = () => permitted(readProject(common), root);
+  if (process.argv[2] === '--setup' || process.argv[2] === '--repair') {
+    if (!authorized()) throw new Error('Setup requires current project approval.');
+    const [program, ...args] = process.argv[2] === '--setup'
+      ? ['bash', 'scripts/verification/setup.sh', '--managed']
+      : ['python3', 'scripts/verification/local_checks.py', 'install', '--managed'];
+    const result = spawnSync(program, args, { cwd:root, stdio:'inherit' });
+    process.exitCode = result.status ?? 1;
+    return;
+  }
   if (process.argv[2] === '--check') {
     if (!authorized()) throw new Error('Verification policy not approved. Use /verify-trust --project in Pi.');
     return;
