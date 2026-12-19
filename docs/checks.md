@@ -28,7 +28,9 @@ Use a complete Git history. Use the direct parent of a stacked PR. If the branch
 
 Use a trusted Linux worktree with systemd user services. Check the [comparison branch](#select-checks) first. Put `$HOME/.local/bin` on the search path for Git and Pi. Install Git, Go, Make, Node.js, npm, and Python first. Install `uv` if ShellCheck or zizmor is missing.
 
-Run this command once in each worktree that needs automatic checks:
+For Pi, use [one approval for this clone](pi-path-verification.md#one-approval-for-this-clone). Pi then runs setup for the active worktree and new task worktrees. Do not also use the manual installer.
+
+For manual setup, run this command once in each trusted worktree:
 
 ```sh
 ./scripts/verification/setup.sh

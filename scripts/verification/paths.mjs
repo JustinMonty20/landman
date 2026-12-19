@@ -29,14 +29,6 @@ function list() {
   }
 }
 
-function snapshot() {
-  const files = git('ls-files', '--cached', '--others', '--exclude-standard', '-z');
-  return new Map(files.map(path => {
-    const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-    return [path, stat?.ctimeNs ?? null];
-  }));
-}
-
 // These targets cannot approve rules or issue Pi receipts.
 const fast = new Map([
   ['make check-go', 'check-source'],
@@ -89,7 +81,24 @@ function staged() {
   }
 }
 
-async function watch() {
+function fastResult(result, targets) {
+  const failed = new Set();
+  const locations = new Set();
+  for (const line of (result.stdout + '\n' + result.stderr).split('\n')) {
+    for (const target of targets) {
+      if (line.includes(' ' + target + ']')) failed.add(target);
+    }
+    // Do not copy arbitrary command output or source lines into Pi.
+    const match = line.match(/^(?:\.\/)?([a-zA-Z0-9_./-]+:\d+(?::\d+)?)(?:[: ]|$)/);
+    if (match && match[1].length < 160 && locations.size < 8) locations.add(match[1]);
+  }
+  return { ok: result.status === 0, targets: [...(failed.size ? failed : targets)], locations: [...locations] };
+}
+
+export async function watch(authorized) {
+  const { snapshot, stamp, reportPath, writePrivate } = await import('./project.mjs');
+  const root = process.cwd();
+  const report = authorized && reportPath(root);
   const dir = mkdtempSync(join(tmpdir(), 'landman-watch-'));
   const cache = join(dir, 'base.json');
   process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
@@ -97,23 +106,37 @@ async function watch() {
   process.once('SIGINT', () => process.exit(130));
   let before = new Map();
   for (;;) {
-    const after = snapshot();
+    const after = snapshot(root);
     const paths = new Set([...before.keys(), ...after.keys()]);
     const changed = [...paths].filter(p => before.get(p) !== after.get(p));
-    before = after;
+    if (changed.length && authorized && !authorized()) return;
     if (changed.length) {
+      const version = report && stamp(root, after);
+      let summary = { ok: true, targets: [], locations: [] };
       if (changed.some(p => p.startsWith('scripts/verification/') || p === 'Makefile')) {
         rmSync(cache, { force: true });
       }
       const targets = targetsFor(selected(changed));
       if (targets.length) {
         const result = spawnSync('make', ['-f', 'Makefile', '-k', ...targets], {
-          stdio: 'inherit', env: { ...process.env, STANDARDS_WATCH_CACHE: cache },
+          stdio: report ? ['ignore', 'pipe', 'pipe'] : 'inherit', encoding: 'utf8', maxBuffer: 4096 * 1024,
+          env: { ...process.env, STANDARDS_WATCH_CACHE: cache },
         });
         if (result.error) throw result.error;
+        if (report) {
+          process.stdout.write(result.stdout);
+          process.stderr.write(result.stderr);
+          summary = fastResult(result, targets);
+        }
         console.log(result.status === 0 ? 'Fast checks passed.' : 'Fast checks failed.');
       }
+      if (report) {
+        if (!authorized()) return;
+        if (stamp(root) !== version) continue;
+        writePrivate(report, { version, ...summary });
+      }
     }
+    before = after;
     await setTimeout(1000);
   }
 }
@@ -121,4 +144,4 @@ async function watch() {
 if (process.argv[2] === '--watch') await watch();
 else if (process.argv[2] === '--staged') staged();
 else if (process.argv[2] === '--base') console.log(comparisonBase('.'));
-else list();
+else if (process.argv[2] !== '--managed-watch') list();

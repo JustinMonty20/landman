@@ -6,9 +6,32 @@ Use Pi 1.8.0 or later. Start Pi in a trusted Git worktree. Pi loads `.pi/extensi
 
 This extension does not replace Pi project trust. Review the extension and the project skill before you grant project trust. Project trust does not approve commands in verification rules. Use `/verify-trust` to approve the exact rules file content and branch in the active worktree. The command asks you to confirm. Its approval binds every available Pi-discovered skill’s canonical SKILL.md path and full contents, even with `dependencies: []`, as well as optional supporting dependency fingerprints. A skill absent from Pi discovery or absent at its discovered path has an explicit unavailable trust identity. If it later becomes available, the prior approval is invalid and the user must review and approve again before its runner can run. Detached HEAD approval binds the commit, not a shared detached label. A model cannot approve its own rules. Changed rules, skill dependencies and branch switches need new approval. Use `/verify-trust <absolute-worktree-path>` to approve rules for another session worktree after review. `/verify-reset <absolute-worktree-path>` targets its receipts. `/verify-exception <key> <absolute-worktree-path>` records a user exception there. Non-interactive runs cannot approve rules. `/verify-reset` asks before it clears passed receipts. Reset keeps the original baseline and rule trust.
 
+## One approval for this clone
+
+Use this option only for trusted Landman code. First, check the [local setup requirements](checks.md#automatic-local-checks). Start Pi in the trusted worktree you want to enable. Review the verification extension, scripts and Makefile. Run these commands in Pi:
+
+```text
+/reload
+/verify-rules
+/verify-trust --project
+/verify-project status
+```
+
+Confirm only after you review the scope. This option replaces the manual setup command and session-only approval for automatic Make checks. It does not grant Pi project trust. It does not approve skill reviews or manual tool calls. For those, use the session commands below. If you installed the manual watcher, remove it before changing modes.
+
+**Scope.** Pi stores one approval in the clone's common Git directory. It covers the active worktree and new direct children of the primary checkout's `.worktrees/` directory. Other worktrees that existed at approval are excluded. This includes no other clone. Git cannot distinguish a worktree made by an agent from one made by a person. Both qualify in this directory. The approval remains valid across sessions and branches with matching verification files.
+
+**Setup.** At session start and after a completed tool turn, Pi checks for new worktrees. It runs the setup script once per matching worktree and policy. This can install tools, UI dependencies, Chromium, a systemd user service, and a Git pre-commit hook. The first run can take several minutes. Create a worktree in a separate tool turn before you commit. Pi cannot install a hook between commands in one shell call. If setup fails, correct the problem and run `/verify-project retry`. Inspect the service with `python3 scripts/verification/local_checks.py status`.
+
+**Agent feedback.** The service runs fast checks after a save, even when Pi is closed. After a tool turn with edits, Pi waits up to 90 seconds for the corresponding result. It gives the agent the failed targets and up to eight source locations. It does not send raw output. Use the service journal for details. A missing or outdated report is not a pass. These results never replace the full verification receipts. Pi runs the eligible full checks at the end of the task.
+
+**Trust boundary.** This approval permits execution outside Pi Bash prompts. The policy covers the rules, Makefile, Go module files, verification scripts, Pi extension, and UI package and tool configuration. It checks the Git index and files on disk. A change stops managed execution until the approved content returns or you review and approve a new policy. An unapproved policy blocks the managed commit hook. Inspect the new policy from the worktree that contains it before you approve it. The approval is not a sandbox. Make and tests still run application code under your user identity. A process with write access to your private Git directory can change local settings. Do not enable this option for untrusted work.
+
+**Removal.** Run `/verify-project off` to revoke future project execution. This does not cancel work already running or remove installed hooks and services. Run `python3 scripts/verification/local_checks.py remove` in each managed worktree before you delete it or switch to untrusted code.
+
 ## Automatic completion
 
-Run `/reload` after you install the extension changes. Use `/verify-rules` and review the Make targets and project code. Approve the current rules with `/verify-trust`. Then use `/verify-auto on` and confirm. To select another session worktree, append its path to both approval commands. Use `/verify-status` to inspect the setting and results. Use `/verify-auto off` to stop future runs.
+For session-only automation, run `/reload` after you install the extension changes. Use `/verify-rules` and review the Make targets and project code. Approve the current rules with `/verify-trust`. Then use `/verify-auto on` and confirm. To select another session worktree, append its path to both approval commands. Use `/verify-status` to inspect the setting and results. Use `/verify-auto off` to stop future runs.
 
 **Permission boundary:** This second approval permits execution outside Pi's Bash tool and its permission prompts. It does not install a service or Git hook. Only enable it for trusted code. A Make target can run project code, use Docker, download dependencies, and access files available to your user. The temporary home directory does not isolate the process. Install the tools on Pi's PATH. Install Chromium for Playwright with `cd ui && PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium`. The temporary home directory cannot use your personal browser cache.
 

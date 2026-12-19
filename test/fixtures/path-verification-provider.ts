@@ -21,7 +21,10 @@ export default function (pi: ExtensionAPI) {
         const requestIndex = context.messages.indexOf(request!);
         const completed = context.messages.slice(requestIndex + 1).filter(m => m.role === 'toolResult').length;
         if (steps[completed]) {
-          const block = { type: 'toolCall' as const, id: `fixture-${completed}`, name: 'path_verification', arguments: steps[completed] };
+          const step = steps[completed];
+          const block = { type: 'toolCall' as const, id: `fixture-${completed}`,
+            name: step.fixtureWrite ? 'write' : 'path_verification',
+            arguments: step.fixtureWrite ? { path: 'src/checked.txt', content: step.fixtureWrite } : step };
           output.content.push(block);
           stream.push({ type: 'toolcall_start', contentIndex: 0, partial: output });
           stream.push({ type: 'toolcall_end', contentIndex: 0, toolCall: block, partial: output });

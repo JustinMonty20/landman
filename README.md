@@ -187,7 +187,7 @@ Personal follow-up tasks can be created without saving a parcel as a lead. They 
 
 ## Verify the project
 
-For automatic checks, review the [setup requirements](docs/checks.md#automatic-local-checks). Run `./scripts/verification/setup.sh` in each trusted worktree. The optional user service checks edits without Pi. A Git hook checks staged files before commit. Pi needs [separate approval](docs/pi-path-verification.md#automatic-completion) for full checks at task completion.
+For automatic checks, review the [setup requirements](docs/checks.md#automatic-local-checks). In Pi, use [one approval for this clone](docs/pi-path-verification.md#one-approval-for-this-clone). For manual setup, run `./scripts/verification/setup.sh` in each trusted worktree. The optional user service checks edits without Pi. A Git hook checks staged files before commit. Pi needs [separate approval](docs/pi-path-verification.md#automatic-completion) for full checks at task completion.
 
 Use Linux with Python 3.10 or later, Poppler, iproute2, and util-linux. Enable user and network namespaces. Install the [verification tools](docs/checks.md#prepare-tools) before you run `make check`. The checks download Go dependencies before they isolate the tests. The tests can use the loopback interface only. Verification targets do not load the root `.env`.
 
