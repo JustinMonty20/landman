@@ -2,7 +2,7 @@
 
 Landman will use one persistent AWS environment named `dev` for development and testing. Production will be separate. This document records the target design. See [application architecture](ARCHITECTURE.md) for current behavior.
 
-**Deployment is blocked.** The [Terraform root](../infra/terraform/README.md) on this branch declares no resources. Its [Region default](../infra/terraform/variables.tf) is still `us-east-1`. Correct the default and reject other application Regions before the first live plan. The [container checks](../containers/VERIFICATION.md) cover local execution only.
+**Deployment is blocked.** The [Terraform state bootstrap](../infra/terraform/bootstrap/README.md) requires approval and live verification before application plans. The application root declares no resources. The [container checks](../containers/VERIFICATION.md) cover local execution only.
 
 ## Infrastructure controls
 

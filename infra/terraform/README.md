@@ -1,41 +1,17 @@
 # Landman Terraform
 
-Terraform defines infrastructure in code. This directory is the AWS configuration root for Landman. Keep it in this repository with the application code.
-
-## Current scope
-
-This configuration declares the AWS provider, the default Region `us-east-1`, and default resource tags. It declares no resources or data sources. It does not deploy the application or change an AWS account.
-
-Networking, database hosting, API hosting, S3 buckets, CloudFront, ingestion tasks, SMS, and remote state storage are not implemented.
+The application root declares the AWS provider but no application resources. The separate [bootstrap root](bootstrap/README.md) defines only a dedicated state bucket. Neither configuration deploys the application. Networking, database hosting, API hosting, application buckets, CloudFront, ingestion tasks and SMS remain unimplemented.
 
 ## Initialize and validate
 
-Install Terraform 1.10 or newer, below version 2. Run these commands from the repository root:
-
-```sh
-terraform -chdir=infra/terraform init -input=false
-terraform -chdir=infra/terraform fmt -check -recursive
-terraform -chdir=infra/terraform validate
-```
-
-Initialization downloads the provider and creates the dependency lock file. These commands need access to the Terraform Registry. They do not need AWS credentials and do not create AWS resources.
-
-Commit `.terraform.lock.hcl`. It records the selected provider version and package checksums. Do not edit it manually. To use the committed selection, initialize with `-lockfile=readonly`. Review provider updates before committing a changed lock file.
+Install Terraform 1.10 or newer, below version 2. For isolated offline verification with a trusted provider mirror, follow [verify-tfe](../../.agents/skills/verify-tfe/SKILL.md). It checks formatting, validates both roots with the committed provider locks, and runs mock tests without initializing the backend. Mock tests do not demonstrate deployed controls.
 
 ## Credentials and state
 
-No remote backend is configured. Terraform therefore uses local state by default. A state file records the resources that Terraform manages. It can contain secrets.
+Both roots select profile `landman`, enforce Region `us-east-2`, and configure S3 encryption and native locking with separate state keys. State can contain secrets. Follow the [bootstrap and migration procedure](bootstrap/README.md) before the first application plan. State storage is separate from application storage. Never put credentials, state, or saved plans in Git.
 
-Do not apply resources until remote state storage and locking are configured and reviewed. State storage is separate from the application's source-evidence storage.
-
-Use an AWS profile or an assumed IAM role for future AWS operations. IAM controls AWS access. Do not put access keys, passwords, or other secrets in Terraform configuration, variable files, or Git.
-
-The local ignore file excludes provider downloads, state files, variable files, backend settings, saved plans with a `.tfplan` extension, and crash logs. Use that extension for saved plans. Do not rely on file exclusions as a substitute for access controls.
-
-The application root `.env` is not a Terraform input. Do not copy it into this directory.
+The application root `.env` is not a Terraform input. Do not copy it into this directory. The local ignore file excludes Terraform state, provider downloads, variable files and saved plans, but is not a substitute for access controls.
 
 ## Next work
 
-Follow the [dev deployment design](../../docs/aws-deployment.md). The current default differs from the selected Region. Correct it before any live plan. Verify remote state and locking before deploying application resources.
-
-This initial configuration does not select a database runtime, provision a state bucket, or authorize an apply.
+Review the bootstrap plan and obtain explicit approval for bucket creation, migration and live checks. Application changes require separate approval. Follow the [deployment design](../../docs/aws-deployment.md); this configuration does not authorize a deployment.
