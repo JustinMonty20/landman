@@ -26,12 +26,17 @@ Use a complete Git history. Use the direct parent of a stacked PR. If the branch
 
 ## Automatic local checks
 
-Use a trusted Git worktree with systemd user services. Install the tools first. Verify that the branch comparison setting is correct. Run these commands in each worktree that needs automatic checks:
+Use a trusted Linux worktree with systemd user services. Check the [comparison branch](#select-checks) first. Put `$HOME/.local/bin` on the search path for Git and Pi. Install Git, Go, Make, Node.js, npm, and Python first. Install `uv` if ShellCheck or zizmor is missing.
+
+Run this command once in each worktree that needs automatic checks:
 
 ```sh
-python3 scripts/verification/local_checks.py install
-python3 scripts/verification/local_checks.py status
+./scripts/verification/setup.sh
 ```
+
+The script installs missing scanners and Goose in `$HOME/.local/bin`. It uses fixed versions for new tools. It does not replace or update tools already on the search path. It runs `npm ci` to replace the installed UI packages and installs Chromium for Playwright in the worktree. It then enables local checks, shows their status, and prints the Pi commands. Only you can approve [Pi verification](pi-path-verification.md#automatic-completion). The script does not use sudo, edit shell startup files, or install [database test prerequisites](../README.md#verify-the-project) other than Goose.
+
+If a step fails, correct the error and run the same command again. To inspect the service without reinstalling packages, run `python3 scripts/verification/local_checks.py status`.
 
 The installer enables a user service and a Git pre-commit hook. It refuses to replace a custom hook path or hide existing executable hooks. It also refuses incompatible shared `core.worktree` or `core.bare=true` settings. It enables Git’s shared `extensions.worktreeConfig` setting to select a hook path for this worktree only. Removal leaves that setting enabled to preserve other worktree settings. The service starts now and at user login. It does not need Pi or an open terminal. It uses the tool search path from installation. Read its output with `journalctl --user -f -u UNIT`. Replace `UNIT` with the service name from the status command. Service status indicates whether the process runs, not whether checks passed.
 

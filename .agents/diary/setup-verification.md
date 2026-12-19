@@ -1,0 +1,1 @@
+**Unrelated bug:** The Go security scanner included a disposable clone under the ignored `artifacts/verify` directory. It reported duplicate findings. Keep test clones outside the worktree until the scanner excludes them.
