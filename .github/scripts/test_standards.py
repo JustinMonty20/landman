@@ -18,6 +18,7 @@ if pathlib.Path('errors.go').exists():
 else:
     assert './internal' in sys.argv and './...' not in sys.argv
     assert not any('node_modules' in arg for arg in sys.argv)
+    assert not pathlib.Path('internal/ignored.go').exists()
     lines = pathlib.Path('internal/example.go').read_text().splitlines()
 if 'crash' in lines:
     sys.exit(7)
@@ -77,7 +78,8 @@ class StandardsTests(unittest.TestCase):
         self.assertIn("1 removed", self.check("", 0))
 
     def test_installed_packages_are_not_project_files(self):
-        (self.root / ".gitignore").write_text("ui/node_modules/\n")
+        (self.root / ".gitignore").write_text("ui/node_modules/\ninternal/ignored.go\n")
+        (self.root / "internal/ignored.go").write_text("not valid Go")
         package = self.root / "ui/node_modules/example"
         package.mkdir(parents=True)
         (package / "third_party.go").write_text("package external")
