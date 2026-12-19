@@ -623,6 +623,13 @@ func runManual(ctx context.Context, mode string, runner requiredRunner, executor
 				result.outcome, _, err = runner.Run(runCtx, definition)
 				return requiredOutcome(definition.ID, result.outcome, err)
 			})
+			if result.err != nil && (result.outcome == jobs.OutcomeSuccess || result.outcome == "") {
+				if errors.Is(result.err, context.DeadlineExceeded) || errors.Is(result.err, context.Canceled) {
+					result.outcome = jobs.OutcomeInterrupted
+				} else {
+					result.outcome = jobs.OutcomeFailed
+				}
+			}
 			results[definition.ID] = result
 			if result.clean() {
 				successes = append(successes, definition.ID)
