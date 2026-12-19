@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prepare the trusted worktree that contains this script. Never approve Pi rules.
 set -euo pipefail
+unset CDPATH
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 bin="$HOME/.local/bin"

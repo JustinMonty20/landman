@@ -26,7 +26,9 @@ class SetupTest(unittest.TestCase):
         (self.base / "repo/ui/node_modules/.bin").mkdir(parents=True)
         fake = self.base / "commands"
         fake.mkdir()
-        self.env = {"HOME": str(self.base), "PATH": f"{fake}:{self.bin}"}
+        sibling = self.base / "other-worktree"
+        (sibling / "ui").mkdir(parents=True)
+        self.env = {"HOME": str(self.base), "PATH": f"{fake}:{self.bin}", "CDPATH": str(sibling)}
         for tool in ("bash", "dirname", "ln", "mkdir", "mktemp", "rm"):
             (fake / tool).symlink_to(shutil.which(tool))
         stub = fake / "stub"
