@@ -10,10 +10,11 @@ import { capture, comparisonBase, createdBaseline, changes, digest, fingerprint,
 import { applicable, parseRules, plan, type Check } from './rules.ts';
 import { load, newState, receiptState, save, type Receipt, type Saved } from './receipts.ts';
 import { automaticTarget, removeRunnerHome, runAutomatic } from './automatic.ts';
+import { feedback, prepare, projectStatus, proposal, readProject, revoke, saveProposal, stamp } from './project.ts';
 import { complete, nextContinuation } from './verification.ts';
 
 type Item = ReturnType<typeof plan>[number];
-type Snapshot = { root: string; state: Saved; config: string; configHash: string; items: (Item & { comparisonBase?: string; fingerprint: string; sourceFingerprint: string; skillFingerprint?: string; state: string; receipt?: Receipt; skillText?: string })[]; changed: string[]; issue?: string };
+type Snapshot = { project?: string; root: string; state: Saved; config: string; configHash: string; items: (Item & { comparisonBase?: string; fingerprint: string; sourceFingerprint: string; skillFingerprint?: string; state: string; receipt?: Receipt; skillText?: string })[]; changed: string[]; issue?: string };
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 const configFile = (root: string) => join(root, CONFIG_DIR_NAME, 'verification-rules.json');
 function branch(root: string) {
@@ -122,7 +123,9 @@ export default function (pi: ExtensionAPI) {
   function inspect(piCtx: ExtensionContext): Snapshot[] {
     if (!initialized) throw new Error('Worktree baseline initialization incomplete');
     discover(piCtx);
+    const grant = readProject(roots.get(sessionRoot)!.baseline.common);
     return [...roots].map(([root, state]) => {
+      const project = projectStatus(root, grant);
       const source = config(root);
       const configHash = digest(source);
       const changed = changes(state.baseline);
@@ -136,9 +139,12 @@ export default function (pi: ExtensionAPI) {
       const selected = applicable(parsed, changed);
       let approved = false;
       let trustIssue = '';
-      try { approved = state.approvedConfig === approval(pi, root, source, sessionRoot); }
+      try { approved = !!state.approvedConfig && state.approvedConfig === approval(pi, root, source, sessionRoot); }
       catch (error) { trustIssue = (error as Error).message; }
-      const trusted = !trustIssue && ((!selected.length && configHash === state.originalConfig) || approved);
+      const trusted = !trustIssue && ((!selected.length && configHash === state.originalConfig) || approved || project === 'on');
+      if (project === 'expired' && (root === sessionRoot || changed.length)) trustIssue = 'Project verification code changed. Review it before /verify-trust --project.';
+      if (project === 'repair') trustIssue = 'Managed service or hook inactive. Use /verify-project retry.';
+      if (project === 'pending') trustIssue = setupErrors.get(root) ?? 'Project setup pending';
       let base: string | undefined;
       const items = plan(selected).map(entry => {
         const check = entry.check;
@@ -157,11 +163,17 @@ export default function (pi: ExtensionAPI) {
         if (compare) base ??= comparisonBase(root, root === sessionRoot ? process.env.CHECK_BASE : '');
         const comparison = compare ? base : undefined;
         const sourceFingerprint = fingerprint(root, entry.inputs, comparison ?? '');
-        const fp = fingerprint(root, [...entry.inputs, ...(check.type === 'skill' ? check.dependencies : [])], comparison ? digest(configHash + ':' + comparison) : configHash, skillFingerprint);
+        const policy = project === 'on' ? digest(configHash + ':' + grant.policy) : configHash;
+        const fp = fingerprint(root, [...entry.inputs, ...(check.type === 'skill' ? check.dependencies : [])],
+          comparison ? digest(policy + ':' + comparison) : policy, skillFingerprint);
         const receipt = state.receipts[entry.key];
-        return { ...entry, comparisonBase: comparison, fingerprint: fp, sourceFingerprint, skillFingerprint, skillText, receipt, state: skillIssue || (check.type === 'skill' && !check.runner) ? 'blocked' : !trusted ? 'blocked' : receipt?.state === 'running' && running.has(`${root}:${entry.key}`) ? 'running' : receiptState(receipt, fp, configHash, root) };
+        const blocked = !trusted || trustIssue || skillIssue || (check.type === 'skill' && !check.runner) ||
+          (project === 'on' && !approved && !automaticTarget(check));
+        const active = receipt?.state === 'running' && running.has(`${root}:${entry.key}`);
+        return { ...entry, comparisonBase: comparison, fingerprint: fp, sourceFingerprint, skillFingerprint,
+          skillText, receipt, state: blocked ? 'blocked' : active ? 'running' : receiptState(receipt, fp, configHash, root) };
       });
-      return { root, state, config: source, configHash, items, changed, issue: trustIssue || (trusted ? undefined : 'Executable rules not explicitly trusted for this branch and content hash') };
+      return { root, state, project, config: source, configHash, items, changed, issue: trustIssue || (trusted ? undefined : 'Executable rules not explicitly trusted for this branch and content hash') };
     });
   }
   function render(snapshots: Snapshot[], full = false) {
@@ -172,7 +184,7 @@ export default function (pi: ExtensionAPI) {
       if (!full && !s.items.length) continue;
       lines.push(`${s.root}: ${s.changed.length} changed path(s), ${s.items.length} check(s)${s.items.length ? '' : ' NOT APPLICABLE'}`);
       if (full) {
-        const status = !s.state.automaticApproval ? 'off'
+        const status = s.project === 'on' ? 'on (project)' : !s.state.automaticApproval ? 'off'
           : s.issue || automaticKey(s) !== s.state.automaticApproval ? 'expired' : 'on';
         lines.push('Automatic Make checks: ' + status, `Changes: ${s.changed.join(', ') || '(none)'}`);
       }
@@ -204,7 +216,42 @@ export default function (pi: ExtensionAPI) {
     }
   }
   function persist(s: Snapshot) { save(s.root, session, s.state); }
-  pi.on('session_start', (_event, ctx) => { try { fault = ''; initialized = false; initialize(ctx); refresh(ctx); } catch (e) { fault = (e as Error).message; lastDetail = `BLOCK: ${fault}`; if (ctx.hasUI) ctx.ui.setStatus('path-verification', 'verify BLOCK (baseline error)'); } });
+  const lastEdit = new Map<string, string>();
+  const setupErrors = new Map<string, string>();
+  async function prepareTasks(ctx: ExtensionContext, repair = false) {
+    const snapshots = refresh(ctx);
+    if (fault || !ctx.isProjectTrusted()) return snapshots;
+    const grant = readProject(roots.get(sessionRoot)!.baseline.common);
+    const needed = snapshots.filter(s => !setupErrors.has(s.root) &&
+      (s.project === 'pending' || (repair && s.project === 'repair')));
+    if (!grant || !needed.length) return snapshots;
+    for (const s of needed) {
+      if (ctx.signal?.aborted) break;
+      if (ctx.hasUI) ctx.ui.setStatus('path-verification', 'Preparing checks in ' + s.root);
+      try {
+        await prepare(s.root, grant, ctx.signal);
+      } catch (err) {
+        setupErrors.set(s.root, (err as Error).message);
+        if (ctx.hasUI) ctx.ui.notify('BLOCK: ' + s.root + ': ' + (err as Error).message, 'error');
+      }
+    }
+    return refresh(ctx);
+  }
+
+  pi.on('session_start', async (_event, ctx) => {
+    try {
+      fault = ''; initialized = false;
+      lastEdit.clear(); setupErrors.clear();
+      initialize(ctx);
+      for (const s of await prepareTasks(ctx)) {
+        if (s.project === 'on') lastEdit.set(s.root, stamp(s.root));
+      }
+    } catch (e) {
+      fault = (e as Error).message;
+      lastDetail = `BLOCK: ${fault}`;
+      if (ctx.hasUI) ctx.ui.setStatus('path-verification', 'verify BLOCK (baseline error)');
+    }
+  });
   pi.on('before_agent_start', (_event, ctx) => {
     const states = refresh(ctx);
     const pending = states.flatMap(s => s.items).filter(i => i.required && i.state !== 'passed');
@@ -213,11 +260,28 @@ export default function (pi: ExtensionAPI) {
   pi.on('tool_result', (_event, ctx) => { refresh(ctx); });
   // Pi clears the run's abort signal before agent_before_settle.
   pi.on('turn_end', async (event, ctx) => {
-    refresh(ctx);
-    if (event.outcome !== 'completed' || event.continue || event.toolResults.length ||
-        event.message.stopReason !== 'stop' || !ctx.signal || ctx.signal.aborted) return;
-    await finishChecks(ctx);
-    refresh(ctx);
+    if (event.outcome !== 'completed' || !ctx.signal || ctx.signal.aborted) return;
+    const snapshots = await prepareTasks(ctx);
+    if (event.toolResults.length) {
+      const messages: string[] = [];
+      for (const s of snapshots) {
+        if (!s.changed.length || s.project === 'off' || !s.project) continue;
+        const version = stamp(s.root);
+        if (lastEdit.get(s.root) === version) continue;
+        lastEdit.set(s.root, version);
+        if (s.issue) messages.push('BLOCK: ' + s.root + ': ' + s.issue);
+        else if (s.project === 'on' && s.items.length) {
+          const message = await feedback(s.root, version, ctx.signal);
+          if (message) messages.push(message);
+        }
+      }
+      if (messages.length) return { entries: [...event.entries, {
+        type: 'custom_message', customType: 'path-verification', content: messages.join('\n'), display: true,
+      }] };
+      return;
+    }
+    if (event.continue || event.message.stopReason !== 'stop') return;
+    await finishChecks(ctx, snapshots);
   });
   function automaticKey(s: Snapshot) {
     return digest(JSON.stringify([s.root, s.state.approvedConfig, s.configHash,
@@ -225,15 +289,15 @@ export default function (pi: ExtensionAPI) {
         '.pi/extensions/path-verification/**', 'ui/package.json', 'ui/scripts/**'], '')]));
   }
 
-  async function finishChecks(ctx: ExtensionContext) {
-    if (![...roots.values()].some(s => s.automaticApproval) || !ctx.isProjectTrusted()) return;
-    for (const first of refresh(ctx)) {
-      if (first.issue || !first.state.automaticApproval || !first.state.approvedConfig) continue;
+  async function finishChecks(ctx: ExtensionContext, snapshots: Snapshot[]) {
+    if (!ctx.isProjectTrusted()) return;
+    for (const first of snapshots) {
+      if (first.issue || (first.project !== 'on' && (!first.state.automaticApproval || !first.state.approvedConfig))) continue;
       for (const original of first.items) {
         const target = automaticTarget(original.check);
         if (!target || !original.required || !['pending', 'stale'].includes(original.state)) continue;
         const s = refresh(ctx).find(s => s.root === first.root);
-        if (!s || s.issue || s.state.automaticApproval !== automaticKey(s) || ctx.signal?.aborted) break;
+        if (!s || s.issue || (s.project !== 'on' && s.state.automaticApproval !== automaticKey(s)) || ctx.signal?.aborted) break;
         const item = s.items.find(i => i.key === original.key);
         if (!item || item.fingerprint !== original.fingerprint || !['pending', 'stale'].includes(item.state)) continue;
         const check = item.check;
@@ -254,7 +318,7 @@ export default function (pi: ExtensionAPI) {
         if (ctx.hasUI) ctx.ui.setStatus('path-verification', 'Running ' + check.command);
         const result = await runAutomatic(s.root, target, check.timeoutSeconds, item.comparisonBase, ctx.signal);
         const after = refresh(ctx).find(next => next.root === s.root);
-        result.changed = !after || !!after.issue || after.state.automaticApproval !== automaticKey(after)
+        result.changed = !after || !!after.issue || (after.project !== 'on' && after.state.automaticApproval !== automaticKey(after))
           || after.items.find(i => i.key === item.key)?.fingerprint !== item.fingerprint;
         const receipt = complete(result, { ...source, timedOut: result.timedOut, cancelled: result.aborted }, false);
         s.state.receipts[item.key] = receipt;
@@ -297,9 +361,43 @@ export default function (pi: ExtensionAPI) {
     });
     ctx.ui.notify(lines.join('\n') + `\n${lastDetail}`, 'info');
   } });
-  pi.registerCommand('verify-trust', { description: 'Approve executable verification rules for a session worktree', handler: async (args, ctx) => {
+  pi.registerCommand('verify-project', { description: 'Inspect, retry or revoke shared verification: status|retry|off', handler: async (args, ctx) => {
+    try {
+      const { common } = identity(ctx.cwd);
+      if (args.trim() === 'off') {
+        if (!ctx.hasUI || !await ctx.ui.confirm('Revoke project verification?', 'Stop future managed checks and setup across this clone. Remove installed services and hooks separately.')) return;
+        revoke(common);
+        ctx.ui.notify('Approval revoked. Remove managed hooks and services with python3 scripts/verification/local_checks.py remove.', 'info');
+      } else if (args.trim() === 'retry') {
+        setupErrors.clear();
+        await prepareTasks(ctx, true);
+      } else if (args.trim() && args.trim() !== 'status') throw new Error('Use /verify-project status|retry|off');
+      const grant = readProject(common);
+      const snapshots = refresh(ctx);
+      if (fault) throw new Error(fault);
+      const states = snapshots.filter(s => s.project !== 'off').map(s => s.root + ': ' + s.project + (s.issue ? ' ' + s.issue : ''));
+      ctx.ui.notify(grant ? ['Project verification: ' + grant.policy, ...states].join('\n') : 'Project verification off', 'info');
+    } catch (e) { ctx.ui.notify('BLOCK: ' + (e as Error).message, 'error'); }
+  } });
+  pi.registerCommand('verify-trust', { description: 'Approve rules for a session worktree or --project for persistent automation', handler: async (args, ctx) => {
     try {
       discover(ctx);
+      if (args.trim() === '--project') {
+        if (!ctx.hasUI || !ctx.isProjectTrusted()) return;
+        const grant = proposal(sessionRoot);
+        const rules = parseRules(JSON.parse(config(sessionRoot)));
+        const targets = plan(rules.rules).filter(i => i.required).map(i => automaticTarget(i.check)).filter(Boolean);
+        if (!targets.length) throw new Error('No eligible Make targets');
+        if (!await ctx.ui.confirm('Approve persistent verification outside Pi Bash permissions?',
+          `Approve ${grant.policy} in ${sessionRoot} and new direct children of ${grant.tasks} in this clone? Exclude other existing worktrees. Run setup.sh, install tools, UI packages, Chromium, a user service and Git hook. Run fast checks and ${targets.join(', ')} across sessions and branches. This runs project code, including tests, with user access, network and Docker. Skills still require separate approval. Use /verify-project off to revoke.`)) return;
+        saveProposal(grant);
+        setupErrors.clear();
+        const active = (await prepareTasks(ctx)).find(s => s.root === sessionRoot);
+        if (active?.project !== 'on') throw new Error(active?.issue ?? 'Project setup incomplete');
+        lastEdit.set(sessionRoot, stamp(sessionRoot));
+        ctx.ui.notify('Project verification enabled. Use /verify-project status to inspect.', 'info');
+        return;
+      }
       const root = args.trim() ? realpathSync(args.trim()) : identity(ctx.cwd).root, state = roots.get(root);
       if (!state) throw new Error('Missing worktree baseline');
       const source = config(root);
@@ -318,6 +416,10 @@ export default function (pi: ExtensionAPI) {
     const root = request[2] ? realpathSync(request[2]) : identity(ctx.cwd).root;
     const s = refresh(ctx).find(s => s.root === root);
     if (!s) { ctx.ui.notify('Unknown worktree', 'error'); return; }
+    if (s.project && s.project !== 'off') {
+      ctx.ui.notify('Project automation is configured. Use /verify-project status or /verify-project off.', 'info');
+      return;
+    }
     if (request[1] === 'off') {
       delete s.state.automaticApproval;
       persist(s);
@@ -371,6 +473,8 @@ export default function (pi: ExtensionAPI) {
       if (!s || s.issue) throw new Error(s?.issue ?? 'Unknown worktree');
       const item = s.items.find(i=>i.key === params.key || (i.check.type === 'skill' && i.check.name === params.key));
       if (!item) throw new Error('Unknown check key; call status first');
+      if (s.project === 'on' && s.state.approvedConfig !== approval(pi, s.root, s.config, sessionRoot))
+        throw new Error('Project automation cannot authorize manual tools or skills. Use /verify-trust for a session approval.');
       if (item.state === 'blocked' && (checkMissing(item.check, item.skillText) || !s.state.approvedConfig || (item.check.type === 'skill' && !item.check.runner))) throw new Error('Check blocked by trust, missing skill, or missing deterministic runner');
       if (item.state === 'passed' && params.action === 'run') return { content:[{type:'text' as const,text:'PASS cached for current fingerprint'}],details:{} };
       const check = item.check;

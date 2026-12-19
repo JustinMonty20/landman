@@ -56,10 +56,14 @@ def context():
     return root, hooks, unit
 
 
-def hook_text():
+def hook_text(managed=False):
     # Load the selector and its imports from the same index as the commit.
-    return "#!/bin/sh\n" + MARKER + """set -eu
-root=$(git rev-parse --show-toplevel)
+    # Git can copy config.worktree, including a sibling's hooksPath, to a new worktree.
+    guard = """dir=$(git rev-parse --absolute-git-dir)
+if [ "$0" != "$dir/landman-local-checks-hooks/pre-commit" ]; then exit 0; fi
+node "$dir/landman-guard.mjs" --check
+""" if managed else ""
+    return "#!/bin/sh\n" + MARKER + "set -eu\n" + guard + """root=$(git rev-parse --show-toplevel)
 cd "$root"
 tree=$(git write-tree)
 tmp=$(mktemp -d)
@@ -80,7 +84,7 @@ def directory_value(root):
     return path.replace("%", "%%")
 
 
-def unit_text(root):
+def unit_text(root, guard=None):
     node = shutil.which("node")
     if not node:
         raise RuntimeError("node is required on PATH")
@@ -90,8 +94,8 @@ def unit_text(root):
             "[Service]\nType=simple\nWorkingDirectory=" + directory_value(root) + "\n"
             "Environment=" + unit_quote("PATH=" + path) + "\n"
             "ExecStart=" + unit_quote(node, executable=True) + " " +
-            unit_quote(str(root / "scripts/verification/paths.mjs"), executable=True) +
-            " --watch\nRestart=on-failure\n"
+            unit_quote(str(guard or root / "scripts/verification/paths.mjs"), executable=True) +
+            (" --managed-watch" if guard else " --watch") + "\nRestart=on-failure\n"
             "[Install]\nWantedBy=default.target\n")
 
 
@@ -99,18 +103,18 @@ def owned(path, expected=None):
     if path.is_symlink():
         return False
     try:
-        content = path.read_text()
+        content = path.read_bytes()
     except FileNotFoundError:
         return False
-    return content.startswith(MARKER) if expected is None else content == expected
+    return content.startswith(MARKER.encode()) if expected is None else content == expected.encode()
 
 
 def atomic_write(path, content, mode):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + f".tmp-{os.getpid()}")
     try:
-        with temp.open("x") as stream:
-            stream.write(content)
+        with temp.open("xb") as stream:
+            stream.write(content.encode())
         temp.chmod(mode)
         temp.replace(path)
     finally:
@@ -131,14 +135,17 @@ def installed_hook(root, hooks):
     return value == str(hooks)
 
 
-def inspect(root, hooks, unit):
+def inspect(root, hooks, unit, *, repair=False):
     hook = hooks / "pre-commit"
     configured = installed_hook(root, hooks)
-    if configured and not owned(hook, hook_text()):
+    known = owned(hook, hook_text()) or owned(hook, hook_text(True))
+    if hook.is_symlink():
+        raise RuntimeError(f"refusing symlinked hook: {hook}")
+    if configured and not known and not (repair and not hook.exists()):
         raise RuntimeError(f"configured hook was changed or removed: {hook}")
     if unit.exists() and not owned(unit):
         raise RuntimeError(f"refusing to replace unmanaged unit: {unit}")
-    if hook.exists() and not owned(hook, hook_text()):
+    if hook.exists() and not known:
         raise RuntimeError(f"refusing to replace existing hook: {hook}")
     if hooks.is_symlink():
         raise RuntimeError(f"refusing symlinked hook directory: {hooks}")
@@ -147,7 +154,19 @@ def inspect(root, hooks, unit):
     return configured
 
 
-def install(root, hooks, unit):
+def inherited_hook(root, value):
+    if not value or setting("--worktree", "--get", "core.hooksPath", cwd=root) != value:
+        return False
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=root).stdout.rstrip())
+    path = Path(value)
+    if path.name != "landman-local-checks-hooks" or path.is_symlink():
+        return False
+    if path.parent != common and path.parent.parent != common / "worktrees":
+        return False
+    return owned(path / "pre-commit", hook_text(True))
+
+
+def install(root, hooks, unit, managed=False):
     old_extension = setting("--local", "--get", "extensions.worktreeConfig", cwd=root)
     if old_extension not in (None, "true"):
         raise RuntimeError("extensions.worktreeConfig is disabled; cannot install worktree-only hook")
@@ -156,25 +175,30 @@ def install(root, hooks, unit):
         bare = setting("--local", "--bool", "--get", "core.bare", cwd=root)
         if worktree is not None or bare == "true":
             raise RuntimeError("shared Git core.worktree or core.bare=true is incompatible with worktreeConfig")
-    configured = inspect(root, hooks, unit)
+    configured = inspect(root, hooks, unit, repair=managed)
     effective = setting("--get", "core.hooksPath", cwd=root)
-    if effective is not None and not configured:
+    inherited = old_extension == "true" and not configured and managed and inherited_hook(root, effective)
+    if effective is not None and not configured and not inherited:
         raise RuntimeError("core.hooksPath is already configured; refusing to replace existing hooks")
     if not configured:
-        default_hooks = Path(git("rev-parse", "--git-path", "hooks", cwd=root).stdout.removesuffix("\n"))
-        if not default_hooks.is_absolute():
-            default_hooks = root / default_hooks
+        common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=root)
+        default_hooks = Path(common.stdout.removesuffix("\n")) / "hooks"
         if default_hooks.is_symlink():
             raise RuntimeError(f"refusing symlinked default hook directory: {default_hooks}")
         if default_hooks.exists() and any(p.is_file() and os.access(p, os.X_OK) and not p.name.endswith(".sample")
                                           for p in default_hooks.iterdir()):
             raise RuntimeError(f"existing executable default Git hooks would be hidden: {default_hooks}")
-    if old_extension == "true" and not configured and setting("--worktree", "--get", "core.hooksPath", cwd=root) is not None:
+    if old_extension == "true" and not configured and not inherited and setting("--worktree", "--get", "core.hooksPath", cwd=root) is not None:
         raise RuntimeError("another worktree hook path is configured")
     if not (root / "scripts/verification/paths.mjs").is_file():
         raise RuntimeError("scripts/verification/paths.mjs is missing")
-    desired_unit = unit_text(root)
+    guard = hooks.parent / "landman-guard.mjs" if managed else None
+    if guard:
+        run("node", str(guard), "--check", cwd=root)
+    desired_unit = unit_text(root, guard)
     hook = hooks / "pre-commit"
+    if hook.exists() and not owned(hook, hook_text(managed)):
+        raise RuntimeError("remove the previous local checks before changing the installation mode")
     if unit.exists() and not owned(unit, desired_unit):
         raise RuntimeError(f"unit differs from this installation; refusing to overwrite: {unit}")
     made_hook = not hook.exists()
@@ -186,8 +210,8 @@ def install(root, hooks, unit):
         if old_extension is None:
             git("config", "--local", "extensions.worktreeConfig", "true", cwd=root)
             extension_changed = True
-        if made_hook:
-            atomic_write(hook, hook_text(), 0o755)
+        if made_hook or (managed and not os.access(hook, os.X_OK)):
+            atomic_write(hook, hook_text(managed), 0o755)
         if made_unit:
             atomic_write(unit, desired_unit, 0o644)
         if not configured:
@@ -195,6 +219,9 @@ def install(root, hooks, unit):
             config_changed = True
         systemctl("daemon-reload")
         systemctl("enable", "--now", unit.name)
+        if guard:
+            systemctl("restart", unit.name)
+            systemctl("is-active", unit.name)
     except Exception:
         if made_unit:
             # An unsuccessful enable can leave an enabled or running unit behind.
@@ -203,7 +230,10 @@ def install(root, hooks, unit):
             except Exception:
                 pass
         if config_changed:
-            git("config", "--worktree", "--unset", "core.hooksPath", cwd=root)
+            if inherited:
+                git("config", "--worktree", "core.hooksPath", effective, cwd=root)
+            else:
+                git("config", "--worktree", "--unset", "core.hooksPath", cwd=root)
         if made_hook:
             hook.unlink(missing_ok=True)
             hooks.rmdir()
@@ -254,10 +284,14 @@ def status(root, hooks, unit):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("install", "status", "remove"))
+    parser.add_argument("--managed", action="store_true", help="require an approved Pi project gate")
     args = parser.parse_args()
     try:
         root, hooks, unit = context()
-        {"install": install, "status": status, "remove": remove}[args.command](root, hooks, unit)
+        if args.command == "install":
+            install(root, hooks, unit, args.managed)
+        else:
+            {"status": status, "remove": remove}[args.command](root, hooks, unit)
     except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
         print(f"local checks: {exc}", file=sys.stderr)
         return 1

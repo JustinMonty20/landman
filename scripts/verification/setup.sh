@@ -54,7 +54,7 @@ install_tool shellcheck shellcheck-py==0.10.0.1
     npm ci --include=dev
     PLAYWRIGHT_BROWSERS_PATH=0 ./node_modules/.bin/playwright install chromium
 )
-python3 scripts/verification/local_checks.py install
+python3 scripts/verification/local_checks.py install "$@"
 python3 scripts/verification/local_checks.py status
 printf '%s\n' 'In Pi, review the rules. Approve them only if you trust this worktree:' \
     /verify-rules /verify-trust '/verify-auto on' /verify-status

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, symlinkSync } from 'node:fs';
+import { accessSync, chmodSync, constants, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, symlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -194,6 +194,197 @@ test('advisory failure does not gate completion; reset requires confirmation and
     assert.equal(notices.length,2);
   });
 });
+function managedFixture() {
+  const root = fixture([command('make check-standards', 10), command('make check-ui'), command('touch unsafe')]);
+  writeFileSync(join(root,'.gitignore'),'.worktrees/\n');
+  mkdirSync(join(root,'scripts/verification'), {recursive:true});
+  mkdirSync(join(root,'.pi/extensions/path-verification'), {recursive:true});
+  for (const file of ['scripts/verification/project.mjs','scripts/verification/paths.mjs','scripts/verification/local_checks.py',
+    '.pi/extensions/path-verification/changes.ts','.pi/extensions/path-verification/rules.ts']) {
+    writeFileSync(join(root,file),readFileSync(file));
+  }
+  const bin = join(root,'.git/home/.local/bin');
+  mkdirSync(bin,{recursive:true});
+  const fake = (name, body) => writeFileSync(join(bin,name),'#!/bin/sh\nset -eu\n' + body + '\n',{mode:0o755});
+  for (const name of ['actionlint','errcheck','golangci-lint','gosec','govulncheck','goose','shellcheck','zizmor']) fake(name,'exit 17');
+  fake('systemctl',`dir=$(git rev-parse --absolute-git-dir)
+echo "$*" >> "$dir/systemctl-calls"
+case "$2" in
+  restart) rm -f "$dir/stopped";;
+  is-active) test ! -e "$dir/stopped";;
+esac`);
+  fake('npm',`dir=$(git rev-parse --absolute-git-dir)
+echo ready >> "$dir/setup-count"
+mkdir -p node_modules/.bin
+printf '#!/bin/sh\\nexit 0\\n' > node_modules/.bin/playwright
+chmod +x node_modules/.bin/playwright`);
+  mkdirSync(join(root,'ui'));
+  writeFileSync(join(root,'ui/.gitignore'),'node_modules/\n');
+  writeFileSync(join(root,'scripts/verification/setup.sh'),readFileSync('scripts/verification/setup.sh'));
+  writeFileSync(join(root,'Makefile'), 'check-ui:\n\t@true\ncheck-ui-fast: check-types\n\t@true\ncheck-types:\n\t@grep -q fixed src/checked.txt\ncheck-standards:\n\t@echo full >> "$$(git rev-parse --absolute-git-dir)/full"\ncheck-standards-watch:\n\t@grep -q fixed src/checked.txt && exit 0; echo "src/checked.txt:12:2: private-data"; exit 1\n');
+  git(root,'add','.');
+  git(root,'commit','-qm','verification program');
+  git(root,'branch','origin/main');
+  return root;
+}
+
+function managedRpc(root) {
+  const home = join(root,'.git/home');
+  return new Rpc(root, { HOME:home, PATH:join(home,'.local/bin')+':'+process.env.PATH,
+    XDG_CONFIG_HOME:join(home,'config'), GIT_CONFIG_GLOBAL:'/dev/null' });
+}
+
+test('persistent approval covers current and new task worktrees, not existing or outside siblings', async () => {
+  const root = managedFixture();
+  const other = join(root,'.worktrees','existing');
+  const task = join(root,'.worktrees','task');
+  const outside = join(root,'outside');
+  const count = cwd => join(git(cwd,'rev-parse','--absolute-git-dir'),'setup-count');
+  git(root,'worktree','add','-qb','existing',other);
+  let rpc = managedRpc(root);
+  try {
+    rpc.confirm = false;
+    await rpc.prompt('/verify-trust --project');
+    assert(!existsSync(count(root)));
+    rpc.confirm = true;
+    await rpc.prompt('/verify-trust --project');
+    assert(existsSync(count(root)), JSON.stringify(rpc.rows.slice(-6)));
+    assert(!existsSync(count(other)));
+    assert.match(readFileSync(join(root,'.git/systemctl-calls'),'utf8'), /--user enable --now/);
+    const units = join(root,'.git/home/config/systemd/user');
+    assert.match(readFileSync(join(units,readdirSync(units)[0]),'utf8'), /landman-guard.mjs.*--managed-watch/);
+    await rpc.close();
+    const moved = join(root,'.worktrees','moved');
+    git(root,'worktree','move',other,moved);
+    git(root,'worktree','add','-qb','task',task);
+    git(root,'worktree','add','-qb','outside',outside);
+    rpc = managedRpc(root);
+    await rpc.prompt('/verify-project status');
+    assert.equal(readFileSync(count(root),'utf8'),'ready\n');
+    if (!existsSync(count(task))) {
+      const errors = join(git(task,'rev-parse','--absolute-git-dir'),'setup-errors');
+      assert.fail(existsSync(errors) ? readFileSync(errors,'utf8') : JSON.stringify(rpc.rows.slice(-5)));
+    }
+    assert.equal(readFileSync(count(task),'utf8'),'ready\n');
+    assert(!existsSync(count(moved)));
+    assert(!existsSync(count(outside)));
+    writeFileSync(join(task,'src/checked.txt'),'ordinary change');
+    await rpc.steps([]);
+    const full = join(git(task,'rev-parse','--absolute-git-dir'),'full');
+    assert.equal(readFileSync(full,'utf8'),'full\n');
+    assert(!existsSync(join(task,'unsafe')));
+    const hook = join(git(task,'rev-parse','--absolute-git-dir'),'landman-local-checks-hooks/pre-commit');
+    assert.equal(spawnSync(hook,[],{cwd:task}).status,0);
+    writeFileSync(join(task,'Makefile'),'check-standards:\n\t@touch unsafe\n');
+    assert.notEqual(spawnSync(hook,[],{cwd:task}).status,0);
+    await rpc.steps([]);
+    assert(!existsSync(join(task,'unsafe')));
+    assert(rpc.rows.some(r=>r.entry?.content?.includes('Project verification code changed')));
+    await rpc.prompt('/verify-project off');
+    assert(!existsSync(join(root,'.git/landman-verification.json')));
+  } finally {
+    await rpc.close();
+    rmSync(root,{recursive:true,force:true});
+  }
+});
+
+test('a new task with different setup code cannot inherit project approval', async () => {
+  const root = managedFixture();
+  const task = join(root,'.worktrees','different');
+  const rpc = managedRpc(root);
+  try {
+    await rpc.prompt('/verify-trust --project');
+    git(root,'worktree','add','-qb','different',task);
+    writeFileSync(join(task,'scripts/verification/setup.sh'),'touch unsafe');
+    await rpc.steps([{action:'status'}]);
+    assert(!existsSync(join(task,'unsafe')));
+    assert(!existsSync(join(git(task,'rev-parse','--absolute-git-dir'),'landman-ready.json')));
+    assert(rpc.rows.some(r=>r.entry?.content?.includes('Project verification code changed')));
+  } finally {
+    await rpc.close();
+    rmSync(root,{recursive:true,force:true});
+  }
+});
+
+test('the managed watcher sends current, bounded diagnostics to Pi without raw command output', async () => {
+  const root = managedFixture();
+  const rpc = managedRpc(root);
+  let watcher;
+  try {
+    await rpc.prompt('/verify-trust --project');
+    watcher = spawn(process.execPath, ['.git/landman-guard.mjs','--managed-watch'], {cwd: root});
+    let errors = '';
+    watcher.stderr.on('data', chunk => {errors += chunk;});
+    const report = join(root,'.git/landman-fast.json');
+    for (let i=0;i<200 && !existsSync(report);i++) await new Promise(resolve=>setTimeout(resolve,20));
+    assert(existsSync(report),errors);
+    const data = JSON.parse(readFileSync(report,'utf8'));
+    assert.equal(data.ok,false);
+    assert(data.targets.includes('check-ui-fast'), 'failed prerequisite must fail its requested target');
+    assert(!JSON.stringify(data).includes('private-data'));
+    await rpc.steps([{fixtureWrite:'agent edit'}]);
+    assert.equal(readFileSync(join(root,'src/checked.txt'),'utf8'),'agent edit');
+    const notes = rpc.rows.filter(r=>r.entry?.content?.includes('Fast checks failed in'));
+    assert.equal(notes.length,1,JSON.stringify(rpc.rows.slice(-6)));
+    assert(notes[0].entry.content.includes('src/checked.txt:12:2'));
+    assert(!notes[0].entry.content.includes('private-data'));
+    await rpc.steps([{action:'status'}]);
+    assert.equal(rpc.rows.filter(r=>r.entry?.content?.includes('Fast checks failed in')).length,1);
+    writeFileSync(join(root,'notes.md'),'not a source change');
+    await rpc.steps([{action:'status'}]);
+    assert.equal(rpc.rows.filter(r=>r.entry?.content?.includes('Fast checks failed in')).length,2);
+    await rpc.steps([{fixtureWrite:'fixed'}]);
+    assert.equal(JSON.parse(readFileSync(report,'utf8')).ok,true);
+    await rpc.prompt('/verify-project off');
+    const denied = spawnSync(process.execPath, ['.git/landman-guard.mjs','--check'], {cwd:root});
+    assert.notEqual(denied.status,0);
+  } finally {
+    watcher?.kill();
+    await rpc.close();
+    rmSync(root,{recursive:true,force:true});
+  }
+});
+
+test('managed status detects disconnected hooks and stopped services; retry repairs both', async () => {
+  const root = managedFixture();
+  const rpc = managedRpc(root);
+  try {
+    await rpc.prompt('/verify-trust --project');
+    assert(existsSync(join(root,'.git/landman-ready.json')));
+    git(root,'config','--worktree','--unset','core.hooksPath');
+    writeFileSync(join(root,'.git/stopped'),'');
+    await rpc.prompt('/verify-project status');
+    assert(rpc.rows.some(r=>r.message?.includes(root + ': repair')));
+    await rpc.prompt('/verify-project retry');
+    assert.equal(git(root,'config','--get','core.hooksPath'),join(root,'.git/landman-local-checks-hooks'));
+    assert(!existsSync(join(root,'.git/stopped')));
+    const hook = join(root,'.git/landman-local-checks-hooks/pre-commit');
+    chmodSync(hook,0o644);
+    await rpc.prompt('/verify-project retry');
+    accessSync(hook, constants.X_OK);
+    rmSync(hook);
+    await rpc.prompt('/verify-project retry');
+    accessSync(hook, constants.X_OK);
+    writeFileSync(join(root,'.git/stopped'),'');
+    const start = rpc.rows.length;
+    await rpc.prompt('/verify-project status');
+    assert(rpc.rows.slice(start).some(r=>r.message?.includes(root + ': repair')));
+    const edited = readFileSync(hook,'utf8').replaceAll('\n','\r\n');
+    writeFileSync(hook,edited);
+    chmodSync(hook,0o644);
+    await rpc.prompt('/verify-project retry');
+    assert.equal(readFileSync(hook,'utf8'),edited);
+    assert.throws(() => accessSync(hook, constants.X_OK));
+    writeFileSync(join(root,'scripts/verification/setup.sh'),'touch unsafe');
+    const result = spawnSync(process.execPath,['.git/landman-guard.mjs','--setup'],{cwd:root});
+    assert.notEqual(result.status,0);
+    assert(!existsSync(join(root,'unsafe')));
+  } finally {
+    await rpc.close();
+    rmSync(root,{recursive:true,force:true});
+  }
+});
+
 test('automatic completion needs separate approval and runs only pending Make checks', async () => {
   await withRpc([command('make check-standards'), command('touch unsafe')], async ({rpc, root, receipts}) => {
     const makefile = join(root, 'Makefile');
