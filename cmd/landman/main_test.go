@@ -818,3 +818,53 @@ func TestRepairDispatchOpensScreeningStoreOnlyWhenNeeded(t *testing.T) {
 		}
 	}
 }
+
+type blockingOutcomeRunner struct {
+	outcome jobs.Outcome
+}
+
+func (r blockingOutcomeRunner) Run(ctx context.Context, _ jobs.Definition) (jobs.Outcome, jobs.Result, error) {
+	<-ctx.Done()
+	return r.outcome, jobs.Result{}, nil
+}
+
+func TestRunManualStepDeadlineAfterCleanReturn(t *testing.T) {
+	err := runManualStep(context.Background(), time.Millisecond, func(runCtx context.Context) error {
+		<-runCtx.Done()
+		return nil
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("runManualStep() error = %v, want context.DeadlineExceeded", err)
+	}
+
+	var output bytes.Buffer
+	logger := log.Default()
+	previous := logger.Writer()
+	logger.SetOutput(&output)
+	t.Cleanup(func() { logger.SetOutput(previous) })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+	defer cancel()
+	definitions := []jobs.Definition{{ID: parcelJobID}}
+	refresh := func(context.Context) error {
+		t.Fatal("screening ran after timed-out prerequisite")
+		return nil
+	}
+	err = runManual(ctx, "all", blockingOutcomeRunner{outcome: jobs.OutcomeSuccess}, unionExecutor{}, definitions, refresh)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("runManual() error = %v, want context.DeadlineExceeded", err)
+	}
+	logs := output.String()
+	if strings.Contains(logs, "outcome=success") {
+		t.Fatalf("logged success for timed-out job: %s", logs)
+	}
+	for _, want := range []string{
+		"[union.manual] Job: id=" + parcelJobID + " outcome=interrupted",
+		"failed=[" + parcelJobID + "]",
+		"success=[]",
+	} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("missing %q in logs: %s", want, logs)
+		}
+	}
+}

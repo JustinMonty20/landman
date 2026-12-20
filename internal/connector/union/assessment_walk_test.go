@@ -285,3 +285,89 @@ func TestAssessmentRangeWalkSignedUpperBoundary(t *testing.T) {
 		t.Fatalf("result=%+v ids=%v error=%v", result, ids, err)
 	}
 }
+
+func TestAssessmentRangeWalkSingletonRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		drifts   int
+		wantRows int64
+		wantErr  bool
+	}{
+		{"succeeds on first retry", 1, 2, false},
+		{"succeeds on second retry", 2, 3, false},
+		{"exhausts retries", 3, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := &assessmentWalkFixture{ids: []int64{7}}
+			seen := 0
+			fixture.before = func(q url.Values) {
+				if q.Has("outFields") && q.Get("where") == AssessmentWhere(7, 7) {
+					seen++
+					if seen <= tc.drifts {
+						fixture.ids = append(fixture.ids, 7)
+					}
+				}
+			}
+			result, ids, err := runAssessmentWalk(t, fixture)
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "indivisible assessment range 7 incomplete") || !strings.Contains(err.Error(), "transfer_limit=false") {
+					t.Fatalf("expected retry exhaustion, got result=%+v err=%v", result, err)
+				}
+				return
+			}
+			if err != nil || result.Rows != tc.wantRows || int64(len(ids)) != tc.wantRows || !result.Uncertain {
+				t.Fatalf("result=%+v ids=%v err=%v", result, ids, err)
+			}
+		})
+	}
+
+	t.Run("transfer limit rejects immediately", func(t *testing.T) {
+		fixture := &assessmentWalkFixture{ids: []int64{7}}
+		pages := 0
+		fixture.alter = func(q url.Values, raw []byte) ([]byte, error) {
+			if q.Has("outFields") && q.Get("where") == AssessmentWhere(7, 7) {
+				pages++
+				return []byte(`{"features":[{"attributes":{"OBJECTID":7}}],"exceededTransferLimit":true}`), nil
+			}
+			return raw, nil
+		}
+		_, _, err := runAssessmentWalk(t, fixture)
+		if err == nil || !strings.Contains(err.Error(), "indivisible assessment range 7 incomplete") || !strings.Contains(err.Error(), "transfer_limit=true") || pages != 1 {
+			t.Fatalf("pages=%d err=%v", pages, err)
+		}
+	})
+}
+
+func TestAssessmentRangeWalkSkipsEmptySplitHalves(t *testing.T) {
+	fixture := &assessmentWalkFixture{}
+	for id := int64(1); id <= 2001; id++ {
+		fixture.ids = append(fixture.ids, id)
+	}
+	fixture.ids = append(fixture.ids, 1<<20)
+
+	result, ids, err := runAssessmentWalk(t, fixture)
+	if err != nil || result.Rows != 2002 || len(ids) != 2002 || result.Uncertain {
+		t.Fatalf("result=%+v len=%d err=%v", result, len(ids), err)
+	}
+	emptySplit := AssessmentWhere(262145, 524288)
+	var counts, pages int
+	for _, q := range fixture.requests {
+		if q.Get("where") != emptySplit {
+			continue
+		}
+		if q.Has("returnCountOnly") {
+			counts++
+		} else if q.Has("outFields") {
+			pages++
+		}
+	}
+	if counts != 1 || pages != 0 {
+		t.Fatalf("empty split %q counts=%d pages=%d, want 1 count and 0 pages", emptySplit, counts, pages)
+	}
+
+	emptyFixture := &assessmentWalkFixture{}
+	emptyResult, _, err := runAssessmentWalk(t, emptyFixture)
+	if err != nil || emptyResult.Requests < 7 {
+		t.Fatalf("empty walk requests=%d err=%v, want >= 7 for migration 000078", emptyResult.Requests, err)
+	}
+}
