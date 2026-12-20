@@ -41,7 +41,7 @@ func (p *pausedAssessmentPublisher) Apply(ctx context.Context, tx pgx.Tx, ob ing
 	return p.publisher.Apply(ctx, tx, ob)
 }
 
-func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
+func TestHistoricalStatisticsCaptureReplayAndFailures(t *testing.T) {
 	ctx := context.Background()
 	dsn := os.Getenv("API_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -133,7 +133,9 @@ func TestAssessmentCaptureReplayAndFailures(t *testing.T) {
 	}
 	job := Job{Source: source, Pool: pool, Artifacts: artifacts, Layer: union.AssessedValueLayer}
 	run := func() error {
-		_, _, err := runner.Run(ctx, jobs.Definition{ID: AssessedValueID, Run: job.Import})
+		_, _, err := runner.Run(ctx, jobs.Definition{ID: AssessedValueID, Run: func(runCtx context.Context) (jobs.Result, error) {
+			return importStatisticsFixture(runCtx, pool, artifacts, server.Client(), server.URL+"/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query")
+		}})
 		return err
 	}
 	query := func(sql string) int {

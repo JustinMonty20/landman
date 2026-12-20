@@ -106,6 +106,19 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 		if strings.Contains(r.URL.Path, "/171/query") {
 			name = "structures-"
 		}
+		q := r.URL.Query()
+		if name == "assessment-" && !q.Has("outStatistics") && q.Get("where") != union.AssessmentWhere(1, 1) {
+			if q.Has("returnCountOnly") {
+				if _, err := fmt.Fprint(w, `{"count":0}`); err != nil {
+					t.Errorf("write fixture count: %v", err)
+				}
+			} else {
+				if _, err := fmt.Fprint(w, `{"features":[]}`); err != nil {
+					t.Errorf("write fixture page: %v", err)
+				}
+			}
+			return
+		}
 		if r.URL.Query().Get("outStatistics") != "" {
 			fmt.Fprint(w, `{"features":[{"attributes":{"row_count":1,"min_objectid":1,"max_objectid":1}}]}`)
 			return

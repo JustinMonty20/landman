@@ -539,7 +539,7 @@ func TestDefaultManualAssessmentHasStandaloneLimit(t *testing.T) {
 			return jobs.Result{}, nil
 		}}
 	}
-	definitions := []jobs.Definition{definition(parcelJobID), definition(vacancyjob.AssessedValueID), definition(taxJobID)}
+	definitions := []jobs.Definition{definition(parcelJobID), definition(soilJobID), definition(vacancyjob.AssessedValueID), definition(taxJobID)}
 	refresh := func(ctx context.Context) error {
 		_, _, err := runner.Run(ctx, definition(screeningJobID))
 		return err
@@ -593,13 +593,140 @@ func TestDefaultTaxFailureKeepsCompletedScreening(t *testing.T) {
 	}
 }
 
-func TestDefaultManualStopsBeforeDependencies(t *testing.T) {
-	runner := &executingRunner{outcomes: map[string]jobs.Outcome{parcelJobID: jobs.OutcomeSkippedOverlap}}
-	definitions := []jobs.Definition{{ID: parcelJobID}, {ID: soilJobID}}
-	refresh := func(context.Context) error { t.Fatal("refresh after skipped source"); return nil }
+func TestDefaultManualSkipsOnlyFailedDependencies(t *testing.T) {
+	for _, failed := range []string{parcelJobID, soilJobID} {
+		for _, outcome := range []jobs.Outcome{jobs.OutcomeFailed, jobs.OutcomeSuccessWithQuarantine, jobs.OutcomeSkippedOverlap} {
+			t.Run(failed+"/"+string(outcome), func(t *testing.T) {
+				runner := &executingRunner{outcomes: map[string]jobs.Outcome{failed: outcome}}
+				success := func(context.Context) (jobs.Result, error) { return jobs.Result{}, nil }
+				definitions := []jobs.Definition{{ID: parcelJobID, Run: success}, {ID: soilJobID, Run: success}, {ID: vacancyjob.AssessedValueID, Run: success}, {ID: taxJobID, Run: success}}
+				refresh := func(context.Context) error { t.Fatal("screening after non-clean prerequisite"); return nil }
+				var output bytes.Buffer
+				logger := log.Default()
+				previous := logger.Writer()
+				logger.SetOutput(&output)
+				t.Cleanup(func() { logger.SetOutput(previous) })
+				err := runManual(context.Background(), "all", runner, unionExecutor{}, definitions, refresh)
+				if err == nil || !strings.Contains(err.Error(), failed) || !strings.Contains(err.Error(), string(outcome)) {
+					t.Fatalf("error=%v, want non-clean %s outcome %s", err, failed, outcome)
+				}
+				want := strings.Join([]string{parcelJobID, soilJobID, vacancyjob.AssessedValueID, taxJobID}, ",")
+				if got := strings.Join(runner.ids, ","); got != want {
+					t.Fatalf("jobs=%q, want %q", got, want)
+				}
+				if !strings.Contains(output.String(), "skipped=["+screeningJobID+"]") {
+					t.Fatalf("missing skipped screening summary: %s", output.String())
+				}
+			})
+		}
+	}
+}
+
+func TestDefaultManualPreservesIndependentFailures(t *testing.T) {
+	assessmentFailure := errors.New("assessment unavailable")
+	taxFailure := errors.New("tax rejected")
+	runner := &executingRunner{}
+	definitions := []jobs.Definition{
+		{ID: parcelJobID, Run: func(context.Context) (jobs.Result, error) { return jobs.Result{}, nil }},
+		{ID: soilJobID, Run: func(context.Context) (jobs.Result, error) { return jobs.Result{}, nil }},
+		{ID: vacancyjob.AssessedValueID, Run: func(context.Context) (jobs.Result, error) { return jobs.Result{}, assessmentFailure }},
+		{ID: taxJobID, Run: func(context.Context) (jobs.Result, error) { return jobs.Result{}, taxFailure }},
+	}
+	var output bytes.Buffer
+	logger := log.Default()
+	previous := logger.Writer()
+	logger.SetOutput(&output)
+	t.Cleanup(func() { logger.SetOutput(previous) })
+	refresh := func(ctx context.Context) error {
+		return runRequired(ctx, runner, jobs.Definition{ID: screeningJobID, Run: func(context.Context) (jobs.Result, error) { return jobs.Result{}, nil }})
+	}
 	err := runManual(context.Background(), "all", runner, unionExecutor{}, definitions, refresh)
-	if err == nil || len(runner.ids) != 1 {
-		t.Fatalf("error=%v jobs=%v", err, runner.ids)
+	if !errors.Is(err, assessmentFailure) || !errors.Is(err, taxFailure) {
+		t.Fatalf("aggregate error %v lost causes", err)
+	}
+	want := strings.Join([]string{parcelJobID, soilJobID, vacancyjob.AssessedValueID, screeningJobID, taxJobID}, ",")
+	if got := strings.Join(runner.ids, ","); got != want {
+		t.Fatalf("jobs=%q, want %q", got, want)
+	}
+	for _, label := range []string{"success=", "failed=", "skipped=", vacancyjob.AssessedValueID, taxJobID, screeningJobID} {
+		if !strings.Contains(output.String(), label) {
+			t.Errorf("summary lacks %q: %s", label, output.String())
+		}
+	}
+}
+
+func TestDefaultManualSourceAndScreeningErrorsDoNotBlockTax(t *testing.T) {
+	parcelFailure := errors.New("parcel source failed")
+	soilFailure := errors.New("soil source failed")
+	screeningFailure := errors.New("screening failed")
+	for _, tc := range []struct {
+		name   string
+		failed string
+		cause  error
+	}{
+		{"parcel", parcelJobID, parcelFailure},
+		{"soil", soilJobID, soilFailure},
+		{"screening", screeningJobID, screeningFailure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &executingRunner{}
+			definition := func(id string) jobs.Definition {
+				return jobs.Definition{ID: id, Run: func(context.Context) (jobs.Result, error) {
+					if id == tc.failed {
+						return jobs.Result{}, tc.cause
+					}
+					return jobs.Result{}, nil
+				}}
+			}
+			definitions := []jobs.Definition{definition(parcelJobID), definition(soilJobID), definition(taxJobID)}
+			refresh := func(ctx context.Context) error { return runRequired(ctx, runner, definition(screeningJobID)) }
+			err := runManual(context.Background(), "all", runner, unionExecutor{}, definitions, refresh)
+			if !errors.Is(err, tc.cause) || !strings.Contains(err.Error(), tc.failed) {
+				t.Fatalf("aggregate error %v lost %s failure", err, tc.failed)
+			}
+			want := parcelJobID + "," + soilJobID
+			if tc.failed == screeningJobID {
+				want += "," + screeningJobID
+			}
+			want += "," + taxJobID
+			if got := strings.Join(runner.ids, ","); got != want {
+				t.Fatalf("jobs=%q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestDefaultManualCancellationStopsDispatch(t *testing.T) {
+	for _, cancelled := range []string{parcelJobID, screeningJobID} {
+		t.Run(cancelled, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			runner := &executingRunner{}
+			definitions := []jobs.Definition{
+				{ID: parcelJobID, Run: func(context.Context) (jobs.Result, error) {
+					if cancelled == parcelJobID {
+						cancel()
+					}
+					return jobs.Result{}, nil
+				}},
+				{ID: soilJobID, Run: func(context.Context) (jobs.Result, error) { return jobs.Result{}, nil }},
+				{ID: taxJobID, Run: func(context.Context) (jobs.Result, error) { return jobs.Result{}, nil }},
+			}
+			refresh := func(ctx context.Context) error {
+				return runRequired(ctx, runner, jobs.Definition{ID: screeningJobID, Run: func(context.Context) (jobs.Result, error) { cancel(); return jobs.Result{}, nil }})
+			}
+			err := runManual(ctx, "all", runner, unionExecutor{}, definitions, refresh)
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancellation lost: %v", err)
+			}
+			want := parcelJobID
+			if cancelled == screeningJobID {
+				want += "," + soilJobID + "," + screeningJobID
+			}
+			if got := strings.Join(runner.ids, ","); got != want {
+				t.Fatalf("dispatched after cancellation: %q, want %q", got, want)
+			}
+		})
 	}
 }
 

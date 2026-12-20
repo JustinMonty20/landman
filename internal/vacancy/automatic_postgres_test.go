@@ -128,6 +128,25 @@ func TestAutomaticValidationAndReplayFence(t *testing.T) {
 	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_validation_result r JOIN vacancy_latest_observations h ON h.capture_id=r.capture_id WHERE r.accepted`).Scan(&after); err != nil || after != admissions {
 		t.Fatalf("rerun re-admitted %d: %v", after, err)
 	}
+	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_generations SET temporal_uncertain=true WHERE source_name='union_assessed_value_0'`); err != nil {
+		t.Fatal(err)
+	}
+	var currentAssessment bool
+	if err = pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE source_name='union_assessed_value_0')`).Scan(&currentAssessment); err != nil || currentAssessment {
+		t.Fatalf("uncertain evidence remained admitted: %t %v", currentAssessment, err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO vacancy_live_validation SELECT * FROM vacancy_live_validation WHERE source_name='union_assessed_value_0' LIMIT 1`); err == nil || !strings.Contains(err.Error(), "current capture protocol") {
+		t.Fatalf("direct admission did not reject uncertain evidence: %v", err)
+	}
+	if err = Publish(ctx, pool); err == nil || !strings.Contains(err.Error(), "temporal uncertainty") {
+		t.Fatalf("uncertain evidence published: %v", err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_generations SET temporal_uncertain=false WHERE source_name='union_assessed_value_0'`); err != nil {
+		t.Fatal(err)
+	}
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatalf("restored evidence did not publish: %v", err)
+	}
 	for _, status := range []string{"unmapped", "existing"} {
 		if _, err = pool.Exec(ctx, `UPDATE vacancy_live_structures SET status=$1 WHERE pin='auto-vacancy-test-b'`, status); err != nil {
 			t.Fatal(err)

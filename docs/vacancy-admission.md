@@ -2,7 +2,7 @@
 
 ## Database upgrade
 
-The vacancy migrations use versions 55–72 and additive versions 74–76. Version 73 is an unrelated owner-label migration. Versions 48–54 remain the migrations from `main` for favorites, profile photos, notes, tasks, owner contacts, and private property records. Apply the vacancy migrations after the current `main` schema. They do not delete private parcel work.
+The vacancy migrations use versions 55–72 and additive versions 74–76 and 78. Version 73 is an unrelated owner-label migration. Versions 48–54 remain the migrations from `main` for favorites, profile photos, notes, tasks, owner contacts, and private property records. Apply the vacancy migrations after the current `main` schema. They do not delete private parcel work.
 
 Version 75 preserves retained captures and approvals. It clears the derived footprint cache, widens shapes to MultiPolygon, and advances the parcel topology revision. All previous tiers read as unknown until the updated publisher rederives the cache from raw rings after both source gates pass.
 
@@ -13,7 +13,13 @@ Earlier PR-only fixtures used different vacancy migration numbers. The historica
 
 ## Current assessed-value capture protocol
 
-New live captures use `assessment-statistics-v2`: retain bounded HTTP response bytes and exact revision-tagged request/response receipts, then replay the same root-statistics, combined branch-count, page, post-page count, and final-statistics sequence offline. Observed root OBJECTID minimum and maximum bound the exhaustive inclusive range tree; completed downloaded rows must also attain both bounds. Count-first-v1 and untagged historical captures retain their original offline replay parsers, not a new live path. Pages remain capped at 2,000 rows; row, receipt, response-byte, aggregate-byte, and deadline gates remain. Count and bounds agreement does not establish a snapshot or county coverage. The reported 20,000-row page limit is unverified for capture; larger pages and retries are deferred.
+New live captures download bounded ID ranges as the capture proceeds. They do not calculate a complete countywide count tree before downloading rows. A response that cannot establish a complete range causes a bounded split or repeat. Partial split responses remain in retained evidence, but their rows do not enter the published observation. Repeated IDs and repeated rows remain valid source evidence. The walk covers the nonnegative ID domain. It checks for missing or negative IDs before and after the walk because statistics counts can omit NULL IDs. Initial ID bounds do not silently exclude later additions.
+
+Whole-source counts and bounds are recorded diagnostics. A change during capture produces a warning rather than a source-job failure. Complete retained responses can support an observation collected over a time interval. They do not prove that every row existed at one instant. Source-change evidence remains separate from parser integrity. Uncertain capture evidence cannot authorize an absence-based vacancy conclusion.
+
+Live capture and offline replay use the same versioned request sequence. Historical captures retain their original offline parsers and rejection rules. The page, row, receipt, response-byte, aggregate-byte, and deadline limits remain. Invalid HTTP responses, malformed records, unresolved incomplete ranges, and exhausted limits remain errors. No partial source generation replaces an accepted generation. The advertised 20,000-row page size remains unverified and is not enabled by this change.
+
+Migration 78 adds `temporal_uncertain` to source generations and admits the `assessment-range-walk-v3` parser contract. A complete walk retains its parser integrity proof even when the source changes. An uncertain generation cannot pass automatic validation or direct SQL admission. Existing validation also stops qualifying as current if that generation becomes uncertain. This migration preserves stored captures and assessments. Its downgrade is blocked.
 
 ## Automatic validation
 
