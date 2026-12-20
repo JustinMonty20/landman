@@ -1,3 +1,3 @@
-# Live parcel capture
+# Live parcel capture evidence
 
-- **Scope tangent worth pursuing later:** The approved capture replay stores 28 geometries for which `ST_IsValid` is false. Both imports succeed without quarantine and preserve identical EWKB and topology results. Keep geometry repair and broader topology rejection outside this verification, as required by `plans/parcel-geometry-topology.md`.
+- **Unrelated source finding:** The historical 28-invalid-ring observation and its source-repair limits are retained in [geometry evidence](parcel-geometry-topology.md). Keep this path because the ingestion verification guide links here; the count is not a current measurement.

@@ -1,6 +1,7 @@
-# Independent Union schedules
+# Independent source schedule limits
 
-- Out-of-scope decision. Keep soil-4's historical polygon and overlap rows. New overlap writes are restricted to current immutable set members, and screening still uses fresh intersections rather than historical joins. Deletion and a current legacy-overlap read API are outside this change.
-- Skipped refactor. Keep the existing generic scheduler calendar behavior, including library-level interval support. The executable accepts only explicit calendar expressions for its two source schedules.
-- Out-of-scope decision. Do not add a persistent dispatch queue or crash-time backfill. Commands and scheduler logs expose failed downstream work; manual screening retry and the next successful source run are the recovery paths.
-- Scope tangent. The generic scheduler still passes caller-supplied schedules directly to robfig cron, whose timezone parser can panic on missing literal-space separators. This change normalizes and validates both executable schedules before database access, so the Union command does not expose that existing library-level input bug. Broader scheduler input hardening is deferred.
+- **Out-of-scope decision:** Keep historical soil polygon and overlap rows. New joins use current immutable set members, and screening uses fresh intersections; deleting history or adding a current legacy-overlap read API is separate work.
+- **Out-of-scope decision:** Keep independent source calendars and manual derived retry. Source and derived attempts use separate transactions; a crash after source commit does not prove downstream work completed.
+- **Scope tangent:** A persistent queue or crash backfill remains a proposal in [source job follow-ups](source-jobs.md), not an existing recovery guarantee.
+- **Skipped refactor:** The generic scheduler retains library interval support while the executable validates explicit calendar expressions. Do not confuse the library contract with the command's accepted input.
+- **Unrelated input issue:** The generic scheduler passes caller input to robfig cron, whose timezone parser can panic on missing literal-space separators. Executable normalization protects the Union command; broader scheduler input hardening still needs a focused check.

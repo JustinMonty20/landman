@@ -1,7 +1,9 @@
-# Google login
+# Authentication and dependency follow-ups
 
-- **Unrelated bug:** The existing Make migration recipes can print database connection settings when Make echoes a command. Use `make -s` in the login instructions and execution. A broader change to the existing migration recipes is outside login.
+- **Unrelated security issue:** Make can echo `DATABASE_URL` before migration commands run. Use silent Make for sensitive operator commands until the recipes are fixed; do not copy credentials into logs or diary entries.
+- **Unrelated security finding:** Earlier UI audits reported high-severity dependency findings, including `picomatch`. One local guard candidate failed compatibility tests and was rejected; do not restore that candidate or force a breaking toolchain downgrade to clear an audit.
+- **Scope tangent:** Confirm dependency versions, advisory scope, and a compatible fix in a separate check. Historical audit counts are not a current security verdict; completed login or browser tests do not clear a dependency finding.
+- **Unrelated authentication issue:** The login start handler reads the previous `landman_login` cookie, but the cookie path is `/auth/google/callback`. A browser therefore does not send it to the start endpoint, and the prior pending attempt remains until expiry; the old callback still fails the cookie check.
+- **Scope tangent:** A correction needs a shared login-cookie path and a browser cookie-jar regression test. This issue is separate from the completed authentication migration.
 
-- **Unrelated bug:** `npm audit` now reports a high-severity `picomatch` advisory through the UI build tools. The report lists all versions as affected and suggests a breaking Vite downgrade. Keep that dependency change separate from login; do not force an incompatible toolchain change. The authentication, database, and browser behavior checks pass independently of this audit result. During the later security investigation, the original upstream source passed 1,983 tests, but the first local guard failed 45 compatibility tests. Restore the installed original source; do not ship that rejected candidate. A verified dependency fix remains a release blocker.
-
-- **Out-of-scope decision:** The application database has migrations 15–18 pending before the new authentication migration. Stop before applying them because they change job history and add tax tables outside login. The operator then approved migrations 15–19. They were applied in order, and the authentication tables were verified.
+Consolidates security notes from `county-map-outlines.md` and `goose-go-version.md`, plus the cookie-path finding from `ui-pr-verification.md`.
