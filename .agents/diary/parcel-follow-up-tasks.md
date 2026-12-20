@@ -1,4 +1,6 @@
-- Out-of-scope decision: Keep scheduled intent and private message in one concrete parcelcrm transaction, not a generic notification service; only one stub workflow exists.
-- Scope tangent: V1 verified-phone consent, actual AWS product, runtime, and real SMS delivery remain deferred. No phone collection or deployment in this change.
-- Out-of-scope decision: Existing plans describe future activity and tax actions; do not add audit-history or tax features with task scheduling.
-- Unrelated bug or code smell: Vite development tests log Svelte `ownership_invalid_mutation` for shared note draft/retry state in ParcelNotes and the Notes route. Drafts and retry IDs still survive navigation in browser checks; replacing the existing note state contract is outside this tab-layout change.
+# Personal follow-up work
+
+- **Scope tangent:** Real personal SMS delivery, verified-phone consent, and selection of the delivery product and runtime remain required V1 work. The current schedule and SMS paths are stubs; saved tasks and simulated logs do not fulfill delivery.
+- **Out-of-scope decision:** Keep scheduled intent and the private message in one concrete `parcelcrm` transaction. Do not add a generic notification service for one stub workflow.
+- **Scope tangent:** Future activity history and tax-derived actions remain separate proposals. Preserve them in [parcel actions](parcel-actions.md); task scheduling does not authorize them or owner-facing messages.
+- **Unrelated UI issue:** Earlier Vite tests reported `ownership_invalid_mutation` for shared note drafts and retry state. Browser checks preserved drafts and retry IDs across navigation; the warning needs a focused current check before changing that state contract.

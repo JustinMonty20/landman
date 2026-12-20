@@ -1,5 +1,10 @@
-# Parcel owner labels — deferred classification insights
+# Deferred owner signals
 
-- **Scope tangent worth pursuing later:** Additional GIS-only signals to evaluate separately: mailing-versus-situs address mismatch (incomplete situs address limits confidence), tax-versus-current owner name difference (January 1 snapshot may legitimately lag), valuation/building/acreage changes, and owner-name trust/estate markers for review. Cluster parcels by normalized current owner plus mailing address to estimate portfolios, but expect homonyms, shared mailing agents, and multiple owners; do not equate a shared mailbox with one legal owner. Measure false positives on real records before promoting any to alerts or definitive ownership categories.
-- **Out-of-scope decision.** The FEMA worktree owns migration 000036, which is absent from this checkout. This work uses 000037; deploy 000036 first so Goose does not skip the lower version after 000037 advances the database.
-- **Out-of-scope decision.** The browser remains unchanged. The authenticated parcel API exposes labels and filters, but browser controls and source-record manual review require a separate release window and approved source access.
+- **Scope tangent:** Preserve mailing-versus-situs mismatch, January tax-owner versus current-owner discrepancy, and valuation, building, or acreage changes as candidate features. Incomplete situs addresses and expected snapshot delays limit confidence.
+- **Scope tangent:** Preserve a separate trust-name signal for later authorized work. The [owner-label plan](../../plans/parcel-owner-labels.md) defines whole-word trust terms, unknown values, independent matches, and source-change clearing; a trust name does not establish trust type or trustee authority.
+- **Scope tangent:** Preserve owner-plus-mailing-address clustering as a possible portfolio feature. Homonyms, shared mailing agents, and multiple owners mean one mailbox is not proof of one legal owner; measure false positives before alerts or definitive categories.
+- **Out-of-scope decision:** Estate and heirs name filtering and its browser controls now have code. Do not retain them as missing features, and do not infer an open estate, death, inheritance, or seller motivation from name text.
+- **Unrelated UI issue:** An earlier review found that owner display removed empty strings but not whitespace-only names. Keep this as an unverified display issue until a focused current check closes it.
+- **Scope tangent:** Alerts and transition actions remain in [parcel actions](parcel-actions.md). The old migration-order and API-only release notes are historical, not current feature requirements.
+
+Consolidates the remaining display concern from `estate-heirs-owner-filter.md`.

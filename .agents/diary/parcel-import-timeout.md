@@ -1,7 +1,9 @@
-[Out-of-scope decision] Keep the whole-scan parcel transaction. Parcel parts can occur on different pages, so page commits could publish incomplete geometry. Persistent staging and restart support require a separate design; this fix removes the repeated parcel lookup without changing publication behavior.
+# Parcel publication and performance follow-ups
 
-[Out-of-scope decision] Do not expand the verification helper's permitted container names. Another verification task owns its reserved port and container. This task uses a separate container, direct SQL checks, and comparisons of stored parcel and sale values.
+- **Out-of-scope decision:** Keep whole-scan parcel publication. Parts of one parcel can occur on different pages; page commits can publish incomplete geometry, so persistent staging and restart support need a separate design.
+- **Scope tangent:** A historical failed-import retry spent 41 seconds on 59 statistics updates. Changing the 2,000-part update interval needs cold-import and failed-import retry measurements, not only a warm run.
+- **Historical verification:** Runs on 2026-11-14 and 2026-11-15 hit the then-current ten-minute deadline during parcel import or derived screening. Later runs fetched parcels quickly but still timed out in screening; these results do not establish current source speed or present command limits.
+- **Historical evidence:** The saved runs used `artifacts/verify/20261114T230615-21306`, `artifacts/verify/20261115T040419Z-8693`, and `artifacts/verify/20261115T111044-10364`. They are ignored local evidence; a path in this note does not prove the receipt still exists.
+- **Out-of-scope decision:** Keep verification containers and databases isolated between tasks. Do not expand another task's permitted container names or treat a later screening retry as proof that the original full import completed.
 
-[Scope tangent worth pursuing later] The retry used 41 seconds for 59 statistics updates. A different interval could reduce that cost, but it needs separate cold-import and failed-import retry measurements. Keep the 2,000-part interval for this fix.
-
-[Scope tangent worth pursuing later] PR #47 changed the CLI arguments after the verification recipe was written. The recipe still says that extra arguments are ignored. This fix changes the timeout verdict, not the full CLI recipe.
+Consolidates the measured import and screening history from `maintain-verify-landman.md`. The old CLI recipe and seed-version notes are not current operator instructions.

@@ -1,6 +1,8 @@
-# Land-quality layer planning
+# Layer scope and source limits
 
-- [Out-of-scope decision] Utilities are excluded from the public-layer ingestion plan at the operator's direction because network access may require an administrator account. Public service-area polygons must not be treated as proof of a connection, capacity, or service availability.
-- [Scope tangent worth pursuing later] Legal ROW/access still needs a suitable source: live metadata identifies Union layer 159 (ROW) as a map-only annotation sublayer, not queryable ROW geometry. The earlier conversational inventory overstated its usefulness for ingestion; road centerlines alone cannot establish legal access.
-- [Out-of-scope decision] Reconciled layer recommendations against `plans/application-v1.md`: parcels are the launch foundation; narrow tax evidence and full soil screening remain enrichment. Zoning/jurisdiction, roads, and current flood evidence are optional qualification candidates, not new pilot prerequisites; contours, standalone structures/address/subdivision layers, encumbrances, and specialist overlays are removed from the current recommendation to protect the outreach delivery sequence.
-- [Out-of-scope decision] The operator subsequently committed zoning/jurisdiction, road proximity, and current flood evidence to V1; this supersedes their earlier optional status. The new qualification-layer plan will not expand into utilities, legal-access certification, ordinance automation, or the other removed layers.
+- **Out-of-scope decision:** Zoning and jurisdiction, road proximity, and current flood evidence are V1 commitments. This final decision supersedes their earlier optional status; see the [qualification plan](../../plans/parcel-qualification-layers.md).
+- **Out-of-scope decision:** Utilities remain excluded from this public-layer work. Public service-area polygons do not prove connection, capacity, or service availability; network access can need an administrator account.
+- **Scope tangent:** Legal access still needs a suitable source. Earlier metadata identified Union layer 159, ROW, as map-only annotation rather than queryable right-of-way geometry; road centerlines cannot establish legal access.
+- **Out-of-scope decision:** Do not turn the legal-access source gap into a claim of access certification. Utility checks, ordinance automation, and other excluded overlays remain separate product decisions, not approved features.
+
+The earlier optional-layer recommendation and its reference to the former application plan are historical. This note preserves the ROW correction referenced by the qualification plan.

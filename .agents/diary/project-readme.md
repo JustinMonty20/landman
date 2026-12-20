@@ -1,7 +1,8 @@
-# Project README
+# Documentation and local database follow-ups
 
-- **Unrelated documentation:** `ui/README.md` and the scope section of `docs/application-login.md` still describe sample parcels and missing private workflows. Keep this change focused on the root README. Verify current behavior and setup against source code instead of repeating those status claims.
+- **Unrelated documentation issue:** `ui/README.md` and `docs/application-login.md` still describe missing parcel or private workflows that now have code. Verify their setup and status claims against current source rather than repeating that historical state.
+- **Unrelated UI copy:** The coverage page still says Union parcels are not connected. This is a copy correction, not an unimplemented parcel feature.
+- **Unrelated documentation issue:** `docs/parcel-api.md` still documents the former `likely_vacant` filter. Compare it with current vacancy admission and filter behavior before publishing new operator instructions.
+- **Out-of-scope decision:** Keep the local database safety issue separate from this diary cleanup. Compose maps `5432:5432`, while operator guidance requires a loopback-only mapping and a unique local password; the old claim that changing `POSTGRES_PORT` changes this mapping also needs correction.
 
-- **Unrelated UI copy:** The coverage page also says that Union parcels are not connected. Keep that UI change outside this documentation task; the README describes the implemented parcel API and map workflow.
-
-- **Out-of-scope decision:** Keep the checked-in Compose configuration unchanged. The README now requires a loopback-only database mapping and a unique local password before startup; changing runtime defaults needs a separate change.
+Consolidates `parcel-scratchpad.md`, `maintain-verification-skill.md`, and the documentation concern from `verification-skill-maintenance.md`.
