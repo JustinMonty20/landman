@@ -43,8 +43,8 @@ func Publish(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	defer tx.Rollback(ctx)
 	var structures, values string
-	var year int
-	err = tx.QueryRow(ctx, `SELECT s.generation_id::text,a.generation_id::text,a.effective_av_year
+	var reportedYear int
+	err = tx.QueryRow(ctx, `SELECT s.generation_id::text,a.generation_id::text,a.selected_reported_av_year
  FROM vacancy_current_validation s JOIN vacancy_live_generations sg ON sg.id=s.generation_id
  JOIN vacancy_latest_observations sh ON sh.source_name=sg.source_name AND sh.capture_id=sg.capture_id
  JOIN vacancy_current_validation a ON a.source_name='union_assessed_value_0'
@@ -53,9 +53,9 @@ func Publish(ctx context.Context, pool *pgxpool.Pool) error {
  WHERE s.source_name='union_structures_171' AND s.capture_contract_version=1 AND a.capture_contract_version=1
  AND s.normalized_sha256=sg.normalized_sha256 AND a.normalized_sha256=ag.normalized_sha256
  AND sg.normalizer_version='vacancy-rows-v1' AND ag.normalizer_version='vacancy-rows-v1'
- ORDER BY sg.retrieved_at DESC,ag.retrieved_at DESC LIMIT 1`).Scan(&structures, &values, &year)
+ ORDER BY sg.retrieved_at DESC,ag.retrieved_at DESC LIMIT 1`).Scan(&structures, &values, &reportedYear)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return errors.New("both current live sources require automatic validation and a policy-backed AV year")
+		return errors.New("both current live sources require automatic validation and a selected reported AV year")
 	}
 	if err != nil {
 		return err
@@ -77,7 +77,7 @@ func Publish(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, publicationSQL, structures, values, year, RuleVersion)
+	_, err = tx.Exec(ctx, publicationSQL, structures, values, reportedYear, RuleVersion)
 	if err != nil {
 		return err
 	}
@@ -148,7 +148,7 @@ const publicationSQL = `WITH source_state AS MATERIALIZED (
 )
  INSERT INTO vacancy_assessments AS current(parcel_id,tier,rule_version,parcel_generation,structure_generation,assessment_generation,topology_revision,facts,reason,assessed_at)
  SELECT id,tier,$4,coalesce(parcel_generation,'missing'),$1::uuid,$2::uuid,topology_revision,
- jsonb_build_object('year_built',year_built,'sqft',sqft,'building_value',building_value,'effective_av_year',$3,
+ jsonb_build_object('year_built',year_built,'sqft',sqft,'building_value',building_value,'reported_av_year',$3,
  'overlapping_footprint',footprint,'uncertain_footprint',uncertain_footprint,'source_shape_incomplete',source_shape_incomplete,'parcel_reports_structure',parcel_reports_structure),
  CASE tier WHEN 'unknown' THEN 'necessary_evidence_missing_or_identity_ambiguous'
  WHEN 'conflict' THEN 'independent_building_evidence_disagrees'

@@ -28,7 +28,6 @@
     "terms_evidence": "Fixture contract explicitly permits this data use",
     "terms_reference": "https://example.test/assessment-terms",
     "snapshot_evidence": "Fixture contract dates this complete source snapshot",
-    "snapshot_reference": "https://example.test/assessment-snapshot",
-    "effective_av_year": 2026
+    "snapshot_reference": "https://example.test/assessment-snapshot"
   }
 ]

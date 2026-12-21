@@ -23,10 +23,6 @@ UPDATE vacancy_live_generations g SET parser_manifest_sha256=c.manifest_sha256
 FROM ingest_captures c WHERE g.capture_id=c.id AND g.id IN (SELECT id FROM vacancy_test_g);
 INSERT INTO vacancy_latest_observations(source_name,capture_id,observed_at) SELECT g.source_name,g.capture_id,c.observed_at FROM vacancy_test_g g JOIN ingest_captures c ON c.id=g.capture_id
 ON CONFLICT(source_name) DO UPDATE SET capture_id=EXCLUDED.capture_id,observed_at=EXCLUDED.observed_at;
-INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,status_evidence,current_statuses)
-SELECT id,capture_id,source_name,repeat('d',64),'https://example.test/171/query','synthetic terms','synthetic county','synthetic count','synthetic repeat',current_date,'test existing status',ARRAY['existing'] FROM vacancy_test_g WHERE source_name='union_structures_171';
-INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,effective_av_year)
-SELECT id,capture_id,source_name,repeat('e',64),'https://example.test/0/query','synthetic terms','synthetic county','synthetic count of three','synthetic repeat',current_date,2026 FROM vacancy_test_g WHERE source_name='union_assessed_value_0';
 INSERT INTO vacancy_live_assessments(generation_id,ordinal,object_id,parcel_number,parcel_year,assess_category,market_building)
 SELECT id,1,'1','vacancy-test-a',2026,'AV',0 FROM vacancy_test_g WHERE source_name='union_assessed_value_0';
 INSERT INTO vacancy_live_assessments(generation_id,ordinal,object_id,parcel_number,parcel_year,assess_category,market_building)
@@ -37,3 +33,7 @@ INSERT INTO vacancy_live_assessments(generation_id,ordinal,object_id,parcel_numb
 SELECT id,4,'4','vacancy-test-c',2026,'AV',100 FROM vacancy_test_g WHERE source_name='union_assessed_value_0';
 INSERT INTO vacancy_live_structures(generation_id,ordinal,object_id,pin,status,source_crs,geometry)
 SELECT id,1,'1','vacancy-test-b','existing',3857,'{"rings":[[[10,1],[15,1],[15,5],[10,5],[10,1]]]}'::jsonb FROM vacancy_test_g WHERE source_name='union_structures_171';
+INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,status_evidence,current_statuses)
+SELECT id,capture_id,source_name,repeat('d',64),'https://example.test/171/query','synthetic terms','synthetic county','synthetic count','synthetic repeat',current_date,'test existing status',ARRAY['existing'] FROM vacancy_test_g WHERE source_name='union_structures_171';
+INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,selected_reported_av_year)
+SELECT id,capture_id,source_name,repeat('e',64),'https://example.test/0/query','synthetic terms','synthetic county','synthetic count of four','synthetic repeat',current_date,2026 FROM vacancy_test_g WHERE source_name='union_assessed_value_0';

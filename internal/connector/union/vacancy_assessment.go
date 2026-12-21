@@ -11,6 +11,27 @@ import (
 
 const AssessmentRangeLimit = 2048
 const AssessmentRowLimit int64 = 500000
+const AssessmentCategoryAppraisal = "AV"
+
+type ReportedAssessmentYear struct {
+	Year     *int
+	Category string
+}
+
+// LatestReportedAppraisalYear selects one countywide reported year before
+// parcel matching. Prior-year rows and unusable labels cannot supply it.
+func LatestReportedAppraisalYear(rows []ReportedAssessmentYear) (int, bool) {
+	latest := 0
+	for _, row := range rows {
+		if row.Category != AssessmentCategoryAppraisal || row.Year == nil || *row.Year < 1900 || *row.Year > 9999 {
+			continue
+		}
+		if *row.Year > latest {
+			latest = *row.Year
+		}
+	}
+	return latest, latest != 0
+}
 
 func AssessmentWhere(lo, hi int64) string {
 	return fmt.Sprintf("OBJECTID >= %d AND OBJECTID <= %d", lo, hi)

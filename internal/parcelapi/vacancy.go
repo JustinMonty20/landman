@@ -75,7 +75,7 @@ func (h *Handler) vacancy(w http.ResponseWriter, r *http.Request, id string) {
    SELECT CASE WHEN count(*)=count(r.market_building) AND min(r.market_building)=max(r.market_building)
      THEN min(r.market_building) END
    FROM vacancy_live_assessments r WHERE r.generation_id=a.assessment_generation
-   AND r.parcel_number=p.source_parcel_id AND r.parcel_year=av.effective_av_year AND r.assess_category='AV'
+   AND r.parcel_number=p.source_parcel_id AND r.parcel_year=av.selected_reported_av_year AND r.assess_category='AV'
  )),
  sv.source_as_of::text,av.source_as_of::text,sg.retrieved_at,ag.retrieved_at,
  mapped.n, mapped.sqft

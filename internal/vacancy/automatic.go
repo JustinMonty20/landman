@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	unionconnector "github.com/JustinMonty20/landman/internal/connector/union"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -16,6 +17,7 @@ type validationResult struct {
 	source, generation, capture, hash string
 	policyID                          int64
 	policyVersion                     int
+	reportedAVYear                    *int
 }
 
 func checkSource(ctx context.Context, pool *pgxpool.Pool, policy sourcePolicy) error {
@@ -48,16 +50,15 @@ func validateAndAdmit(ctx context.Context, tx pgx.Tx, source string) (validation
 	r := validationResult{source: source}
 	var retrieved, from, until time.Time
 	var sourceURL, terms, coverage, snapshot, status string
-	var year *int
 	var statuses []string
 	var count int
 	err := tx.QueryRow(ctx, `SELECT g.id::text,g.capture_id::text,g.normalized_sha256,g.retrieved_at,g.observed_count,
  p.id,p.version,p.valid_from,p.valid_until,p.source_url,p.terms_evidence||' ['||p.terms_reference||']',
  p.coverage_evidence||' ['||p.coverage_reference||']',p.snapshot_evidence||' ['||p.snapshot_reference||']',
- coalesce(p.status_evidence,''),p.current_statuses,p.effective_av_year
+ coalesce(p.status_evidence,''),p.current_statuses
  FROM vacancy_latest_observations h JOIN vacancy_live_generations g ON g.capture_id=h.capture_id AND g.source_name=h.source_name
  JOIN LATERAL (SELECT * FROM vacancy_source_policy WHERE source_name=h.source_name ORDER BY version DESC LIMIT 1) p ON true
- WHERE h.source_name=$1`, source).Scan(&r.generation, &r.capture, &r.hash, &retrieved, &count, &r.policyID, &r.policyVersion, &from, &until, &sourceURL, &terms, &coverage, &snapshot, &status, &statuses, &year)
+ WHERE h.source_name=$1`, source).Scan(&r.generation, &r.capture, &r.hash, &retrieved, &count, &r.policyID, &r.policyVersion, &from, &until, &sourceURL, &terms, &coverage, &snapshot, &status, &statuses)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, fmt.Errorf("%s: no current normalized capture", source)
 	}
@@ -92,6 +93,12 @@ func validateAndAdmit(ctx context.Context, tx pgx.Tx, source string) (validation
 	if policyDate.After(retrieved) {
 		return r, fmt.Errorf("%s: declared source date is after capture", source)
 	}
+	var existing, current bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_live_validation WHERE generation_id=$1::uuid),
+ EXISTS(SELECT 1 FROM vacancy_current_validation WHERE generation_id=$1::uuid AND normalized_sha256=$2)`, r.generation, r.hash).Scan(&existing, &current)
+	if err != nil || current {
+		return r, err
+	}
 	var normalizedCount int
 	if source == "union_structures_171" {
 		err = tx.QueryRow(ctx, `SELECT count(*) FROM vacancy_live_structures WHERE generation_id=$1::uuid`, r.generation).Scan(&normalizedCount)
@@ -116,22 +123,14 @@ func validateAndAdmit(ctx context.Context, tx pgx.Tx, source string) (validation
 			return r, fmt.Errorf("%s: %d unmapped or missing status meanings in capture", source, unknown)
 		}
 	} else {
-		if year == nil {
-			return r, fmt.Errorf("%s: effective AV year unresolved", source)
-		}
-		var actual int
-		if err = tx.QueryRow(ctx, `SELECT count(*) FROM vacancy_live_assessments WHERE generation_id=$1::uuid AND parcel_year=$2 AND assess_category='AV'`, r.generation, *year).Scan(&actual); err != nil {
+		year, err := latestReportedAVYear(ctx, tx, r.generation)
+		if err != nil {
 			return r, err
 		}
-		if actual == 0 {
-			return r, fmt.Errorf("%s: no AV rows for policy effective year", source)
+		if year == 0 {
+			return r, fmt.Errorf("%s: no usable reported AV year in current retained generation", source)
 		}
-	}
-	var existing, current bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_live_validation WHERE generation_id=$1::uuid),
- EXISTS(SELECT 1 FROM vacancy_current_validation WHERE generation_id=$1::uuid AND normalized_sha256=$2)`, r.generation, r.hash).Scan(&existing, &current)
-	if err != nil || current {
-		return r, err
+		r.reportedAVYear = &year
 	}
 	if existing {
 		if _, err = tx.Exec(ctx, `DELETE FROM vacancy_assessments WHERE structure_generation=$1::uuid OR assessment_generation=$1::uuid`, r.generation); err != nil {
@@ -142,17 +141,42 @@ func validateAndAdmit(ctx context.Context, tx pgx.Tx, source string) (validation
 		}
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO vacancy_live_validation
- (generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,status_evidence,current_statuses,effective_av_year,machine_policy_id)
+ (generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,status_evidence,current_statuses,selected_reported_av_year,machine_policy_id)
  SELECT g.id,g.capture_id,g.source_name,g.normalized_sha256,$2,$3,$4,$5,$6,p.source_as_of,
  CASE WHEN g.source_name='union_structures_171' THEN $7 ELSE NULL END,$8,$9,p.id
  FROM vacancy_live_generations g JOIN vacancy_source_policy p ON p.id=$10 WHERE g.id=$1::uuid
- RETURNING generation_id::text`, r.generation, sourceURL, terms, coverage, fmt.Sprintf("normalized rows and retained complete capture: %d", count), snapshot, status, statuses, year, r.policyID).Scan(&r.generation)
+ RETURNING generation_id::text`, r.generation, sourceURL, terms, coverage, fmt.Sprintf("normalized rows and retained complete capture: %d", count), snapshot, status, statuses, r.reportedAVYear, r.policyID).Scan(&r.generation)
 	if err != nil {
 		return r, fmt.Errorf("%s: capture receipt admission: %w", source, err)
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,policy_id,policy_version,accepted,reason,proof)
- VALUES($1,$2::uuid,$3::uuid,$4,$5,$6,true,'accepted',jsonb_build_object('observed_count',$7::int,'contract_version',$8::int))`, source, r.generation, r.capture, r.hash, r.policyID, r.policyVersion, count, machinePolicyVersion)
+ VALUES($1,$2::uuid,$3::uuid,$4,$5,$6,true,'accepted',jsonb_strip_nulls(jsonb_build_object('observed_count',$7::int,'contract_version',$8::int,'selected_reported_av_year',$9::int)))`, source, r.generation, r.capture, r.hash, r.policyID, r.policyVersion, count, machinePolicyVersion, r.reportedAVYear)
 	return r, err
+}
+
+func latestReportedAVYear(ctx context.Context, tx pgx.Tx, generation string) (int, error) {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT parcel_year,assess_category
+FROM vacancy_live_assessments WHERE generation_id=$1::uuid`, generation)
+	if err != nil {
+		return 0, fmt.Errorf("select reported assessment years: %w", err)
+	}
+	defer rows.Close()
+	var reported []unionconnector.ReportedAssessmentYear
+	for rows.Next() {
+		var row unionconnector.ReportedAssessmentYear
+		if err = rows.Scan(&row.Year, &row.Category); err != nil {
+			return 0, fmt.Errorf("scan reported assessment year: %w", err)
+		}
+		reported = append(reported, row)
+	}
+	if err = rows.Err(); err != nil {
+		return 0, fmt.Errorf("read reported assessment years: %w", err)
+	}
+	year, ok := unionconnector.LatestReportedAppraisalYear(reported)
+	if !ok {
+		return 0, nil
+	}
+	return year, nil
 }
 
 func recordValidationFailure(ctx context.Context, pool *pgxpool.Pool, r validationResult, cause error) error {

@@ -72,17 +72,17 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = refusal.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	future := strings.Replace(string(raw), "current_date,2026 FROM vacancy_test_g", "current_date,9999 FROM vacancy_test_g", 1)
-	if future == string(raw) {
-		t.Fatal("future year fixture not changed")
+	outOfRange := strings.Replace(string(raw), "current_date,2026 FROM vacancy_test_g", "current_date,10000 FROM vacancy_test_g", 1)
+	if outOfRange == string(raw) {
+		t.Fatal("out-of-range year fixture not changed")
 	}
 	refusal, err = pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer refusal.Rollback(ctx)
-	if _, err = refusal.Exec(ctx, future); err == nil || !strings.Contains(err.Error(), "future assessment year cannot be admitted") {
-		t.Fatalf("future year admitted: %v", err)
+	if _, err = refusal.Exec(ctx, outOfRange); err == nil {
+		t.Fatal("out-of-range reported year admitted")
 	}
 	if err = refusal.Rollback(ctx); err != nil {
 		t.Fatal(err)
@@ -279,7 +279,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 			t.Fatalf("%s map: %v", tier, got)
 		}
 	}
-	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "strong_candidate" || got["available"] != true || got["assessment_source_as_of"] == nil || got["structure_source_as_of"] == nil || got["facts"].(map[string]any)["effective_av_year"] != float64(2026) {
+	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "strong_candidate" || got["available"] != true || got["assessment_source_as_of"] == nil || got["structure_source_as_of"] == nil || got["facts"].(map[string]any)["reported_av_year"] != float64(2026) {
 		t.Fatalf("strong detail or provenance: %v", got)
 	}
 	// Neither a fallback OBJECTID nor an earlier multipart building report

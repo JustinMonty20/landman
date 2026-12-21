@@ -209,7 +209,7 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 			t.Fatalf("retained writer manifest %s: %v", manifest, err)
 		}
 		sourceURL = strings.Split(retained.Receipts[0].Request, "?")[0]
-		validation := `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,status_evidence,current_statuses,effective_av_year)
+		validation := `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,status_evidence,current_statuses,selected_reported_av_year)
  VALUES($1::uuid,$2::uuid,$3,$4,$5,'fixture terms reviewed','fixture coverage reviewed','fixture count reviewed','fixture snapshot reviewed',current_date,$6,$7,$8)`
 		var status any
 		var statuses any = []string{}

@@ -383,8 +383,8 @@ func TestHistoricalStatisticsCaptureReplayAndFailures(t *testing.T) {
 	}
 	admitted := make(chan error, 1)
 	go func() {
-		_, e := admission.Exec(bounded, `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,effective_av_year)
- VALUES($1::uuid,$2::uuid,'union_assessed_value_0',$3,$4,'fixture terms reviewed','fixture coverage reviewed','fixture count checked','fixture snapshot reviewed',current_date,2026)`, generation, current, hash, strings.Split(admissionReceipt.Receipts[0].Request, "?")[0])
+		_, e := admission.Exec(bounded, `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,selected_reported_av_year)
+ VALUES($1::uuid,$2::uuid,'union_assessed_value_0',$3,$4,'fixture terms reviewed','fixture coverage reviewed','fixture count checked','fixture snapshot reviewed',current_date,2027)`, generation, current, hash, strings.Split(admissionReceipt.Receipts[0].Request, "?")[0])
 		admitted <- e
 	}()
 	select {
