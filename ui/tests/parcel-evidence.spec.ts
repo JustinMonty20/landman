@@ -11,7 +11,7 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
   return route.continue();
  });
  await page.route('**/api/me', route => route.fulfill({ json: { id: first, email: 'fixture@example.test', name: 'Fixture' } }));
- await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['mapped_acres', 'vacancy_tier', 'dwelling_reported', 'footprint_count', 'footprint_area_sqft', 'building_value', 'soil_septic', 'delinquent_total', 'zoning_district', 'road_distance', 'flood_unknown'] } }));
+ await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['mapped_acres', 'entity_indicator', 'vacancy_tier', 'dwelling_reported', 'footprint_count', 'footprint_area_sqft', 'building_value', 'soil_septic', 'delinquent_total', 'zoning_district', 'road_distance', 'flood_unknown'] } }));
  const requested: string[] = [];
  const externalRequests: string[] = [];
  page.on('request', request => { if (['property.spatialest.com', 'unionnc.devnetwedge.com', 'earth.google.com'].includes(new URL(request.url()).hostname)) externalRequests.push(request.url()); });
@@ -30,7 +30,7 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
   if (url.pathname.endsWith('/zoning')) return route.fulfill({ json: { available: false, freshness: { stale: true, reasons: ['source_unavailable'], source_fetched_at: null, refresh_failed_at: null } } });
   if (url.pathname.endsWith('/roads')) return route.fulfill({ status: 503, body: 'Unavailable' });
   if (url.pathname.endsWith('/flood')) return route.fulfill({ json: { status: 'no_release', release: null, parcel_number: 'FIRST' } });
-  if (url.pathname.match(/\/parcels\/[a-f0-9-]+$/)) return route.fulfill({ json: { location: url.pathname.endsWith(first) ? { type: 'Point', coordinates: [-80.7, 34.89] } : null, parcel: { parcel_number: url.pathname.endsWith(first) ? '00123450' : null, address: 'Fixture Way', mapped_acres: '2.50', vacancy_tier: 'unknown', updated_at: '2026-01-01' }, source: 'union_county_gis', source_parcel_id: 'fixture-id', owner_labels: null, sales: [] } });
+  if (url.pathname.match(/\/parcels\/[a-f0-9-]+$/)) return route.fulfill({ json: { location: url.pathname.endsWith(first) ? { type: 'Point', coordinates: [-80.7, 34.89] } : null, parcel: { parcel_number: url.pathname.endsWith(first) ? '00123450' : null, address: 'Fixture Way', mapped_acres: '2.50', vacancy_tier: 'unknown', updated_at: '2026-01-01' }, source: 'union_county_gis', source_parcel_id: 'fixture-id', owner_labels: url.pathname.endsWith(first) ? { entity_name_indicator: 'matched', matched_suffix: 'LLC' } : null, sales: [] } });
   if (url.pathname === '/api/v1/qualification/map') return route.fulfill({ json: { type: 'FeatureCollection', features: [], generation: null } });
   if (url.pathname === '/api/v1/flood/map') return route.fulfill({ json: { type: 'FeatureCollection', features: [], release: null } });
   return route.abort();
@@ -51,7 +51,19 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
  await moved;
  const panel = page.getByRole('region', { name: 'Parcel evidence' });
  await expect(panel).toContainText('00123450 · Site address: Fixture Way');
- await expect(panel.getByRole('link', { name: 'Open satellite view' })).toHaveCount(0);
+ const land = panel.getByRole('region', { name: 'Land and value' });
+ await expect(land).toContainText('Union County GIS · Updated Jan 1, 2026');
+ await expect(land.getByText('Mapped acreage is not a survey.')).not.toBeVisible();
+ await land.getByText('Source and limits').click();
+ await expect(land.getByText('Mapped acreage is not a survey.')).toBeVisible();
+ const ownership = panel.getByRole('region', { name: 'Ownership and sales' });
+ await expect(ownership).toContainText('Business name signalLLC in owner name');
+ await expect(ownership).toContainText('Name matches do not verify ownership.');
+ await ownership.screenshot({ path: testInfo.outputPath('ownership-evidence.png') });
+ const tax = panel.getByRole('region', { name: 'Tax and foreclosure' });
+ await expect(tax).toContainText('Reported delinquent balanceNot recorded');
+ await expect(tax).not.toContainText('Fetched Date not recorded');
+ await expect(panel.getByRole('link', { name: 'Satellite view' })).toHaveCount(0);
  const screening = panel.getByRole('heading', { name: 'Vacancy screening' }).locator('..');
  await expect(screening).toContainText('No reported dwelling');
  await expect(screening).toContainText('450 sq ft');
@@ -63,21 +75,21 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
  await page.keyboard.press('Enter');
  const sites = panel.getByRole('list', { name: 'External research sites' });
  await expect(sites.getByRole('listitem')).toHaveCount(3);
- await expect(panel).toContainText('County parcel number: 00123450');
- for (const [name, url] of [['Union County property records', 'https://property.spatialest.com/nc/union#/property/00123450'], ['Union County tax records', 'https://unionnc.devnetwedge.com/parcel/view/00123450/2026']] as const) {
+ for (const [name, url] of [['County property record', 'https://property.spatialest.com/nc/union#/property/00123450'], ['County tax record (2026)', 'https://unionnc.devnetwedge.com/parcel/view/00123450/2026']] as const) {
   const link = sites.getByRole('link', { name });
   await expect(link).toHaveAttribute('href', url);
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
  }
- await expect(sites.getByRole('link', { name: 'Open satellite view' })).toHaveAttribute('href', 'https://earth.google.com/web/search/34.89,-80.7');
+ await expect(sites.getByRole('link', { name: 'Satellite view' })).toHaveAttribute('href', 'https://earth.google.com/web/search/34.89,-80.7');
  expect(requested.filter(path => path.startsWith('/api/v1/parcels/') && path.includes(first))).toHaveLength(evidenceRequests);
  expect(externalRequests).toEqual([]);
+ await sites.screenshot({ path: testInfo.outputPath('research-links.png') });
  await page.screenshot({ path: testInfo.outputPath('research-links.png'), fullPage: true });
  for (const [name, url, pattern] of [
-   ['Union County property records', 'https://property.spatialest.com/nc/union#/property/00123450', 'https://property.spatialest.com/**'],
-   ['Union County tax records', 'https://unionnc.devnetwedge.com/parcel/view/00123450/2026', 'https://unionnc.devnetwedge.com/**'],
-   ['Open satellite view', 'https://earth.google.com/web/search/34.89,-80.7', 'https://earth.google.com/**']
+   ['County property record', 'https://property.spatialest.com/nc/union#/property/00123450', 'https://property.spatialest.com/**'],
+   ['County tax record (2026)', 'https://unionnc.devnetwedge.com/parcel/view/00123450/2026', 'https://unionnc.devnetwedge.com/**'],
+   ['Satellite view', 'https://earth.google.com/web/search/34.89,-80.7', 'https://earth.google.com/**']
  ] as const) {
    await page.context().route(pattern, route => route.fulfill({ contentType: 'text/html', body: '<title>County record fixture</title>' }));
    const newTab = page.waitForEvent('popup');
@@ -94,13 +106,12 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
   await expect(canvas).toHaveCSS('cursor', 'pointer', { timeout: 250 });
  }).toPass({ timeout: 5000 });
  await page.mouse.click(center.x, center.y);
- await expect(panel).toContainText('County parcel number: 00123450');
- await expect(sites.getByRole('link', { name: 'Union County property records' })).toHaveAttribute('href', 'https://property.spatialest.com/nc/union#/property/00123450');
- await expect(sites.getByRole('link', { name: 'Open satellite view' })).toHaveAttribute('href', 'https://earth.google.com/web/search/34.89,-80.7');
+ await expect(sites.getByRole('link', { name: 'County property record' })).toHaveAttribute('href', 'https://property.spatialest.com/nc/union#/property/00123450');
+ await expect(sites.getByRole('link', { name: 'Satellite view' })).toHaveAttribute('href', 'https://earth.google.com/web/search/34.89,-80.7');
  expect(requested.filter(path => path.startsWith('/api/v1/parcels/') && path.includes(first))).toHaveLength(evidenceRequests);
  await page.screenshot({ path: testInfo.outputPath('research-map-reselected.png'), fullPage: true });
  await panel.getByRole('tab', { name: 'Evidence', exact: true }).click();
- await expect(panel.getByRole('link', { name: 'Open satellite view' })).toHaveCount(0);
+ await expect(panel.getByRole('link', { name: 'Satellite view' })).toHaveCount(0);
  await expect(panel).toContainText('No published soil assessment');
  await expect(panel).toContainText('Not recorded');
  await expect(panel).toContainText('No FEMA release stored');
@@ -124,13 +135,18 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
  await page.getByRole('button', { name: /SECOND/ }).click();
  await expect(page.getByRole('region', { name: 'Parcel evidence' })).toContainText('Parcel');
  await panel.getByRole('tab', { name: 'Research' }).click();
- await expect(panel).toContainText('County parcel number: Not recorded');
- await expect(panel.getByRole('link', { name: 'Union County property records' })).toHaveCount(0);
- await expect(panel.getByRole('link', { name: 'Union County tax records' })).toHaveCount(0);
- await expect(panel).toContainText('A county parcel number is required');
- await expect(panel.getByRole('link', { name: 'Open satellite view' })).toHaveCount(0);
+ await expect(panel.getByRole('link', { name: 'County property record' })).toHaveCount(0);
+ await expect(panel.getByRole('link', { name: 'County tax record (2026)' })).toHaveCount(0);
+ await expect(panel).toContainText('A parcel number is required to open county links.');
+ await expect(panel.getByRole('link', { name: 'Satellite view' })).toHaveCount(0);
  await expect(panel).not.toContainText('00123450');
  await page.screenshot({ path: testInfo.outputPath('research-missing.png'), fullPage: true });
  await panel.getByRole('tab', { name: 'Evidence', exact: true }).click();
  await expect(panel.getByRole('status').filter({ hasText: 'Parcel location is unavailable.' })).toBeVisible();
+
+ await page.route(`**/api/v1/parcels/${second}`, route => route.abort());
+ await page.goto(`/?parcel=${second}&tab=research`);
+ await expect(panel.getByRole('status').filter({ hasText: 'A parcel number is required to open county links.' })).toBeVisible();
+ await expect(panel.getByRole('link', { name: 'County property record' })).toHaveCount(0);
+ await expect(panel.getByRole('link', { name: 'County tax record (2026)' })).toHaveCount(0);
 });

@@ -490,7 +490,7 @@ return () => { task.abort(); highlight.clear(); };
                     }}><i style:background-color={style.color} aria-hidden="true"></i> {style.label}</button>
                   {/each}
                   {#if floodCategory}<label class="check"><input class="checkbox" type="checkbox" checked={floodContact === 'intersects'} onchange={(event) => { floodContact = event.currentTarget.checked ? 'intersects' : 'area'; resetMatches(); }} />Include boundary-only contacts</label><button class="btn btn-sm" onclick={clearFlood}>Clear flood filter</button>{/if}
-                  <small>Source: FEMA National Flood Hazard Layer. Blank areas can have unknown coverage.</small>
+                  <small>FEMA National Flood Hazard Layer · Blank areas can have unknown coverage.</small>
                   {#if flood?.overview && flood.release}<small>Overview: simplified flood boundaries.</small>{/if}
                   {#if floodError}<p role="status">{floodError}</p>{:else if flood?.release}<small>Archive issue date: {releaseDate(flood.release.issued_at)}</small>{:else if flood}<p role="status">No FEMA release is stored.</p>{/if}
                 </div>
@@ -504,8 +504,7 @@ return () => { task.abort(); highlight.clear(); };
                         <li><span class="zoning-swatch" style:background-color={zoningColor} aria-hidden="true"></span> Zoning area</li>
                         <li><span class="jurisdiction-swatch" style:border-color={jurisdictionColor} aria-hidden="true"></span> Municipality or ETJ boundary</li>
                       </ul>
-                      <small>ETJ: extraterritorial jurisdiction. It is outside municipal limits.</small>
-                      <small>Select a named boundary to filter parcels.</small>
+                      <small>ETJ: extraterritorial jurisdiction (outside municipal limits).</small>
                       <div class="jurisdiction-choices" role="group" aria-label="Jurisdiction parcel filters">
                         {#each jurisdictionChoices as choice (choice.key)}
                           <button class="btn btn-sm legend-item" aria-pressed={jurisdiction === choice.key} onclick={() => selectJurisdiction(choice.key)}>{choice.label}</button>
@@ -530,7 +529,7 @@ return () => { task.abort(); highlight.clear(); };
                                 </li>
                               {/each}
                             </ul>
-                            <p>Check the local zoning ordinance for permitted uses and building limits. If there is a case reference, use it to check for site-specific conditions.</p>
+                            <p>Check the ordinance and any case reference for permitted uses and limits.</p>
                           {/if}
                         </div>
                       {/if}
@@ -564,7 +563,7 @@ return () => { task.abort(); highlight.clear(); };
             {#if selectedEvidence}
 <section class="evidence-highlight" aria-label="Selected map evidence">
 <p role="status">{selectedEvidence.selection.description} · {selectedEvidence.status === 'loading' ? 'Loading geometry…' : selectedEvidence.status === 'ready' ? 'Highlighted on map.' : selectedEvidence.message}</p>
-{#if selectedEvidence.status === 'ready'}<p><span class="evidence-source-key">Violet: source geometry.</span> {#if selectedEvidence.selection.kind !== 'roads'}<span class="evidence-overlap-key">Green: parcel overlap.</span>{/if} Amber: selected parcel boundary. Use map zoom to inspect surrounding geometry.</p>{/if}
+{#if selectedEvidence.status === 'ready'}<p><span class="evidence-source-key">Violet: source geometry.</span> {#if selectedEvidence.selection.kind !== 'roads'}<span class="evidence-overlap-key">Green: parcel overlap.</span>{/if} Amber: selected parcel boundary.</p>{/if}
 <button class="btn btn-sm preset-outlined-surface-300-700" onclick={() => highlight.clear()}>Clear evidence highlight</button>
 </section>
 {/if}
@@ -585,22 +584,17 @@ return () => { task.abort(); highlight.clear(); };
               <div class="research-content">
                 <ul aria-label="External research sites" class="research-sites">
                   {#if currentResearch?.parcelNumber}
-                    <li><a href={'https://property.spatialest.com/nc/union#/property/' + encodeURIComponent(currentResearch.parcelNumber)} target="_blank" rel="noopener noreferrer">Union County property records</a> · Open the selected parcel’s county property record.</li>
-                  {:else}
-                    <li>Union County property records · A county parcel number is required to open the property record.</li>
-                  {/if}
-                  {#if currentResearch?.parcelNumber}
-                    <li><a href={'https://unionnc.devnetwedge.com/parcel/view/' + encodeURIComponent(currentResearch.parcelNumber) + '/2026'} target="_blank" rel="noopener noreferrer">Union County tax records</a> · Open the selected parcel’s 2026 tax record and payment information.</li>
-                  {:else}
-                    <li>Union County tax records · A county parcel number is required to open the tax record.</li>
+                    <li><a href={'https://property.spatialest.com/nc/union#/property/' + encodeURIComponent(currentResearch.parcelNumber)} target="_blank" rel="noopener noreferrer">County property record</a></li>
+                    <li><a href={'https://unionnc.devnetwedge.com/parcel/view/' + encodeURIComponent(currentResearch.parcelNumber) + '/2026'} target="_blank" rel="noopener noreferrer">County tax record (2026)</a></li>
                   {/if}
                   {#if currentResearch?.coordinates && currentResearch.coordinates.every(Number.isFinite)}
-                    <li><a href={'https://earth.google.com/web/search/' + currentResearch.coordinates[1] + ',' + currentResearch.coordinates[0]} target="_blank" rel="noopener noreferrer">Open satellite view</a> · Google Earth at a point inside the stored parcel. Imagery does not show boundaries or guarantee currency.</li>
+                    <li><a href={'https://earth.google.com/web/search/' + currentResearch.coordinates[1] + ',' + currentResearch.coordinates[0]} target="_blank" rel="noopener noreferrer">Satellite view</a> · Imagery can be out of date and does not show parcel boundaries.</li>
                   {/if}
                 </ul>
-                <p>County parcel number: {currentResearch ? currentResearch.parcelNumber || 'Not recorded' : 'Loading…'}. Both county links open this parcel directly. The tax link opens the 2026 record. An unavailable lookup does not mean the county has no record.</p>
+                {#if !currentResearch}<p role="status">Loading parcel details…</p>
+                {:else if !currentResearch.parcelNumber}<p role="status">A parcel number is required to open county links.</p>{/if}
                 {#key parcelID}
-                  {#if evidenceTab==='research' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceAvailable={!!currentResearch?.parcelNumber}/>{/if}
+                  {#if evidenceTab==='research' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceAvailable={!!currentResearch?.parcelNumber} excluded={favorite.excluded}/>{/if}
                 {/key}
               </div>
               </Tabs.Content>

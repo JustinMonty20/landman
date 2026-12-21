@@ -43,11 +43,11 @@ for(const finish of ['older-first','poll-first'] as const){
    const s=snapshots(max).filter(x=>!query.has('before')||x.id<Number(query.get('before')));
    await r.fulfill({json:{settings:{enabled:false,interval_minutes:null,next_due:null,revision:1,reviewed_change_id:0,spatialest_paused:false,devnet_paused:false,spatialest_last_success_at:null,devnet_last_success_at:null},operation:{id:'fixture',status:reads===1?'running':'complete',trigger:'manual',created_at:stamp},attempts:[],changes:c.slice(0,5),next_change:c.length>5?c[4].id:0,snapshots:s.slice(0,5),next_snapshot:s.length>5?s[4].id:0,latest_change_id:max,unreviewed_changes:max}});
   });
-  if(surface==='global'){await page.goto('/tasks');await page.getByRole('link',{name:'Open parcel Research'}).click()}else await page.goto(`/?parcel=${parcel}&tab=research`);
+  if(surface==='global'){await page.goto('/tasks');await page.getByRole('link',{name:'Open Research'}).click()}else await page.goto(`/?parcel=${parcel}&tab=research`);
   const panel=page.getByRole('region',{name:'Private property records'});
 
   const older=panel.getByRole('button',{name:olderName});
-  const rows=kind==='changes'?panel.locator('ul.changes li'):page.locator('.record-panel > details');
+  const rows=kind==='changes'?panel.locator('ul.changes li'):panel.locator('details').filter({has:page.locator('summary').filter({hasText:/ · Saved /})});
   await expect(rows).toHaveCount(5);
   if(start==='poll-first')await expect.poll(()=>!!releasePoll,{timeout:7000}).toBe(true);
   await older.click();

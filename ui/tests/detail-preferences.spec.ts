@@ -26,7 +26,7 @@ async function mockEvidence(page: Page, stored: string[], mapRelease = 'current-
     if (path === '/api/v1/parcels/map') return route.fulfill({ json: { features: [], match_count: 2, source_stamp: 'fixture' } });
     if (path.endsWith('/vacancy')) return route.fulfill({ json: { available: true, tier: 'review', dwelling_reported: false, footprint_count: 1, footprint_area_sqft: 450, facts: { building_value: 12500 } } });
     if (path.endsWith('/soil')) return route.fulfill({ json: { available: true, total_acres: 2.5, calculated_at: '2026-01-31', uses: [{ use: 'conventional-septic', rated: [{ rating: 'Very limited', area: { acres: 1.5 } }, { rating: 'Somewhat limited', area: { acres: 0.004 } }], unrated: { acres: 0 }, uncovered: { acres: 1 }, ambiguous: { acres: 0 }, next_step: 'Confirm with county health department', map_units: [{ map_unit_key: '1001', interpretation: { fetched_at: '2026-01-30', revision: { survey_saved_on: '2024-05-02' }, components: [{ name: 'Cecil', reason_name: 'Depth to rock', reason: 'Shallow bedrock' }] } }] }, { use: 'dwelling-with-basement', rated: [{ rating: 'Not limited', area: { acres: 2 } }], unrated: { acres: 0 }, uncovered: { acres: 0.5 }, ambiguous: { acres: 0 }, next_step: 'Confirm site' }], freshness: { stale: true, reasons: ['source_age'], refresh_failed_at: '2026-02-01' } } });
-    if (path.endsWith('/zoning')) return route.fulfill({ json: { available: true, unmapped_acres: 0.004, zones: [{ jurisdiction: 'Weddington', district_code: 'R-40', description: 'Residential', case_reference: 'CZ-12', area: { acres: 0.004 } }], jurisdictions: [{ name: 'Weddington' }], freshness: { stale: false, reasons: [], source_fetched_at: '2026-02-01', refresh_failed_at: null } } });
+    if (path.endsWith('/zoning')) return route.fulfill({ json: { available: true, unmapped_acres: path.includes(second) ? 0 : 0.004, zones: [{ jurisdiction: 'Weddington', district_code: 'R-40', description: 'Residential', case_reference: 'CZ-12', area: { acres: 0.004 } }], jurisdictions: [{ name: 'Weddington' }], freshness: { stale: false, reasons: [], source_fetched_at: '2026-02-01', refresh_failed_at: null } } });
 if (path.endsWith('/roads')) return route.fulfill({ json: { available: true, state: 'nearby', distance_feet: 12, ties: [{ name: 'Oak Lane', status: 'private' }, { name: 'Pine Lane', status: 'public' }], freshness: { stale: false, reasons: [], source_fetched_at: '2026-02-01', refresh_failed_at: null } } });
 if (path.endsWith('/flood')) return route.fulfill({ json: { status: 'available', release: { id: 'old-release', issued_at: '2024-01-01', observed_at: '2024-01-01' }, acres: { parcel: 2.5, unknown: 0.004, floodway: 0 }, zones: [{ code: 'AE', subtype: 'sfha', sfha: 'T', acres: 0.004 }], panels: [{ number: '37179C', effective_date: '2024-04-01' }] } });
 if (path.endsWith('/tax')) return route.fulfill({ json: { bills: [{ year: 2025, total_taxes: '0.00', fetched_at: '2026-02-03' }], delinquent_balances: [{ year: 2024, balance_due: '69.12', fetched_at: '2026-02-03' }], reported_delinquent_total: '69.12', pipeline: [], foreclosure_cases: [{ case_number: '25-CV-4', status: 'open', sale_on: '2026-03-01', fetched_at: '2026-02-03' }], note: 'Not a payoff quote.' } });
@@ -55,18 +55,18 @@ test('saved compact groups persist across parcels and reload, including empty se
   await expect(panel).toContainText('Parcel');
   await expect(panel).toContainText('FIRST');
 await panel.getByRole('tab', { name: 'Research' }).click();
-await expect(panel.getByRole('link', { name: 'Open satellite view' })).toHaveAttribute('href', 'https://earth.google.com/web/search/34.99,-80.55');
+await expect(panel.getByRole('link', { name: 'Satellite view' })).toHaveAttribute('href', 'https://earth.google.com/web/search/34.99,-80.55');
 await panel.getByRole('tab', { name: 'Evidence', exact: true }).click();
   await expect(panel.getByRole('region', { name: 'Soil screening' })).toContainText('Very limited: 1.50 acres');
 await expect(panel.getByRole('region', { name: 'Soil screening' })).toContainText('Somewhat limited: <0.01 acres');
-await expect(panel.getByText('Stale soil evidence', { exact: false })).toHaveCount(1);
+await expect(panel.getByText('Soil data is out of date.', { exact: false })).toHaveCount(1);
   await expect(panel.getByRole('region', { name: 'Soil screening' })).not.toContainText('Dwelling with basement rating');
   expect(requests.filter(path => path.endsWith('/soil'))).toHaveLength(1);
   expect(requests.filter(path => path.endsWith('/tax'))).toHaveLength(0);
   expect(requests.filter(path => path.includes('/parcel-owner/'))).toHaveLength(0);
   await panel.getByRole('button', { name: 'Choose detail fields' }).click();
   await panel.getByRole('checkbox', { name: 'Owner name' }).check();
-await panel.getByRole('checkbox', { name: 'Owner mailing address' }).check();
+await panel.getByRole('checkbox', { name: 'County mailing address' }).check();
 await panel.getByRole('checkbox', { name: 'Parcel land value' }).check();
   await panel.getByRole('button', { name: 'Save details' }).click();
   await expect(panel.getByRole('region', { name: 'Soil screening' })).toContainText('Very limited: 1.50 acres');
@@ -76,7 +76,7 @@ await expect(panel.getByRole('region', { name: 'Ownership and sales' })).toConta
 await expect(panel.getByRole('region', { name: 'Land and value' })).toContainText('$123,000.00');
   await panel.getByRole('button', { name: 'Choose detail fields' }).click();
   await panel.getByRole('checkbox', { name: 'Septic field rating' }).uncheck();
-  await panel.getByRole('checkbox', { name: 'Reported delinquent total' }).check();
+  await panel.getByRole('checkbox', { name: 'Reported delinquent balance' }).check();
   await panel.getByRole('button', { name: 'Save details' }).click();
   await expect(panel.getByText('Detail fields saved.')).toBeVisible();
   await expect(panel.getByRole('region', { name: 'Tax and foreclosure' })).toBeVisible();
@@ -98,9 +98,9 @@ await expect(panel.getByRole('region', { name: 'Land and value' })).toContainTex
   await expect(panel.getByRole('checkbox', { name: 'Owner name' })).toBeChecked();
   await page.screenshot({ path: testInfo.outputPath('individual-field-picker.png') });
   await panel.getByRole('checkbox', { name: 'Mapped acreage', exact: true }).uncheck();
-  await panel.getByRole('checkbox', { name: 'Reported delinquent total' }).uncheck();
+  await panel.getByRole('checkbox', { name: 'Reported delinquent balance' }).uncheck();
   await panel.getByRole('checkbox', { name: 'Owner name' }).uncheck();
-await panel.getByRole('checkbox', { name: 'Owner mailing address' }).uncheck();
+await panel.getByRole('checkbox', { name: 'County mailing address' }).uncheck();
 await panel.getByRole('checkbox', { name: 'Parcel land value' }).uncheck();
   await panel.getByRole('button', { name: 'Save details' }).click();
   await expect(panel).toContainText('FIRST');
@@ -122,21 +122,21 @@ test('selected evidence shows source details and compares flood releases', async
   const panel = await selectFirstParcel(page);
   await expect(panel.getByRole('region', { name: 'Land and value' })).toContainText('<0.01 acres');
   await panel.getByRole('button', { name: 'Choose detail fields' }).click();
-  for (const field of ['Parcel improvement value', 'Parcel assessed value', 'Sales history', 'Reported delinquent total', 'Tax bills', 'Foreclosure records', 'Septic field rating', 'Zoning district', 'Jurisdiction', 'Unmapped acreage', 'Nearest road name', 'Road status', 'Unknown coverage acreage', 'Mapped flood zones']) {
+  for (const field of ['Parcel improvement value', 'Parcel assessed value', 'Sales history', 'Reported delinquent balance', 'Tax bills', 'Foreclosure records', 'Septic field rating', 'Zoning district', 'Jurisdiction', 'Unmapped acreage', 'Nearest road name', 'Road status', 'Unknown coverage acreage', 'Mapped flood zones']) {
     await panel.getByRole('checkbox', { name: field, exact: true }).check();
   }
   await panel.getByRole('button', { name: 'Save details' }).click();
   await expect(panel.getByRole('region', { name: 'Land and value' })).toContainText('$0.00');
   await expect(panel.getByRole('region', { name: 'Land and value' })).toContainText('Not recorded');
   await expect(panel.getByRole('region', { name: 'Ownership and sales' })).toContainText('2025-06-12');
-  await expect(panel.getByRole('region', { name: 'Tax and foreclosure' })).toContainText('absent years do not prove payment');
-  await expect(panel.getByRole('region', { name: 'Tax and foreclosure' })).toContainText('1 stored feed records');
+  await expect(panel.getByRole('region', { name: 'Tax and foreclosure' })).toContainText('Not a payoff quote');
+  await expect(panel.getByRole('region', { name: 'Tax and foreclosure' })).toContainText('1 record · Confirm status with the county');
   await expect(panel.getByRole('region', { name: 'Zoning' })).toContainText('Residential');
   await expect(panel.getByRole('region', { name: 'Zoning' })).toContainText('<0.01');
   await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).toContainText('Refresh map to compare releases');
   await expect(panel).not.toContainText('AE sfha');
   await expect(panel).not.toContainText('FEMA archive 2024');
-  await panel.getByText('Measured geometry, limits and next site check').click();
+  await panel.getByText('Soil sources and next checks').click();
   await expect(panel).toContainText('Shallow bedrock');
   await panel.getByText('Stored sale records (1)').click();
   await panel.getByText('Case and pipeline details').click();
@@ -148,6 +148,14 @@ test('selected evidence shows source details and compares flood releases', async
   await expect(panel).toContainText('FEMA archive 2024-01-01');
   await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).toContainText('<0.01 acres');
   await page.screenshot({ path: testInfo.outputPath('matching-flood-release.png'), fullPage: true });
+});
+
+test('selected zoning acreage shows a known zero', async ({ page }) => {
+  await mockEvidence(page, ['zoning_unmapped']);
+  await page.goto(`/?parcel=${second}`);
+  const zoning = page.getByRole('region', { name: 'Zoning', exact: true });
+  await expect(zoning).toContainText('Zoning coverage gap0.00 acres');
+  await expect(zoning.getByText('Zoning district', { exact: true })).toHaveCount(0);
 });
 
 test('individual detail fields do not display unselected evidence', async ({ page }, testInfo) => {
@@ -180,15 +188,15 @@ test('individual detail fields do not display unselected evidence', async ({ pag
   await expect(panel.getByRole('region', { name: 'Zoning' })).toContainText('R-40');
   await expect(panel.getByRole('region', { name: 'Zoning' })).not.toContainText('Jurisdiction');
   await only('Nearest road name');
-  await panel.getByText('Road status, ties and source').click();
+  await panel.getByText('Road status and source').click();
   await expect(panel.getByRole('region', { name: 'Mapped roads' })).toContainText('Oak Lane');
   await expect(panel.getByRole('region', { name: 'Mapped roads' })).not.toContainText('private');
   await only('Road status');
-  await panel.getByText('Road status, ties and source').click();
+  await panel.getByText('Road status and source').click();
   await expect(panel.getByRole('region', { name: 'Mapped roads' })).toContainText('private');
   await expect(panel.getByRole('region', { name: 'Mapped roads' })).not.toContainText('Oak Lane');
   await only('Mapped flood zones');
-  await panel.getByText('FEMA source and zero-area checks').click();
+  await panel.getByText('FEMA source and panels').click();
   await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).toContainText('AE sfha');
   await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).not.toContainText('Coverage gap');
   await expect(panel.getByRole('region', { name: 'FEMA flood mapping' })).not.toContainText('Floodway');

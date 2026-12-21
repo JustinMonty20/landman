@@ -18,12 +18,11 @@ await page.route('**/api/v1/parcels/map?*', route => route.fulfill({ json: { mod
 test('filter sections expose data-specific controls and bounded soil choices', async ({ page }) => {
   const panel = page.getByRole('complementary', { name: 'Parcel filters' });
   await expect(panel.getByText(/mock|preview/i)).toHaveCount(0);
-  await expect(panel.getByText('Choose filters to narrow county parcels.')).toBeVisible();
+  await expect(panel.getByText('Choose filters to narrow county parcels.')).toHaveCount(0);
   for (const name of ['Owner', 'Soil', 'Tax', 'Parcel']) {
     await expect(panel.getByRole('button', { name: `${name} filters`, exact: true })).toBeVisible();
   }
-  await expect(panel.getByRole('checkbox', { name: 'Out-of-state mailing' })).toBeEnabled();
-  await expect(panel.getByText('Owner mailing address is outside North Carolina.')).toBeVisible();
+  await expect(panel.getByRole('checkbox', { name: 'Mailing address outside NC' })).toBeEnabled();
   await panel.getByRole('button', { name: 'Soil filters', exact: true }).click();
   await expect(panel.getByRole('combobox', { name: 'Soil type', exact: true })).toBeEnabled();
   await expect(panel.getByRole('option', { name: 'Any soil unit' })).toHaveCount(1);
@@ -65,25 +64,25 @@ test('filter counts and removal controls update with parcel requests', async ({ 
   const dataRequests: string[] = [];
   page.on('request', (request) => { if (request.url().includes('/api/')) dataRequests.push(request.url()); });
   const panel = page.getByRole('complementary', { name: 'Parcel filters' });
-  await panel.getByRole('checkbox', { name: 'Entity-name signal' }).check();
-  await panel.getByRole('checkbox', { name: 'Out-of-state mailing' }).check();
+  await panel.getByRole('checkbox', { name: 'Business suffix in owner name' }).check();
+  await panel.getByRole('checkbox', { name: 'Mailing address outside NC' }).check();
   await panel.getByRole('checkbox', { name: 'Reported delinquent taxes' }).check();
   await expect(panel.getByRole('button', { name: 'Owner filters', exact: true })).toContainText('2');
   await expect(panel.getByRole('button', { name: 'Tax filters', exact: true })).toContainText('1');
   await expect(panel.getByText('3 filters selected', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Owner filters', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await expect(panel.getByRole('checkbox', { name: 'Out-of-state mailing' })).not.toBeVisible();
+  await expect(panel.getByRole('checkbox', { name: 'Mailing address outside NC' })).not.toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(panel.getByRole('checkbox', { name: 'Out-of-state mailing' })).toBeChecked();
-  await panel.getByRole('button', { name: 'Remove Entity-name signal', exact: true }).click();
-  await expect(panel.getByRole('checkbox', { name: 'Entity-name signal' })).not.toBeChecked();
-  await expect(panel.getByRole('checkbox', { name: 'Out-of-state mailing' })).toBeChecked();
-  await expect(panel.getByRole('button', { name: 'Remove Out-of-state mailing', exact: true })).toBeFocused();
+  await expect(panel.getByRole('checkbox', { name: 'Mailing address outside NC' })).toBeChecked();
+  await panel.getByRole('button', { name: 'Remove Business suffix in owner name', exact: true }).click();
+  await expect(panel.getByRole('checkbox', { name: 'Business suffix in owner name' })).not.toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Mailing address outside NC' })).toBeChecked();
+  await expect(panel.getByRole('button', { name: 'Remove Mailing address outside NC', exact: true })).toBeFocused();
   await expect(panel.getByText('2 filters selected', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Clear all', exact: true }).click();
   await expect(panel.getByText('0 filters selected', { exact: true })).toBeVisible();
-  await expect(panel.getByRole('checkbox', { name: 'Out-of-state mailing' })).not.toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Mailing address outside NC' })).not.toBeChecked();
   await expect(panel.getByRole('checkbox', { name: 'Reported delinquent taxes' })).not.toBeChecked();
   await expect(page.getByRole('heading', { name: 'Matching parcels' })).toBeVisible();
   expect(dataRequests.some(path => path.includes('/api/v1/parcels?'))).toBe(true);

@@ -10,10 +10,10 @@ const page:{items:Card[];next:string}=await res.json();items=more?[...items,...p
 onMount(()=>{void load()});
 </script>
 <section aria-label="Property record checks" class="checks">
-<h2>Scheduled property record checks</h2><p>Only enabled schedules appear here. Fetch records and manage optional checks beside the source links in a favorite parcel’s Research tab. Personal follow-ups are separate.</p>
+<h2>Scheduled record checks</h2>
 {#if error}<p role="alert">{error}</p>{/if}
 <button class="btn preset-outlined-surface-300-700" disabled={loading} onclick={()=>load()}>Reload scheduled checks</button>
-{#if !loading && items.length===0 && !error}<p>No scheduled property checks. Open a favorite parcel’s Research tab to set an optional interval.</p>{/if}
+{#if !loading && items.length===0 && !error}<p>No scheduled checks. Set one in a favorite parcel’s Research tab.</p>{/if}
 <ul>{#each items as item (item.parcel_id)}<li><RecordCheckRow check={item} ondisabled={()=>items=items.filter(card=>card.parcel_id!==item.parcel_id)} /></li>{/each}</ul>
 {#if next}<button class="btn preset-outlined-surface-300-700" disabled={loading} onclick={()=>load(true)}>More property record checks</button>{/if}
 </section>

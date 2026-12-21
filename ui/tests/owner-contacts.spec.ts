@@ -39,7 +39,7 @@ async function postPerson(page:Page,popup:Locator){
  const response=page.waitForResponse(res=>res.url().endsWith(`/favorites/${parcel}/contacts`) && res.request().method()==='POST');
  await popup.getByRole('button',{name:'Search person (paid)'}).click();expect((await response).status()).toBe(200);
 }
-async function openPopup(page:Page){await page.goto(`/leads/owner?parcel=${parcel}`);const popup=page.locator('.owner-details');await expect(popup.getByRole('heading',{name:'Owner details'})).toBeVisible();await expect(popup.getByRole('heading',{name:'Separate person search'})).toBeVisible();return {popup}}
+async function openPopup(page:Page){await page.goto(`/leads/owner?parcel=${parcel}`);const popup=page.locator('.owner-details');await expect(popup.getByRole('heading',{name:'Owner details'})).toBeVisible();await expect(popup.getByRole('heading',{name:'Person search'})).toBeVisible();return {popup}}
 async function bounds(page:Page){await expect.poll(()=>page.locator('.owner-details').evaluate(el=>{const r=el.getBoundingClientRect();return r.x>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth&&Array.from(el.querySelectorAll('input,select,button,.candidate')).every(child=>{const c=child.getBoundingClientRect();return !c.width || c.left>=r.left+8&&c.right<=r.right-8})})).toBe(true)}
 test('card menu owns navigation and saved contacts hover remains read-only',async ({page},info)=>{
  await page.emulateMedia({reducedMotion:'reduce'});const api=await fixture(page);

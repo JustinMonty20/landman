@@ -74,7 +74,7 @@ async function save(){if(busy || conflict || capacity.remaining<0 || !message.tr
  const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
  if(!res.ok){if(res.status===409 && editing){conflict=true;currentTask=null;throw Error('Task changed in another tab. Refresh the task, review its current version, then retry your draft.');}throw Error(`Task not saved (${res.status}).`);}
  const createdParcel=editing?null:savingParcel;
- reset();notice='Task saved. EventBridge scheduling is stubbed; no SMS will be sent.';
+ reset();notice='Task saved.';
  if(createdParcel)oncreated?.(createdParcel);
  await load();
  }catch(e){error=String(e)}finally{busy=false}
@@ -86,15 +86,15 @@ async function clearAll(){
 if(confirmClear===null || clearing)return;
 clearing=true;error='';
 try {const res=await fetch(`${path}/clear`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(confirmClear)});
-if(!res.ok)throw Error(res.status===409?'Task count changed. Review the current tasks and confirm again.':`Clear failed (${res.status}).`);
-const data:{canceled:number}=await res.json();confirmClear=null;notice=`Cleared ${data.canceled} open tasks on this parcel. Pending reminders canceled; completed tasks unchanged.`;await load();
+if(!res.ok)throw Error(res.status===409?'The task list changed. Review it and confirm again.':`Clear failed (${res.status}).`);
+const data:{canceled:number}=await res.json();confirmClear=null;notice=`Canceled ${data.canceled} ${data.canceled===1?'task':'tasks'}.`;await load();
 }catch(e){const failure=String(e);await load();error=failure}finally{clearing=false}
 }
 async function action(t:Task,kind:'complete'|'cancel'|'stub'){
  busy=true;error='';notice='';
  try{const res=await fetch(`/api/me/parcels/${t.parcel_id}/tasks/${t.id}/${kind}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:t.revision})});
  if(!res.ok)throw Error(res.status===409?'Task or reminder changed. Reload before retrying.':`Action failed (${res.status}).`);
- if(kind==='cancel')confirmClear=null;notice=kind==='stub'?'SMS simulation recorded in API log. Nothing was sent.':kind==='complete'?'Task completed. This did not send SMS.':'Task cleared. Pending reminder canceled; no SMS was sent.';await load();
+ if(kind==='cancel')confirmClear=null;notice=kind==='stub'?'SMS test complete. No text sent.':kind==='complete'?'Task completed.':'Task canceled.';await load();
  }catch(e){error=String(e)}finally{busy=false}
 }
 onMount(()=>{
@@ -108,14 +108,14 @@ onMount(()=>{
 $effect(()=>{if(refresh>0)void load()});
 </script>
 <section class="tasks" aria-label={parcel?'Parcel follow-up tasks':'Follow-up task queue'}>
- <header><h2>{parcel?'Follow-up tasks':'Upcoming and overdue follow-ups'}</h2><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()} disabled={loading || busy}>Reload tasks</button></header>
- {#if parcel && items.length>0}<button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void prepareClear()} disabled={busy || loading || clearing}>Clear all tasks…</button>{/if}
-{#if confirmClear!==null}<div role="group" aria-label="Confirm clear all tasks"><p>Cancel {confirmClear.count} open tasks on this parcel and their pending reminders? Completed tasks stay completed. If tasks change after confirmation, this action fails and asks you to review again.</p><button type="button" class="btn btn-sm preset-filled-primary-500" onclick={()=>void clearAll()} disabled={clearing || confirmClear.count===0}>Confirm clear all</button><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>confirmClear=null}>Keep tasks</button></div>{/if}
-<p class="stub-note">These personal follow-ups are separate from property record checks. Clearing tasks does not turn off record checks. Follow-up EventBridge scheduling and SMS are stubbed in the API. No SMS is sent. “Simulate SMS” records a result without completing a follow-up.</p>
+ <header><h2>{parcel?'Follow-up tasks':'Personal follow-ups'}</h2><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()} disabled={loading || busy}>Reload tasks</button></header>
+ {#if parcel && items.length>0}<button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void prepareClear()} disabled={busy || loading || clearing}>Cancel open tasks…</button>{/if}
+{#if confirmClear!==null}<div role="group" aria-label="Confirm task cancellation"><p>Cancel {confirmClear.count} open {confirmClear.count===1?'task':'tasks'} and any pending reminders on this parcel? Completed tasks and record checks stay as they are.</p><button type="button" class="btn btn-sm preset-filled-primary-500" onclick={()=>void clearAll()} disabled={clearing || confirmClear.count===0}>Confirm cancellation</button><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>confirmClear=null}>Keep tasks</button></div>{/if}
  {#if parcel && editable}
  <form onsubmit={(e)=>{e.preventDefault();void save()}}>
- <label>Message (single SMS segment)<textarea class="textarea" aria-label="Follow-up message" bind:value={message} oninput={()=>{if(!editing)createID=''}} required disabled={busy}></textarea></label>
- {#if capacity.remaining<0}<p role="alert">Message is too long for one SMS. Shorten it to save.</p>{:else}<span>{capacity.remaining} characters remaining</span>{/if}
+ <p class="stub-note">SMS reminders are not sent.</p>
+ <label>Task message<textarea class="textarea" aria-label="Follow-up message" bind:value={message} oninput={()=>{if(!editing)createID=''}} required disabled={busy}></textarea></label>
+ {#if capacity.remaining<0}<p role="alert">Shorten the message to save this task.</p>{:else}<span>{capacity.remaining} characters remaining</span>{/if}
  <div class="due-fields">
  <div class="due-field"><span>Due date</span>
  <DatePicker min={parseDate(today)} value={selectedDate} onValueChange={({valueAsString})=>{dueDate=valueAsString[0] ?? '';offset='';createID=''}} disabled={busy} format={(date)=>date.toString()} parse={(text)=>{try{return parseDate(text)}catch{return undefined}}} positioning={{placement:'bottom-end',gutter:6,flip:true,slide:true,overflowPadding:8,strategy:'fixed'}}>
@@ -142,23 +142,27 @@ $effect(()=>{if(refresh>0)void load()});
  {#if candidates.length>0}<label>Time zone offset ({timezone})<select class="select" bind:value={offset} onchange={()=>{createID=''}} required disabled={busy}>
  <option value="" disabled>Select an offset</option>{#each candidates as candidate}<option value={candidate.due_at} disabled={Date.parse(candidate.due_at)<=now}>{candidate.label}</option>{/each}</select></label>{/if}
  {#if conflict}<p role="status">Your draft is preserved. Refresh the task to inspect its current version before retrying.</p><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void refreshEditing()} disabled={busy}>Refresh task for retry</button>{/if}
- {#if currentTask}<p role="status">Current task (version {currentTask.schedule_version}): {currentTask.message} · {display(currentTask)}. Review this against your draft before saving.</p>{/if}
- <div class="buttons"><button type="submit" class="btn btn-sm preset-filled-primary-500" disabled={busy || conflict || capacity.remaining<0 || !futureOffset || !message.trim()}>{editing?'Save new schedule version':'Create task'}</button>{#if editing}<button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={reset}>Stop editing</button>{/if}</div>
+ {#if currentTask}<p role="status">Current saved task: {currentTask.message} · {display(currentTask)}. Review this against your draft before saving.</p>{/if}
+ <div class="buttons"><button type="submit" class="btn btn-sm preset-filled-primary-500" disabled={busy || conflict || capacity.remaining<0 || !futureOffset || !message.trim()}>{editing?'Save changes':'Create task'}</button>{#if editing}<button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={reset}>Stop editing</button>{/if}</div>
  </form>{/if}
  {#if notice}<p role="status">{notice}</p>{/if}{#if error}<p role="alert">{error}</p>{/if}
- {#if loading && items.length===0}<p role="status">Loading tasks…</p>{/if}
+ {#if loading && items.length===0}<p role="status">Loading tasks…</p>
+ {:else if !error && items.length===0 && !parcel}<p>No open follow-ups. Open a parcel to add one.</p>{/if}
  {#snippet taskRow(t:Task)}<li>
-  {#if !parcel}<a href={`/?parcel=${t.parcel_id}&tab=tasks`}>Parcel {t.parcel_number || t.parcel_id}</a>{/if}
-  <p class="message">{t.message}</p><p><strong>{Date.parse(t.due_at)<now?'Overdue':'Upcoming'}</strong> · {display(t)} ({t.timezone}) · version {t.schedule_version}</p>
-  <p>SMS: {t.reminder_state==='stubbed'?'simulated, not sent':t.reminder_state==='queued'?'queued, not sent':t.reminder_state==='missed'?'missed, not sent':'canceled, not sent'}</p>
+  {#if !parcel}<a href={`/?parcel=${t.parcel_id}&tab=tasks`}>Open parcel{t.parcel_number ? ` ${t.parcel_number}` : ''}</a>{/if}
+  <p class="message">{t.message}</p><p>{#if parcel}<strong>{Date.parse(t.due_at)<now?'Overdue':'Upcoming'}</strong> · {/if}{display(t)} ({t.timezone})</p>
   <div class="buttons">{#if parcel && editable}<button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>edit(t)} disabled={busy}>Edit / snooze</button>{/if}
   <button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void action(t,'complete')} disabled={busy}>Complete task</button>
-  <button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void action(t,'cancel')} disabled={busy}>Clear task</button>
-  {#if editable && Date.parse(t.due_at)<=now && t.reminder_state==='queued'}<button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void action(t,'stub')} disabled={busy}>Simulate SMS (not sent)</button>{/if}</div>
+  <button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void action(t,'cancel')} disabled={busy}>Cancel task</button>
+  {#if import.meta.env.DEV && editable && Date.parse(t.due_at)<=now && t.reminder_state==='queued'}
+    <details><summary>Developer tools</summary><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void action(t,'stub')} disabled={busy}>Simulate SMS (not sent)</button></details>
+  {/if}</div>
  </li>{/snippet}
 {#if parcel}<ul>{#each items as t (t.id)}{@render taskRow(t)}{/each}</ul>
-{:else if items.length}<h3>Overdue</h3><ul>{#each overdue as t (t.id)}{@render taskRow(t)}{/each}</ul>
-<h3>Upcoming</h3><ul>{#each upcoming as t (t.id)}{@render taskRow(t)}{/each}</ul>{/if}
+{:else}
+  {#if overdue.length}<h3>Overdue</h3><ul>{#each overdue as t (t.id)}{@render taskRow(t)}{/each}</ul>{/if}
+  {#if upcoming.length}<h3>Upcoming</h3><ul>{#each upcoming as t (t.id)}{@render taskRow(t)}{/each}</ul>{/if}
+{/if}
  {#if next}<button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load(true)} disabled={loading || busy}>Load more tasks</button>{/if}
 </section>
 <style>

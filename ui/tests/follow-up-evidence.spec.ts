@@ -12,25 +12,26 @@ const parcel='33333333-3333-4333-8333-333333333333';
 const task='44444444-4444-4444-8444-444444444444';
 const state='11111111-1111-4111-8111-111111111111';
 test.use({video:'on'});
-test('personal follow-up queue explicitly simulates SMS without completing task',async ({page},info)=>{
+test('personal follow-up queue shows overdue tasks without developer controls',async ({page},info)=>{
  await page.emulateMedia({reducedMotion:'reduce'});
  await page.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin || /^\/(api|auth)(\/|$)/.test(url.pathname))return route.abort();return route.continue()});
  await page.route('**/api/me',route=>route.fulfill({json:{id:'buyer-fixture',email:'buyer@example.test',name:'Buyer'}}));
  await page.route('**/api/me/crm/board',route=>route.fulfill({json:{states:[{id:state,name:'New',position:0,revision:1,count:1}],default_state_id:state,revision:1,next:''}}));
  await page.route(`**/api/me/crm/board/${state}*`,route=>route.fulfill({json:{items:[{parcel_id:parcel,parcel_number:'009845',address:'10 Fixture Lane',state_id:state,favorite:true,excluded:false,exclusion_reason:'',revision:1,favorited_at:'2026-11-24 12:00:00+00'}],next:''}}));
- let simulated=false; const due=new Date(Date.now()-10*60_000).toISOString();
- await page.route('**/api/me/crm/tasks*',route=>route.fulfill({json:{items:[{id:task,parcel_id:parcel,parcel_number:'009845',message:'Review title with the buyer',due_at:due,timezone:'UTC',status:'open',reminder_state:simulated?'stubbed':'queued',revision:simulated?2:1,schedule_version:1}],next:''}}));
- await page.route(`**/api/me/parcels/${parcel}/tasks/${task}/stub`,route=>{expect(route.request().postDataJSON()).toEqual({revision:1});simulated=true;return route.fulfill({json:{id:task,status:'open',reminder_state:'stubbed',revision:2}})});
+ await page.route('**/api/me/records/checks',route=>route.fulfill({json:{items:[],next:''}}));
+ const due=new Date(Date.now()-10*60_000).toISOString();
+ await page.route('**/api/me/crm/tasks*',route=>route.fulfill({json:{items:[{id:task,parcel_id:parcel,parcel_number:'009845',message:'Review title with the buyer',due_at:due,timezone:'UTC',status:'open',reminder_state:'queued',revision:1,schedule_version:1}],next:''}}));
  await page.goto('/tasks');
  await expect(page.getByRole('heading',{name:'Tasks',exact:true})).toBeVisible();
  await expect(page.getByText('Review title with the buyer')).toBeVisible();
- await expect(page.getByText('SMS: queued, not sent')).toBeVisible();
- await page.screenshot({path:info.outputPath('01-overdue-queued.png'),fullPage:true});
- await page.getByRole('button',{name:'Simulate SMS (not sent)'}).click();
- await expect(page.getByText('SMS: simulated, not sent')).toBeVisible();
- await expect(page.getByText('SMS simulation recorded in API log. Nothing was sent.')).toBeVisible();
- await expect(page.getByText('Review title with the buyer')).toBeVisible();
- await page.screenshot({path:info.outputPath('02-simulated-open.png'),fullPage:true});
+ await expect(page.getByRole('heading',{name:'Personal follow-ups'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Scheduled record checks'})).toBeVisible();
+ await expect(page.getByText('No scheduled checks.',{exact:false})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Upcoming',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('link',{name:'Open parcel 009845'})).toBeVisible();
+ await expect(page.getByText('Developer tools')).toHaveCount(0);
+ await expect(page.getByText(/EventBridge|not sent|version 1/)).toHaveCount(0);
+ await page.screenshot({path:info.outputPath('01-overdue-follow-up.png'),fullPage:true});
 });
 test('selected parcel composes a single-segment follow-up with explicit offset',async ({page},info)=>{
  await page.emulateMedia({reducedMotion:'reduce'});
@@ -70,7 +71,8 @@ test('selected parcel composes a single-segment follow-up with explicit offset',
  await expect(pane.getByRole('alert')).toContainText('Task not saved');
  await pane.getByRole('button',{name:'Create task'}).click();
  expect(attempts).toBe(2);
- await expect(pane.getByText('Task saved. EventBridge scheduling is stubbed; no SMS will be sent.')).toBeVisible();
+ await expect(pane.getByText('Task saved.')).toBeVisible();
+ await expect(pane.getByText('SMS reminders are not sent.')).toBeVisible();
  await expect(pane.getByText('Follow up with buyer')).toBeVisible();
  await pane.screenshot({path:info.outputPath('03-parcel-created-queued.png')});
 });

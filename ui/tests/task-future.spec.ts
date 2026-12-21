@@ -81,9 +81,9 @@ for(const viewport of [{width:1366,height:768},{width:768,height:1024}])test(`fu
 });
 test('overdue edit requires reschedule but complete and clear remain available',async({page})=>{
  await fixture(page,true);const pane=page.getByRole('region',{name:'Parcel follow-up tasks'});
- await pane.getByRole('button',{name:'Edit / snooze'}).click();await expect(pane.getByRole('button',{name:'Save new schedule version'})).toBeDisabled();
- await expect(pane.getByRole('button',{name:'Complete task'})).toBeEnabled();await expect(pane.getByRole('button',{name:'Clear task'})).toBeEnabled();
- await pane.getByRole('textbox',{name:'Due date'}).fill('2030-12-09');let popup=await choose(page,'1','00','AM');await popup.getByRole('button',{name:'Set time'}).click();await pane.getByLabel(/Time zone offset/).selectOption('2030-12-09T01:00:00-05:00');await expect(pane.getByRole('button',{name:'Save new schedule version'})).toBeEnabled();
+ await pane.getByRole('button',{name:'Edit / snooze'}).click();await expect(pane.getByRole('button',{name:'Save changes'})).toBeDisabled();
+ await expect(pane.getByRole('button',{name:'Complete task'})).toBeEnabled();await expect(pane.getByRole('button',{name:'Cancel task'})).toBeEnabled();
+ await pane.getByRole('textbox',{name:'Due date'}).fill('2030-12-09');let popup=await choose(page,'1','00','AM');await popup.getByRole('button',{name:'Set time'}).click();await pane.getByLabel(/Time zone offset/).selectOption('2030-12-09T01:00:00-05:00');await expect(pane.getByRole('button',{name:'Save changes'})).toBeEnabled();
 });
 test('future payload is exact and save checks the instant again without waiting for ticker',async({page})=>{
  await fixture(page);const pane=page.getByRole('region',{name:'Parcel follow-up tasks'});let payload:Record<string,string>|null=null;

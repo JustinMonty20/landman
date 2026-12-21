@@ -25,7 +25,7 @@ for (const surface of ['global', 'parcel'] as const) {
       return route.fulfill({status:409,json:{error:'conflict'}});
     });
     await page.route(`**/api/me/favorites/${parcel}/records*`, route => route.fulfill({json:{settings:{enabled:false,interval_minutes:null,next_due:null,revision:1,reviewed_change_id:0},operation:null,attempts:[],snapshots:[],changes:[{id:1,source:'devnet',year:2025,field:'total_tax.state',old:'missing',new:'empty',changed_at:'2026-11-20T12:00:00Z'}],latest_change_id:1,unreviewed_changes:1}}));
-    if(surface==='global'){await page.goto('/tasks');await page.getByRole('link',{name:'Open parcel Research'}).click()}else await page.goto(`/?parcel=${parcel}&tab=research`);
+    if(surface==='global'){await page.goto('/tasks');await page.getByRole('link',{name:'Open Research'}).click()}else await page.goto(`/?parcel=${parcel}&tab=research`);
     const panel=page.getByRole('region',{name:'Private property records'});
 
     await panel.getByRole('button',{name:'Mark changes reviewed'}).click();

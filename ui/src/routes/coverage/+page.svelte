@@ -1,25 +1,21 @@
 <script lang="ts">
 import { page } from '$app/state';
-import { counties, countyStatus } from '../../lib/counties';
+import { counties } from '../../lib/counties';
 const selected = $derived(counties.find((county) => county.id === page.url.searchParams.get('county')));
 </script>
 <svelte:head>
   <title>Landman · County coverage</title>
-  <meta name="description" content="County ingestion configuration and parcel display availability." />
+  <meta name="description" content="Counties with parcel search or map outlines." />
 </svelte:head>
 <div class="app">
   <main class="coverage-page" aria-label="County coverage">
     <div class="content">
       <a class="back" href={selected ? `/?county=${selected.id}` : '/'}>← Return to map</a>
       <h1>County coverage</h1>
-      <p>{counties.filter((county) => county.status === 'configured').length} county configured · {counties.filter((county) => county.status === 'locked').length} counties locked</p>
-      <p>Configured means that an ingestion job exists. It does not confirm a successful import or current source data.</p>
-      <p>Union parcel display is not connected yet. No parcels are shown in the application.</p>
-      <ul aria-label="County ingestion status">
+      <ul aria-label="County coverage status">
         {#each counties as county (county.id)}
           <li>
-            <div><h2>{county.name} County, {county.state}</h2><p class="status">{countyStatus(county)}</p>
-              <p>{county.status === 'configured' ? 'Ingestion is configured. Parcel display is not connected yet.' : 'Parcel discovery is not available. The map shows the county outline only.'}</p>
+            <div><h2>{county.name} County, {county.state}</h2><p class="status">{county.status === 'configured' ? 'Parcel search available' : 'Map outline only'}</p>
             </div>
             <a class="btn btn-sm preset-outlined-surface-300-700 bg-surface-900" href={`/?county=${county.id}`} aria-label={`Show on map: ${county.name} County`}>Show on map</a>
           </li>
@@ -27,8 +23,8 @@ const selected = $derived(counties.find((county) => county.id === page.url.searc
       </ul>
       <section aria-labelledby="legend-heading">
         <h2 id="legend-heading">Map legend</h2>
-        <p>Blue fill identifies Union County. Gray fill identifies locked counties. An amber outline identifies the selected county. County labels also identify locked counties.</p>
-        <p>County outlines come from the U.S. Census Bureau. They are simplified for display, not legal boundaries or parcel evidence.</p>
+        <p>Blue: parcel search. Gray: map outline only. Amber outline: selected county.</p>
+        <p>Source: U.S. Census Bureau. These map outlines are not legal boundaries.</p>
       </section>
     </div>
   </main>

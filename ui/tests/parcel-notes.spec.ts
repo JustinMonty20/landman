@@ -245,8 +245,11 @@ test('full-size parcel tabs scroll horizontally while notes and tasks retain dra
  await tabs.getByRole('tab',{name:'Evidence'}).focus();
  await page.keyboard.press('ArrowRight');
  await expect(tabs.getByRole('tab',{name:'Research'})).toBeFocused();
- await expect(panel.getByText('County parcel number:',{exact:false})).toBeVisible();
- await scrollTab('Research','research');
+ await expect(panel.getByRole('link',{name:'County property record'})).toBeVisible();
+ const research = panel.getByRole('tabpanel', {name:'Research',exact:true});
+ await expect(research.getByRole('link', {name:'County tax record (2026)'})).toBeInViewport();
+ expect(await research.evaluate(el=>el.scrollWidth)).toBeLessThanOrEqual(await research.evaluate(el=>el.clientWidth));
+ await page.screenshot({path:info.outputPath('research-links-fit.png')});
  await page.keyboard.press('ArrowRight');
  await expectTabRevealed('Notes');
  expect(await tabs.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0);
