@@ -68,7 +68,7 @@ async function fixture(page: Page, baseURL: string, evidence?: (route: Route, ur
 
 async function openParcel(page: Page) {
   await page.goto('/?county=37179');
-  await page.getByRole('checkbox', { name: 'Entity-name signal' }).check();
+  await page.getByRole('checkbox', { name: 'Business suffix in owner name' }).check();
   await page.getByRole('button', { name: /FIRST · Fixture Way/ }).click();
   await expect(page.getByRole('region', { name: 'Parcel identity' })).toContainText('FIRST');
   await expect(page.getByRole('button', { name: 'Locate selected county' })).toBeEnabled();
@@ -135,7 +135,7 @@ test('evidence selection preserves hidden overlays, filters, matching parcels, a
   await page.getByRole('button', { name: 'Show map panel' }).click();
   await expect(roadsToggle).toBeChecked(); await expect(zoningToggle).not.toBeChecked(); await expect(floodToggle).not.toBeChecked();
   await page.getByRole('tab', { name: 'Filters', exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Entity-name signal' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Business suffix in owner name' })).toBeChecked();
   await expect(page.getByRole('button', { name: 'Remove favorite', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('tab', { name: 'Tasks', exact: true }).click();
   await expect(page.getByText('Review fixture evidence', { exact: true })).toBeVisible();
@@ -194,11 +194,11 @@ test('missing, stale, failed, and mismatched geometry has a clear explanation', 
   await expect(action).toHaveCount(0);
   data.state.stale = false; data.state.missingIDs = true; data.state.manyFloodFeatures = true;
   await page.getByRole('button', { name: 'Close parcel details' }).click(); await page.getByRole('button', { name: /FIRST · Fixture Way/ }).click();
-  await expect(page.getByRole('region', { name: 'Zoning', exact: true })).toContainText('Geometry identity is unavailable.');
+  await expect(page.getByRole('region', { name: 'Zoning', exact: true })).toContainText('Map highlight unavailable.');
   const oversized = page.getByRole('button', { name: 'Highlight flood AE · subtype not recorded', exact: true });
   await expect(oversized).toBeDisabled();
   const floodPanel = page.getByRole('region', { name: 'FEMA flood mapping' });
-  await expect(floodPanel).toContainText('more than 64 source features. Geometry exceeds the map display limit.');
+  await expect(floodPanel).toContainText('Too many features to show on the map (limit: 64).');
   await oversized.scrollIntoViewIfNeeded(); await expect(oversized).toBeVisible();
   expect(await floodPanel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('06-contributor-limit.png'), fullPage: true });

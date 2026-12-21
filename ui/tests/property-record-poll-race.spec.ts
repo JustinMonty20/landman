@@ -28,7 +28,7 @@ test(`${surface} Research ignores older pages from a prior first-page poll`,asyn
   const c=changes.filter(x=>!changeCursor||x.id<changeCursor),s=snapshots.filter(x=>!snapshotCursor||x.id<snapshotCursor);
   await route.fulfill({json:{settings:{enabled:false,interval_minutes:null,next_due:null,revision:1,reviewed_change_id:0},operation:{id:'fixture',status:'running',trigger:'manual',created_at:stamp},attempts:[],changes:c.slice(0,5),next_change:c.length>5?c[4].id:0,snapshots:s.slice(0,5),next_snapshot:s.length>5?s[4].id:0,latest_change_id:7,unreviewed_changes:7}});
  });
- if(surface==='global'){await page.goto('/tasks');await page.getByRole('link',{name:'Open parcel Research'}).click()}else await page.goto(`/?parcel=${parcel}&tab=research`);
+ if(surface==='global'){await page.goto('/tasks');await page.getByRole('link',{name:'Open Research'}).click()}else await page.goto(`/?parcel=${parcel}&tab=research`);
  const panel=page.getByRole('region',{name:'Private property records'});
 
  await expect(panel.locator('ul.changes li')).toHaveCount(5);
@@ -46,9 +46,9 @@ test(`${surface} Research ignores older pages from a prior first-page poll`,asyn
  await expect.poll(()=>firstReads,{timeout:7000}).toBeGreaterThan(before);
  releaseSnapshot!();
  await expect(panel.getByRole('button',{name:'Older observations'})).toBeEnabled();
- await expect(panel.locator('details')).toHaveCount(5);
+ await expect(panel.locator('details').filter({has:page.locator('summary').filter({hasText:/ · Saved /})})).toHaveCount(5);
  await panel.getByRole('button',{name:'Older observations'}).click();
- await expect(panel.locator('details')).toHaveCount(7);
+ await expect(panel.locator('details').filter({has:page.locator('summary').filter({hasText:/ · Saved /})})).toHaveCount(7);
  expect(errors).toEqual([]);
 });
 }

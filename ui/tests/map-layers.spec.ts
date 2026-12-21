@@ -80,7 +80,7 @@ test('Filters and Layers tabs retain independent selections across tabs and zoom
   await page.getByRole('button', { name: 'Inspect Union, NC', exact: true }).click();
   const filtersTab = page.getByRole('tab', { name: 'Filters', exact: true });
   const layersTab = page.getByRole('tab', { name: 'Layers', exact: true });
-  const businessName = page.getByRole('checkbox', { name: 'Entity-name signal' });
+  const businessName = page.getByRole('checkbox', { name: 'Business suffix in owner name' });
   await expect(filtersTab).toHaveAttribute('aria-selected', 'true');
   await expect(layersTab).toBeVisible();
   await expect(layers).toBeHidden();
@@ -138,7 +138,7 @@ test('Filters and Layers tabs retain independent selections across tabs and zoom
   const withoutCase = districts.getByRole('listitem').filter({ hasText: 'R-20 · Test County' });
   await expect(withoutCase).toBeVisible();
   await expect(withoutCase).not.toContainText(/Case reference|Source record date|Source description/);
-  await expect(page.getByText('Check the local zoning ordinance', { exact: false })).toBeVisible();
+  await expect(page.getByText('Check the ordinance and any case reference', { exact: false })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('05-zoning-selection.png') });
   const etj = page.getByRole('button', { name: 'Test Town ETJ', exact: true });
   await etj.click();

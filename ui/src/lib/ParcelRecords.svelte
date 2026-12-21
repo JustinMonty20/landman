@@ -1,6 +1,6 @@
 <script lang="ts">
  import { onDestroy } from 'svelte';
- let {parcel, active, sourceAvailable, onchange}: {parcel:string;active:boolean;sourceAvailable:boolean;onchange?:()=>void} = $props();
+ let {parcel, active, sourceAvailable, excluded, onchange}: {parcel:string;active:boolean;sourceAvailable:boolean;excluded:boolean;onchange?:()=>void} = $props();
  type Money = {state:string;cents?:number;raw?:string};
  type Attempt={source:string;year:number|null;status:string;stage:string;error:string;attempted_at:string};
  type Change={id:number;source:string;year:number|null;field:string;old:unknown;new:unknown;changed_at:string};
@@ -53,26 +53,27 @@ async function reviewChanges(){if(!records||busy||!allChangesDisplayed||!records
 </script>
 {#if active}<section aria-label="Private property records" class="record-panel">
  <h3>Saved property records</h3>
- <p>Private website observations. Not a certified tax balance or payoff quote. Records do not refresh when you open this panel.</p>
+ <p>Saved records are not a payoff quote.</p>
  {#if status}<p role="status">{status}</p>{/if}
- {#if !sourceAvailable}<p role="status">A county parcel number is required before checking source records.</p>{/if}
 <button class="btn preset-filled-primary-500" onclick={()=>send('',{})} disabled={!sourceAvailable||!records||busy||records.operation?.status==='queued'||records.operation?.status==='running'}>Fetch property records</button>
  {#if records}
   <p role="status">{#if records.operation}Last request: {records.operation.status} · {date(records.operation.created_at)}{:else}No request yet.{/if}</p>
-  <fieldset><legend>Optional refresh cadence</legend>
+  <fieldset><legend>Scheduled checks</legend>
    <label for="record-interval">Days between checks</label>
    <input id="record-interval" type="number" min="1" max="90" step="1" value={minutes/1440} oninput={e=>minutes=Number(e.currentTarget.value)*1440} />
    <button class="btn preset-outlined-surface-300-700" disabled={!sourceAvailable||busy||minutes<1440||minutes>129600||!Number.isInteger(minutes)} onclick={()=>send('/settings',{enabled:true,interval_minutes:minutes,revision:records?.settings.revision})}>Enable or update</button>
    <button class="btn preset-outlined-surface-300-700" disabled={busy||!records.settings.enabled} onclick={()=>send('/settings',{enabled:false,revision:records?.settings.revision})}>Turn off</button>
-   <p>{records.settings.enabled?`Next check: ${date(records.settings.next_due)}`:'Automatic checks are off.'} Checks use a safety interval, not a verified source request rate. Excluded favorites can be checked manually; scheduled checks wait until restored.</p>
+   <p>{records.settings.enabled?`Next check: ${date(records.settings.next_due)}`:'Automatic checks are off.'}</p>
+   {#if excluded && records.settings.enabled}<p>Checks paused until you restore this lead.</p>{/if}
    {#if records.settings.spatialest_paused||records.settings.devnet_paused}
    <p role="alert">A source denied access. Scheduled requests for that source are paused.</p>
    <button class="btn preset-outlined-surface-300-700" disabled={busy} onclick={()=>send('/settings',{enabled:records?.settings.enabled,interval_minutes:records?.settings.interval_minutes,revision:records?.settings.revision,resume_spatialest:records?.settings.spatialest_paused,resume_devnet:records?.settings.devnet_paused})}>Resume paused sources</button>
    {/if}
   </fieldset>
-  <p>Spatialest last successful check: {date(records.settings.spatialest_last_success_at)}. DevNet all-year last successful check: {date(records.settings.devnet_last_success_at)}. An unchanged check does not create a new observation.</p>
-<h4>Latest source attempts</h4>
-  {#if records.attempts.length===0}<p>No attempts yet.</p>{:else}<ul>{#each records.attempts as attempt}<li>{attempt.source}{attempt.year?` · ${attempt.year}`:''}: {attempt.status} · {date(attempt.attempted_at)}{attempt.error?` · ${attempt.error}`:''}</li>{/each}</ul>{/if}
+  <details><summary>Check history</summary>
+    <p>Last successful checks: Spatialest {date(records.settings.spatialest_last_success_at)} · DevNet (all years) {date(records.settings.devnet_last_success_at)}.</p>
+    {#if records.attempts.length===0}<p>No attempts yet.</p>{:else}<ul>{#each records.attempts as attempt}<li>{sourceLabel(attempt.source)}{attempt.year?` · ${attempt.year}`:''}: {attempt.status} · {date(attempt.attempted_at)}{attempt.error?` · ${attempt.error}`:''}</li>{/each}</ul>{/if}
+  </details>
   <h4>Changes in saved records</h4>
   {#if records.unreviewed_changes>0}<p role="status">{records.unreviewed_changes} unreviewed {records.unreviewed_changes===1?'change':'changes'}.</p><button class="btn preset-outlined-surface-300-700" disabled={busy||!allChangesDisplayed} onclick={reviewChanges}>Mark changes reviewed</button>{:else}<p>No unreviewed changes.</p>{/if}
   {#if (records.changes??[]).length}<ul class="changes">{#each displayedChanges as change (change.id)}<li><strong>{sourceLabel(change.source)}{change.year?` · ${change.year}`:''} · {fieldName(change.field)}</strong> · {date(change.changed_at)}<br/>Previous: {changeValue(change.old,change.field)}<br/>Current: {changeValue(change.new,change.field)}</li>{/each}</ul>{/if}
@@ -82,7 +83,7 @@ async function reviewChanges(){if(!records||busy||!allChangesDisplayed||!records
   {#each latest as item (item.id)}
    <details><summary>{sourceLabel(item.source)}{item.year?` · ${item.year}`:''} · Saved {date(item.observed_at)}</summary>
     {#if item.source==='devnet_history'}
-<p>Payment history is shared across tax-year pages and saved once per check.</p><ul>{#each item.facts as payment}<li>{payment.year} · Due {currency(payment.due)} · Paid {currency(payment.paid)} · Unpaid {currency(payment.unpaid)} · Date paid {payment.date_paid||'Not supplied'}</li>{/each}</ul>
+<ul>{#each item.facts as payment}<li>{payment.year} · Due {currency(payment.due)} · Paid {currency(payment.paid)} · Unpaid {currency(payment.unpaid)} · Date paid {payment.date_paid||'Not supplied'}</li>{/each}</ul>
 {:else if item.source==='spatialest'}
      <dl><dt>Parcel</dt><dd>{item.facts.identity?.PID}</dd><dt>Site address</dt><dd>{item.facts.identity?.PHYSSTRADD}</dd><dt>Owners</dt><dd>{item.facts.identity?.ownernames}</dd><dt>Class</dt><dd>{item.facts.classification?.PropClassDesc}</dd><dt>Legal description</dt><dd>{item.facts.classification?.LEGDESC_1}</dd><dt>Market value</dt><dd>{currency(item.facts.values?.market_total)}</dd><dt>Assessed value</dt><dd>{currency(item.facts.values?.assessed_total)}</dd></dl>
      <h5>Land</h5><ul>{#each item.facts.land??[] as land}<li>{land.property_use} · {land.acres} acres · {land.land_desc}</li>{/each}</ul>

@@ -37,24 +37,24 @@ test('conflict preserves draft and requires explicit current-task refresh before
  await expect(pane.getByText('Original reminder')).toBeVisible();
  await pane.getByRole('button',{name:'Edit / snooze'}).click();
  await pane.getByRole('textbox',{name:'Follow-up message'}).fill('Buyer draft');
- await pane.getByRole('button',{name:'Save new schedule version'}).click();
+ await pane.getByRole('button',{name:'Save changes'}).click();
  await expect(pane.getByRole('alert')).toContainText('Refresh the task');
- await expect(pane.getByRole('button',{name:'Save new schedule version'})).toBeDisabled();
+ await expect(pane.getByRole('button',{name:'Save changes'})).toBeDisabled();
  await expect(pane.getByRole('textbox',{name:'Follow-up message'})).toHaveValue('Buyer draft');
  await page.getByRole('tab',{name:'Research'}).click();await page.getByRole('tab',{name:'Tasks'}).click();
  await expect(pane.getByRole('textbox',{name:'Follow-up message'})).toHaveValue('Buyer draft');
- await expect(pane.getByRole('button',{name:'Save new schedule version'})).toBeDisabled();
+ await expect(pane.getByRole('button',{name:'Save changes'})).toBeDisabled();
  expect(posts).toBe(1);
  await pane.getByRole('button',{name:'Refresh task for retry'}).click();
- await expect(pane.getByText(/Current task \(version 2\): Concurrent change/)).toBeVisible();
+ await expect(pane.getByText(/Current saved task: Concurrent change/)).toBeVisible();
  await expect(pane.getByRole('textbox',{name:'Follow-up message'})).toHaveValue('Buyer draft');
- await expect(pane.getByRole('button',{name:'Save new schedule version'})).toBeEnabled();
+ await expect(pane.getByRole('button',{name:'Save changes'})).toBeEnabled();
  await pane.screenshot({path:info.outputPath('conflict-refreshed-draft.png')});
- await pane.getByRole('button',{name:'Save new schedule version'}).click();
- await expect(pane.getByText('Task saved. EventBridge scheduling is stubbed; no SMS will be sent.')).toBeVisible();
+ await pane.getByRole('button',{name:'Save changes'}).click();
+ await expect(pane.getByText('Task saved.')).toBeVisible();
  expect(posts).toBe(2);expect(reads).toBe(1);
 });
-test('upcoming becomes overdue and simulation becomes available at due time without reload',async ({page},info)=>{
+test('upcoming becomes overdue at due time without reload',async ({page},info)=>{
  await page.clock.install({time:new Date('2030-12-08T13:59:50Z')});
  await fixture(page);await board(page);
  let reads=0;
@@ -65,7 +65,7 @@ test('upcoming becomes overdue and simulation becomes available at due time with
  await expect(queue.getByRole('button',{name:'Simulate SMS (not sent)'})).toHaveCount(0);
  await page.clock.runFor(11_000);
  await expect(queue.getByRole('heading',{name:'Overdue',exact:true})).toBeVisible();
- await expect(queue.getByRole('button',{name:'Simulate SMS (not sent)'})).toBeVisible();
+ await expect(queue.getByText('Developer tools')).toHaveCount(0);
  expect(reads).toBe(1);
  await queue.screenshot({path:info.outputPath('due-without-reload.png')});
 });

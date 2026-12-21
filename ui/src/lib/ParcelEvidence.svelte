@@ -4,7 +4,7 @@ import type { DetailField } from './detailGroups';
 import { evidenceFeatureLimit, sameEvidence, type EvidenceSelection } from './evidenceHighlight';
 let { id, fields, releaseId, highlighted, onevidence, onlocation, onresearch }: { id: string; fields: DetailField[]; releaseId?: string; highlighted?: EvidenceSelection; onevidence: (selection: EvidenceSelection) => void; onlocation: (id: string, point: [number, number] | null) => void; onresearch: (id: string, parcelNumber: string | null, coordinates: [number, number] | null) => void } = $props();
 type Section<T> = { status: 'loading' } | { status: 'unavailable' } | { status: 'ready'; data: T };
-type Facts = { location?: { coordinates: [number, number] } | null; parcel: { parcel_number: string | null; address: string | null; mapped_acres: string | null; updated_at: string }; source: string; owner_labels: null | { entity_name_indicator: string | null; estate_heirs_name_indicator: string | null; estate_heirs_matched_term: string | null; estate_heirs_owner_line: number | null }; valuation?: { land: string | null; improvement: string | null; total: string | null; assessed: string | null }; sales: { date: string | null; amount: string | null; deed_book: string | null; deed_page: string | null }[] };
+type Facts = { location?: { coordinates: [number, number] } | null; parcel: { parcel_number: string | null; address: string | null; mapped_acres: string | null; updated_at: string }; source: string; owner_labels: null | { entity_name_indicator: string | null; matched_suffix?: string | null }; valuation?: { land: string | null; improvement: string | null; total: string | null; assessed: string | null }; sales: { date: string | null; amount: string | null; deed_book: string | null; deed_page: string | null }[] };
 type Tax = { bills: { year: number; total_taxes: string; fetched_at: string }[]; foreclosure_cases: { case_number: string | null; status: string | null; sale_on: string | null; fetched_at: string | null }[]; pipeline?: { case_number: string | null; status: string | null; sale_on: string | null; fetched_at: string | null }[]; delinquent_balances?: { year: number; balance_due: string; fetched_at: string }[]; reported_delinquent_total: string | null; note: string };
 type Vacancy = { dwelling_reported?: boolean; footprint_count?: number | null; footprint_area_sqft?: number | null; available: boolean; tier: string; reason: string; facts?: Record<string, unknown>; structure_source_as_of?: string; assessment_source_as_of?: string; structures_retrieved_at?: string; assessment_retrieved_at?: string };
 type Soil = { calculated_at?: string; available: boolean; reason?: string; total_acres: number | null; uses: { use: string; rated: { rating: string; area: { acres: number } }[]; unrated: { acres: number }; uncovered: { acres: number }; ambiguous: { acres: number }; next_step: string; map_units?: { map_unit_key: string; interpretation: { fetched_at?: string; revision?: { survey_saved_on?: string | null }; components?: { name: string; reason_name?: string; reason?: string }[] } }[] }[]; freshness: { stale: boolean; reasons: string[]; refresh_failed_at: string | null } };
@@ -51,15 +51,20 @@ const text = (value: unknown) => value == null || value === '' ? 'Not recorded' 
 const areaText = (value: string | null) => value == null ? 'Not recorded' : acres(Number(value));
 const acres = (value: number | null | undefined) => value == null ? 'Not recorded' : value > 0 && value < 0.01 ? '<0.01' : value.toFixed(2);
 const date = (value: string | null | undefined) => value ? /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0,10) : value : 'Date not recorded';
+function nameSignal(status: string | null | undefined, term: string | null | undefined, noMatch: string) {
+  if (status === 'matched') return term ? `${term} in owner name` : 'Match in owner name';
+  return status === 'not_detected' ? noMatch : 'Unknown';
+}
+const sourceDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 const money = (value: string | null | undefined) => value == null ? 'Not recorded' : '$' + Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const freshness = (value: Freshness) => `${value.stale ? 'Stale' : 'Stored source'} · Fetched ${date(value.source_fetched_at)}${value.refresh_failed_at ? ' · Refresh failed ' + date(value.refresh_failed_at) : ''}${value.reasons.length ? ' · ' + value.reasons.join(', ') : ''}`;
 const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', soil_dwelling_without: 'dwelling-without-basement', soil_dwelling_with: 'dwelling-with-basement' } as Partial<Record<DetailField, string>>)[field];
 </script>
 {#snippet mapAction(value: EvidenceSelection | undefined, stale = false)}
 {#if stale}<small>Stale evidence. Current geometry is unavailable.</small>
-{:else if value && value.ids.length > evidenceFeatureLimit}<button class="btn btn-sm preset-outlined-surface-300-700 evidence-map-action" aria-label={`Highlight ${value.description}`} disabled>Show on map</button><small>This result has more than {evidenceFeatureLimit} source features. Geometry exceeds the map display limit.</small>
+{:else if value && value.ids.length > evidenceFeatureLimit}<button class="btn btn-sm preset-outlined-surface-300-700 evidence-map-action" aria-label={`Highlight ${value.description}`} disabled>Show on map</button><small>Too many features to show on the map (limit: {evidenceFeatureLimit}).</small>
 {:else if value}<button class="btn btn-sm preset-outlined-surface-300-700 evidence-map-action" aria-label={`Highlight ${value.description}`} aria-pressed={sameEvidence(highlighted, value)} onclick={() => onevidence(value)}>Show on map</button>
-{:else}<small>Geometry identity is unavailable.</small>{/if}
+{:else}<small>Map highlight unavailable.</small>{/if}
 {/snippet}
 {#snippet status<T>(section: Section<T>)}
   {#if section.status === 'loading'}<p>Loading evidence…</p>
@@ -79,12 +84,13 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
   {@render status(facts)}
   {#if facts.status === 'ready'}
     <dl>
-      {#if has('mapped_acres')}<dt>Mapped acreage</dt><dd>{areaText(facts.data.parcel.mapped_acres)} acres</dd>{/if}
+      {#if has('mapped_acres')}<dt>Mapped acreage</dt><dd>{facts.data.parcel.mapped_acres == null ? 'Not recorded' : `${areaText(facts.data.parcel.mapped_acres)} acres`}</dd>{/if}
       {#each [{ id: 'valuation_land', title: 'Parcel land value', key: 'land' }, { id: 'valuation_improvement', title: 'Parcel improvement value', key: 'improvement' }, { id: 'valuation_total', title: 'Parcel total value', key: 'total' }, { id: 'valuation_assessed', title: 'Parcel assessed value', key: 'assessed' }] as value}
         {#if has(value.id as DetailField)}<dt>{value.title}</dt><dd>{money(facts.data.valuation?.[value.key as keyof NonNullable<Facts['valuation']>])}</dd>{/if}
       {/each}
     </dl>
-    <details><summary>Source and limits</summary><p>{facts.data.source} · Updated {date(facts.data.parcel.updated_at)}. {has('mapped_acres') ? 'Mapped area is not a survey. ' : ''}{has('valuation_land') || has('valuation_improvement') || has('valuation_total') || has('valuation_assessed') ? 'Stored county values are not a current appraisal or separate assessed-building layer.' : ''}</p></details>
+    <small>{facts.data.source === 'union_county_gis' ? 'Union County GIS' : 'Parcel source'}{Number.isFinite(Date.parse(facts.data.parcel.updated_at)) ? ` · Updated ${sourceDate.format(new Date(facts.data.parcel.updated_at))}` : ''}</small>
+    <details><summary>Source and limits</summary><p>{has('mapped_acres') ? 'Mapped acreage is not a survey. ' : ''}{has('valuation_land') || has('valuation_improvement') || has('valuation_total') || has('valuation_assessed') ? 'County values are not an appraisal.' : ''}</p></details>
   {/if}
 </section>
 {/if}
@@ -97,17 +103,19 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
     {#if has('owner_name') && owner.status === 'ready'}<dt>Owner name</dt><dd>{[owner.data.current_name_1, owner.data.current_name_2].filter(Boolean).join(' · ') || 'Not recorded'}</dd>{/if}
     {#if has('owner_name') && owner.status === 'ready'}
       <dt>Estate / heirs name signal</dt>
-      <dd>{owner.data.estate_heirs_name_indicator ?? 'Not classified'}{#if owner.data.estate_heirs_name_indicator === 'matched' && owner.data.estate_heirs_matched_term && owner.data.estate_heirs_owner_line} · {owner.data.estate_heirs_matched_term} on current owner line {owner.data.estate_heirs_owner_line}{/if}. Name text only; not verified probate, inheritance, death, or seller motivation.</dd>
+      <dd>{nameSignal(owner.data.estate_heirs_name_indicator, owner.data.estate_heirs_matched_term, 'No estate or heirs term found')}</dd>
     {/if}
-    {#if has('owner_mailing') && owner.status === 'ready'}<dt>Owner mailing address</dt><dd>{[owner.data.mailing_line_1, owner.data.mailing_line_2, owner.data.mailing_city, owner.data.mailing_state, owner.data.mailing_postal_code].filter(Boolean).join(', ') || 'Not recorded'}</dd>{/if}
+    {#if has('owner_mailing') && owner.status === 'ready'}<dt>County mailing address</dt><dd>{[owner.data.mailing_line_1, owner.data.mailing_line_2, owner.data.mailing_city, owner.data.mailing_state, owner.data.mailing_postal_code].filter(Boolean).join(', ') || 'Not recorded'}</dd>{/if}
+    {#if has('entity_indicator') && facts.status === 'ready'}
+      <dt>Business name signal</dt><dd>{nameSignal(facts.data.owner_labels?.entity_name_indicator, facts.data.owner_labels?.matched_suffix, 'No business suffix found')}</dd>
+    {/if}
     {#if has('sale_count') && facts.status === 'ready'}
       {@const latest = [...facts.data.sales].filter(item => item.date).sort((a,b) => (b.date ?? '').localeCompare(a.date ?? ''))[0]}
       <dt>Sales history</dt><dd>{latest ? `Latest dated sale ${date(latest.date)} · ${money(latest.amount)}` : 'No dated sale recorded'}</dd>
     {/if}
   </dl>
-  {#if has('entity_indicator') && facts.status === 'ready'}<details><summary>Entity indicator</summary><p>{text(facts.data.owner_labels?.entity_name_indicator)} · Inferred from county name labels; not verified entity ownership.</p></details>{/if}
   {#if has('sale_count') && facts.status === 'ready'}<details><summary>Stored sale records ({facts.data.sales.length})</summary>{#each facts.data.sales as sale}<p>{date(sale.date)} · {money(sale.amount)} · Deed {text(sale.deed_book)}/{text(sale.deed_page)}</p>{/each}<small>Stored sales may not be complete or reflect market value.</small></details>{/if}
-  {#if has('owner_name') || has('owner_mailing')}<small>County names and mailing address are not verified contacts or residence.</small>{/if}
+  {#if (has('owner_name') && owner.status === 'ready') || (has('entity_indicator') && facts.status === 'ready')}<small>Name matches do not verify ownership{has('owner_name') && owner.status === 'ready' ? ' or probate' : ''}.</small>{/if}
 </section>
 {/if}
 {#if has('delinquent_total') || has('tax_bill_count') || has('foreclosure_count')}
@@ -115,12 +123,21 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
   <h2>Tax and foreclosure</h2>{@render status(tax)}
   {#if tax.status === 'ready'}
     <dl>
-      {#if has('delinquent_total')}<dt>Reported delinquent total</dt><dd>{money(tax.data.reported_delinquent_total)} · Fetched {date((tax.data.delinquent_balances ?? []).map(b => b.fetched_at).sort().at(-1))}. Feed records only; absent years do not prove payment. Not a current payoff quote.</dd>{/if}
-      {#if has('foreclosure_count')}<dt>Foreclosure records</dt><dd>{tax.data.foreclosure_cases.length + (tax.data.pipeline?.length ?? 0)} stored feed records. Confirm status at county; missing records do not mean no open case.</dd>{/if}
+      {#if has('delinquent_total')}
+        {@const fetched = (tax.data.delinquent_balances ?? []).map(b => b.fetched_at).filter(Boolean).sort().at(-1)}
+        <dt>Reported delinquent balance</dt><dd>{money(tax.data.reported_delinquent_total)}{fetched ? ` · Fetched ${date(fetched)}` : ''}{tax.data.reported_delinquent_total != null ? ' · Not a payoff quote' : ''}</dd>
+      {/if}
+      {#if has('foreclosure_count')}
+        {@const count = tax.data.foreclosure_cases.length + (tax.data.pipeline?.length ?? 0)}
+        <dt>Foreclosure records</dt><dd>{count ? `${count} ${count === 1 ? 'record' : 'records'} · Confirm status with the county` : 'No foreclosure records in this source'}</dd>
+      {/if}
     </dl>
-    {#if has('delinquent_total')}<details><summary>Reported delinquent years</summary>{#each tax.data.delinquent_balances ?? [] as balance}<p>{balance.year} · {money(balance.balance_due)} · Fetched {date(balance.fetched_at)}</p>{/each}</details>{/if}
-    {#if has('tax_bill_count')}<details><summary>Tax bills ({tax.data.bills.length} stored)</summary>{#each tax.data.bills as bill}<p>{bill.year} · Billed {money(bill.total_taxes)} · Fetched {date(bill.fetched_at)}</p>{/each}<small>Billed amounts are not unpaid balances.</small></details>{/if}
-    {#if has('foreclosure_count')}<details><summary>Case and pipeline details</summary>{#each [...tax.data.foreclosure_cases, ...(tax.data.pipeline ?? [])] as item}<p>Case {text(item.case_number)} · {text(item.status)} · Sale {date(item.sale_on)} · Fetched {date(item.fetched_at)}</p>{/each}</details>{/if}
+    {#if has('delinquent_total') && tax.data.delinquent_balances?.length}<details><summary>Reported delinquent years</summary>{#each tax.data.delinquent_balances ?? [] as balance}<p>{balance.year} · {money(balance.balance_due)} · Fetched {date(balance.fetched_at)}</p>{/each}</details>{/if}
+    {#if has('tax_bill_count')}
+      {#if tax.data.bills.length}<details><summary>Tax bills ({tax.data.bills.length} stored)</summary>{#each tax.data.bills as bill}<p>{bill.year} · Billed {money(bill.total_taxes)} · Fetched {date(bill.fetched_at)}</p>{/each}<small>Billed amounts are not unpaid balances.</small></details>
+      {:else}<p>No tax bills in this source.</p>{/if}
+    {/if}
+    {#if has('foreclosure_count') && (tax.data.foreclosure_cases.length || tax.data.pipeline?.length)}<details><summary>Case and pipeline details</summary>{#each [...tax.data.foreclosure_cases, ...(tax.data.pipeline ?? [])] as item}<p>Case {text(item.case_number)} · {text(item.status)} · Sale {date(item.sale_on)} · Fetched {date(item.fetched_at)}</p>{/each}</details>{/if}
   {/if}
 </section>
 {/if}
@@ -133,14 +150,12 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
       {#if has('footprint_count')}<dt>Mapped footprints</dt><dd>{vacancy.data.footprint_count ?? 'Unknown'}</dd>{/if}
       {#if has('footprint_area_sqft')}<dt>Footprint area on parcel</dt><dd>{vacancy.data.footprint_area_sqft == null ? 'Unknown' : vacancy.data.footprint_area_sqft.toLocaleString('en-US', {maximumFractionDigits: 1}) + ' sq ft'}</dd>{/if}
       {#if has('building_value')}<dt>Assessed building value</dt><dd>{vacancy.data.facts?.building_value == null ? 'Unknown' : money(String(vacancy.data.facts.building_value))}</dd>{/if}
-      {#if has('vacancy_tier')}<dt>Vacancy tier</dt><dd>{vacancy.data.available ? text(vacancy.data.tier) : 'Unknown · no current validated assessment'}</dd>{/if}
-      {#if has('vacancy_reason')}<dt>Vacancy reason</dt><dd>{vacancy.data.available ? text(vacancy.data.reason).replaceAll('_', ' ') : 'No published vacancy evidence'}</dd>{/if}
+      {#if vacancy.data.available && has('vacancy_tier')}<dt>Vacancy tier</dt><dd>{text(vacancy.data.tier).replaceAll('_', ' ')}</dd>{/if}
+      {#if vacancy.data.available && has('vacancy_reason')}<dt>Vacancy reason</dt><dd>{text(vacancy.data.reason).replaceAll('_', ' ')}</dd>{/if}
     </dl>
-    {#if has('dwelling_reported') && vacancy.data.dwelling_reported === false}
-      <p>No housing type reported. This does not prove that the land is vacant.</p>
-    {/if}
+    {#if !vacancy.data.available && (has('vacancy_tier') || has('vacancy_reason'))}<p>No current vacancy assessment.</p>{/if}
+    {#if (has('dwelling_reported') && vacancy.data.dwelling_reported === false) || (vacancy.data.available && has('vacancy_tier'))}<small>This does not verify that the land is vacant.</small>{/if}
     {#if vacancy.data.available && vacancy.data.facts}<details><summary>Contributing vacancy evidence</summary>{#each Object.entries(vacancy.data.facts).filter(([key]) => key !== 'building_value') as [label, value]}<p>{label.replaceAll('_',' ')}: {value == null ? 'unknown' : String(value)}</p>{/each}<p>Structures source as of: {text(vacancy.data.structure_source_as_of)} · retrieved {text(vacancy.data.structures_retrieved_at)}</p><p>Assessment source as of: {text(vacancy.data.assessment_source_as_of)} · retrieved {text(vacancy.data.assessment_retrieved_at)}</p></details>{/if}
-    <small>Provisional screening, not occupancy verification.</small>
   {/if}
 </section>
 {/if}
@@ -148,9 +163,10 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
 <section class="evidence-group" aria-label="Soil screening">
   <h2>Soil screening</h2>{@render status(soil)}
   {#if soil.status === 'ready'}
-    {#if !soil.data.available}<p>No published soil assessment · {text(soil.data.reason)}</p>
+    {#if !soil.data.available}<p>No published soil assessment.</p>
+      {#if soil.data.reason}<details><summary>Assessment details</summary><p>{soil.data.reason.replaceAll('_', ' ')}</p></details>{/if}
     {:else}
-      <small>{soil.data.freshness.stale ? 'Stale soil evidence' : 'Stored soil evidence'} · Calculated {date(soil.data.calculated_at)} · {soil.data.freshness.reasons.join(', ')} · Screening only; confirm site with county health department.</small>
+      {#if soil.data.freshness.stale}<small>Soil data is out of date.</small>{/if}
       <dl>
         {#each ['soil_septic','soil_dwelling_without','soil_dwelling_with'] as field}
           {#if has(field as DetailField)}
@@ -162,7 +178,9 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
           {/if}
         {/each}
       </dl>
-      <details><summary>Measured geometry, limits and next site check</summary>
+      <details><summary>Soil sources and next checks</summary>
+        <p>Calculated {date(soil.data.calculated_at)}. Confirm site conditions with the county health department.</p>
+        {#if soil.data.freshness.reasons.length}<p>{soil.data.freshness.reasons.map(reason => reason.replaceAll('_', ' ')).join(', ')}</p>{/if}
         {#if has('soil_acres')}<p>Measured parcel polygon area {acres(soil.data.total_acres)} acres. This is not rated soil coverage or county parcel acreage.</p>{/if}
         {#each ['soil_septic','soil_dwelling_without','soil_dwelling_with'] as field}
           {#if has(field as DetailField)}
@@ -189,16 +207,15 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
 {@render mapAction(selection('zoning', zoning.data.generation_id, zoning.data.geometry_fingerprint, [zone.source_id], `zoning ${text(zone.district_code)} · ${zone.jurisdiction}`, zone.layer_id), zoning.data.freshness.stale)}</div>{:else}No district recorded{/each}{#if zoning.data.zones.some(z => z.district_code === 'CITY')} · CITY is an unverified source code, not a verified district.{/if}</dd>{/if}
         {#if has('zoning_jurisdiction')}<dt>Jurisdiction</dt><dd>{#each zoning.data.jurisdictions as area}<div class="mapped-result">{text(area.name)}
 {@render mapAction(selection('jurisdiction', zoning.data.generation_id, zoning.data.geometry_fingerprint, [area.source_id], `jurisdiction ${text(area.name)}`, area.layer_id), zoning.data.freshness.stale)}</div>{:else}Not recorded{/each}</dd>{/if}
-        {#if has('zoning_unmapped') && zoning.data.unmapped_acres > 0}<dt>Zoning coverage gap</dt><dd class="warning">{acres(zoning.data.unmapped_acres)} acres</dd>{/if}
+        {#if has('zoning_unmapped')}<dt>Zoning coverage gap</dt><dd class:warning={zoning.data.unmapped_acres > 0}>{acres(zoning.data.unmapped_acres)} acres</dd>{/if}
       </dl>
-      <details><summary>Coverage, authority and sources</summary>
-        {#if has('zoning_unmapped')}<p>Unmapped acreage {acres(zoning.data.unmapped_acres)} acres.</p>{/if}
-        {#if has('zoning_district')}{#each zoning.data.zones as zone}<p>Mapped district {text(zone.district_code)} · {zone.jurisdiction} · {acres(zone.area?.acres)} acres.</p>{/each}{/if}
+      {#if zoning.data.freshness.stale}<small>Zoning data is out of date.</small>{/if}
+      {#if has('zoning_district') || has('zoning_jurisdiction')}<small>Mapped zoning does not confirm permitted use.</small>{/if}
+      <details><summary>Zoning sources</summary>
         {#if has('zoning_district') || has('zoning_jurisdiction')}
           {#if zoning.data.zones.some(z => z.jurisdiction === 'Union County')}<a href="https://www.unioncountync.gov/government/departments-f-p/planning-development/unified-development-ordinance" target="_blank" rel="noopener noreferrer">Union County official ordinance page</a> · <a href="https://ucnc-gis.maps.arcgis.com/apps/webappviewer/index.html?id=a1362cc333e04c79a176b1eb6feeddf0" target="_blank" rel="noopener noreferrer">County zoning map</a>.{/if}
           {#if zoning.data.zones.some(z => z.jurisdiction === 'Weddington')}<a href="https://www.townofweddington.com/unified-development-ordinance" target="_blank" rel="noopener noreferrer">Weddington ordinance and use table</a>.{/if}
           {#if !zoning.data.zones.some(z => z.jurisdiction === 'Union County' || z.jurisdiction === 'Weddington')}Official planning link for this mapped jurisdiction is not verified.{/if}
-          <p>Links do not confirm parcel assignment or allowed use.</p>
         {/if}
         <p>{freshness(zoning.data.freshness)}</p>
       </details>
@@ -216,10 +233,12 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
         {#if has('road_distance')}<dt>Mapped road distance</dt><dd>{roads.data.distance_feet == null ? 'Distance not recorded' : roads.data.distance_feet.toFixed(0) + ' feet'}</dd>{/if}
       </dl>
       {#if roads.data.state === 'nearest'}{@render mapAction(selection('roads', roads.data.generation_id, roads.data.geometry_fingerprint, roads.data.ties.map(tie => tie.source_id), `nearest mapped road${roads.data.ties.length > 1 ? 's (tied)' : ''}: ${roads.data.ties.map(tie => text(tie.name ?? tie.Name)).join(', ')}`), roads.data.freshness.stale)}{/if}
-<details><summary>Road status, ties and source</summary>
+{#if roads.data.freshness.stale}<small>Road data is out of date.</small>{/if}
+      <small>A nearby road does not prove legal access.</small>
+      <details><summary>Road status and source</summary>
         {#if has('road_status')}<p>Road status: {text(roads.data.ties[0]?.status ?? roads.data.ties[0]?.Status)}</p>{/if}
         {#if roads.data.ties.length > 1 && (has('road_name') || has('road_status'))}{#each roads.data.ties as tie}<p>{#if has('road_name')}{text(tie.name ?? tie.Name)}{/if}{#if has('road_name') && has('road_status')} · {/if}{#if has('road_status')}{text(tie.status ?? tie.Status)}{/if}</p>{/each}{/if}
-        <p>{freshness(roads.data.freshness)} · Mapped proximity or status does not prove frontage, driveway, or legal access.</p>
+        <p>{freshness(roads.data.freshness)}</p>
       </details>
     {/if}
   {/if}
@@ -239,11 +258,12 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
         {#if has('flood_zones')}<dt>Mapped flood zones</dt><dd>{#each flood.data.zones as zone}<div class="mapped-result">{zone.code || 'unknown'} {zone.subtype || 'subtype not recorded'}: {acres(zone.acres)} acres
 {@render mapAction(selection('flood', flood.data.release?.id, flood.data.geometry_fingerprint, zone.source_ids ?? [], `flood ${zone.code || 'unknown'} · ${zone.subtype || 'subtype not recorded'}`))}</div>{:else}No mapped zone overlap{/each}</dd>{/if}
       </dl>
-      <details><summary>FEMA source and zero-area checks</summary>
-        {#if has('flood_unknown')}<p>Coverage gap {acres(flood.data.acres.unknown)} acres.</p>{/if}
-        {#if has('floodway_acres')}<p>Floodway {acres(flood.data.acres.floodway)} acres.</p>{/if}
+      <small>Blank areas or no mapped overlap do not mean there is no flood risk.</small>
+      <details><summary>FEMA source and panels</summary>
+        {#if has('flood_unknown') && flood.data.acres.unknown === 0}<p>Coverage gap: 0 acres.</p>{/if}
+        {#if has('floodway_acres') && flood.data.acres.floodway === 0}<p>Mapped floodway: 0 acres.</p>{/if}
         {#if has('flood_zones')}<p>Zone X does not distinguish minimal hazard from 0.2% annual-chance area.</p>{#each flood.data.panels as panel}<p>Panel {panel.number} · Effective {date(panel.effective_date)}</p>{/each}{/if}
-        <p>FEMA archive {date(flood.data.release?.issued_at)} · Blank coverage is not proof of no flood risk. Zones may overlap.</p>
+        <p>FEMA archive {date(flood.data.release?.issued_at)} · Zones may overlap.</p>
       </details>
     {/if}
   {/if}

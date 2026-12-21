@@ -119,12 +119,12 @@ async function runPerson(){
 onMount(()=>{void load();return ()=>{active=false;posting?.controller.abort();results=[];query=''}});
 </script>
 <svelte:head><title>Owner details | Landman</title></svelte:head>
-<main class="owner-details"><a class="back" href="/leads">← Back to Leads</a><h1>Owner details</h1><p class="intro">County owner labels and provider contacts are not verified ownership.</p>
+<main class="owner-details"><a class="back" href="/leads">← Back to Leads</a><h1>Owner details</h1>
   <div class="owner-body">
    {#if loading && !loaded}<p role="status">Loading saved contacts…</p>{/if}
    {#if error}<p role="alert">{error}</p><button class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()}>Reload saved history</button>{/if}
    {#if contacts && source}
-    <section class="source"><h3>County recorded owners and mailing address</h3>{#if sourceChanged}<p class="hint" role="status">Recorded owner or mailing address changed, or the entity label changed. Review the new source before searching.</p>{/if}<p>Owner 1: {source.owner_1 || 'Not recorded'} · Owner 2: {source.owner_2 || 'Not recorded'}</p><p>Owner mailing: {[source.mailing.line1,source.mailing.line2,source.mailing.city,source.mailing.state,source.mailing.postal_code].filter(Boolean).join(', ') || 'Not recorded'}</p><p>Person contact provider: {source.provider}. Research matches may be tenants or other occupants. Review sources before choosing a person to search.</p></section>
+    <section class="source"><h3>County recorded owners and mailing address</h3>{#if sourceChanged}<p class="hint" role="status">Recorded owner or mailing address changed, or the entity label changed. Review the new source before searching.</p>{/if}<p>Owner 1: {source.owner_1 || 'Not recorded'} · Owner 2: {source.owner_2 || 'Not recorded'}</p><p>Owner mailing: {[source.mailing.line1,source.mailing.line2,source.mailing.city,source.mailing.state,source.mailing.postal_code].filter(Boolean).join(', ') || 'Not recorded'}</p><p>Contact source: {source.provider}.</p></section>
     <Tabs value={tab} onValueChange={({value})=>tab=value as 'person'|'brave'}>
      <Tabs.List class="owner-tabs" aria-label="Owner research providers">
       <Tabs.Trigger value="person" class="btn">Enformion</Tabs.Trigger>
@@ -132,15 +132,16 @@ onMount(()=>{void load();return ()=>{active=false;posting?.controller.abort();re
      </Tabs.List>
      <Tabs.Content value="person">
       {#if source.entity_owner}<p role="status">Paid person search is unavailable for an entity-name match. Saved searches remain below.</p>{/if}
-    {#if !source.entity_owner}<section aria-label="Person search"><h3>Separate person search</h3><p>Review a recorded owner and county mailing address. Searching a person associated with a company does not establish parcel ownership. An explicit search may use an allowance or incur a charge.</p>
+    {#if !source.entity_owner}<section aria-label="Person search"><h3>Person search</h3>
      <form onsubmit={(event)=>{event.preventDefault();void runPerson()}}>
       <label>Recorded owner<select class="select" bind:value={ownerSlot} onchange={selectOwner}><option value={1} disabled={!source.owner_1}>Owner 1: {source.owner_1 || 'Not recorded'}</option><option value={2} disabled={!source.owner_2}>Owner 2: {source.owner_2 || 'Not recorded'}</option></select></label>
       <div class="fields"><label>First name<input class="input" bind:value={first} /></label><label>Middle name<input class="input" bind:value={middle} /></label><label>Last name<input class="input" bind:value={last} /></label></div>
-      <p class="hint">Enter the reviewed person's name yourself. Web excerpts do not fill these fields.</p>
+      <p class="hint">Check the sources before you enter a name.</p>
       <label>Owner mailing line 1<input class="input" bind:value={line1} /></label><label>Owner mailing line 2<input class="input" bind:value={line2} /></label>
       <div class="fields"><label>City<input class="input" bind:value={city} /></label><label>State<input class="input" bind:value={mailState} /></label><label>Postal code<input class="input" bind:value={postal} /></label></div>
       <label>Results page (each page is a new search)<select class="select" bind:value={page}>{#each Array.from({length:10},(_,index)=>index+1) as number}<option value={number}>{number}</option>{/each}</select></label>
       {#if uncertainty}{#key `${uncertainty.scope.epoch}:${uncertainty.requestId}`}<label class="warning"><input class="checkbox" type="checkbox" checked={acknowledgedUncertainty} disabled={Boolean(posting)} onchange={(event)=>{if(!posting && uncertainty && !cardExcluded)acknowledged=event.currentTarget.checked?uncertainty:null}} /> A previous search is pending or uncertain. I reviewed saved history and accept that another search may incur a duplicate charge.</label>{/key}{/if}
+      <p class="hint">Each search can use your allowance or incur a charge.</p>
       <button type="submit" class="btn btn-sm preset-filled-primary-500" disabled={!contacts.enabled || contacts.excluded || !validForm || !selectedOwner || !nameValid || !addressValid || Boolean(posting) || (recentUncertain && !acknowledgedUncertainty)}>Search person (paid)</button>
      </form>
      {#if !contacts.enabled || contacts.excluded || cardExcluded || !scope}<p role="status">{contacts.excluded || cardExcluded?'This lead is excluded. Restore it before searching.':!scope?'Reload saved history to review this lead before searching.':'Person search is unavailable.'}</p>{/if}
@@ -148,7 +149,7 @@ onMount(()=>{void load();return ()=>{active=false;posting?.controller.abort();re
      {#if personError}<p role="alert">{personError}</p>{/if}
      {#if scope && (personError || sourceChanged)}<button class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void load()}>Reload saved history</button>{/if}
     </section>{/if}
-    <section aria-label="Stored person candidates"><h3>Stored person candidates</h3><p>Every candidate is unreviewed. A provider connected flag does not verify current ownership.</p>
+    <section aria-label="Stored person candidates"><h3>Stored person candidates</h3><p>These matches do not verify ownership or contact details.</p>
      {#if contacts.lookups.length===0}<p>No person searches stored yet.</p>{/if}
      {#each contacts.lookups as lookup (lookup.id)}<article class="lookup"><h4>Owner {lookup.snapshot.owner_slot ?? '?'} · {lookup.snapshot.recorded_owner || 'Recorded owner unavailable'} · {new Date(lookup.created_at).toLocaleString()}</h4><p>Search page {lookup.snapshot.page ?? 1} · {lookup.status} · {lookup.snapshot.submitted_address ? [lookup.snapshot.submitted_address.line1,lookup.snapshot.submitted_address.line2,lookup.snapshot.submitted_address.city,lookup.snapshot.submitted_address.state,lookup.snapshot.submitted_address.postal_code].filter(Boolean).join(', ') : 'Submitted address unavailable'}</p>
       {#if lookup.snapshot.fingerprint && lookup.snapshot.fingerprint!==source.fingerprint}<p class="hint">Owner or mailing address changed. Review this stored match.</p>{/if}
@@ -159,14 +160,14 @@ onMount(()=>{void load();return ()=>{active=false;posting?.controller.abort();re
     </section>
      </Tabs.Content>
      <Tabs.Content value="brave">
-    <section aria-label="Business research"><h3>Business research</h3><p>Search links are not verified owner identities or contacts. Open and review a source yourself.</p>
+    <section aria-label="Business research"><h3>Business research</h3>
      <div class="buttons"><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>preset('business')}>Use business name</button><button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>preset('mailing')}>Use owner mailing address</button></div>
      <form onsubmit={(event)=>{event.preventDefault();void runResearch()}}><label>Research query<input class="input" bind:value={query} disabled={!research?.enabled || !validForm} /></label>
       {#if query && !queryValid}<p class="hint">Use a short query without extra spaces or line breaks.</p>{/if}
       <button type="submit" class="btn btn-sm preset-filled-primary-500" disabled={!research?.enabled || !validForm || !queryValid || Boolean(posting)}>Search business web</button></form>
      {#if !research?.enabled}<p role="status">{research?.reason || 'Research unavailable.'}</p>{/if}
      {#if researchError}<p role="alert">{researchError}</p>{/if}
-     {#if searched}<p>Web results are not verified owners or contacts. Only the first ten links are shown.{moreResults?' More results may exist.':''}</p>
+     {#if searched}<p>These links do not verify ownership or contact details.{moreResults?' More results may exist.':''}</p>
       {#if results.length===0}<p>No web results returned.</p>{/if}
       <ul class="research-links">{#each results as result}<li>{#if safeURL(result.url)}<a href={safeURL(result.url) ?? undefined} target="_blank" rel="noopener noreferrer">{result.title}</a>{:else}<strong>{result.title}</strong><span> · Link unavailable</span>{/if}<p class="url">{safeURL(result.url) || 'Unsafe link omitted'}</p><p>{result.description}</p></li>{/each}</ul>{/if}
     </section>
@@ -203,5 +204,5 @@ onMount(()=>{void load();return ()=>{active=false;posting?.controller.abort();re
 :global(.owner-details .candidate){padding:8px;border:1px solid #535b63;border-radius:5px;overflow-wrap:anywhere}
 :global(.owner-details .candidate h5){margin:0 0 6px}
 @media(max-width:480px){:global(.owner-details .fields){grid-template-columns:repeat(2,minmax(0,1fr))}}
-.back{color:#85c5ff;text-decoration:underline}.intro{color:#b8c3cd;margin:5px 0 16px}main.owner-details{padding:24px 20px 60px}.owner-details h1{font-size:24px;font-weight:700;margin:12px 0 2px}.owner-details form button[type=submit]{justify-self:start}
+.back{color:#85c5ff;text-decoration:underline}main.owner-details{padding:24px 20px 60px}.owner-details h1{font-size:24px;font-weight:700;margin:12px 0 2px}.owner-details form button[type=submit]{justify-self:start}
 </style>

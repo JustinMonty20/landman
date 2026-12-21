@@ -62,7 +62,7 @@ await expect(page.getByRole('textbox',{name:'Follow-up message'})).toBeVisible()
 await page.screenshot({path:info.outputPath('02-nonfavorite-tasks-tab.png'),fullPage:true});
 await page.getByRole('link',{name:'Tasks',exact:true}).click();
 await expect(page.getByRole('heading',{name:'Tasks',exact:true})).toBeVisible();
-await expect(page.getByRole('link',{name:/Parcel 009845/})).toHaveAttribute('href',`/?parcel=${parcel}&tab=tasks`);
+await expect(page.getByRole('link',{name:'Open parcel 009845'})).toHaveAttribute('href',`/?parcel=${parcel}&tab=tasks`);
 await page.screenshot({path:info.outputPath('03-global-tasks.png'),fullPage:true});expect(reads).toBeGreaterThan(0);
 });
 test('parcel Clear all requires confirmation and affects only that parcel',async({page},info)=>{
@@ -74,13 +74,13 @@ return route.fulfill({json:{count:cleared?0:1,snapshot:'0123456789abcdef01234567
 await page.route(`**/api/me/parcels/${parcel}/tasks*`,route=>route.fulfill({json:{items:cleared?[]:[first],next:''}}));
 await page.route('**/api/me/crm/tasks*',route=>route.fulfill({json:{items:cleared?[task(other,other)]:[first,task(other,other)],next:''}}));
 await page.goto(`/?parcel=${parcel}&tab=tasks`);await expect(page.getByText('Fixture follow up')).toBeVisible();
-await page.getByRole('button',{name:'Clear all tasks…'}).click();await expect(page.getByRole('group',{name:'Confirm clear all tasks'})).toContainText('Cancel 1 open tasks on this parcel');
+await page.getByRole('button',{name:'Cancel open tasks…'}).click();await expect(page.getByRole('group',{name:'Confirm task cancellation'})).toContainText('Cancel 1 open task and any pending reminders on this parcel? Completed tasks and record checks stay as they are.');
 await page.screenshot({path:info.outputPath('04-clear-confirmation.png'),fullPage:true});
 await page.getByRole('button',{name:'Keep tasks'}).click();expect(posts).toBe(0);await expect(page.getByText('Fixture follow up')).toBeVisible();
-await page.getByRole('button',{name:'Clear all tasks…'}).click();await page.getByRole('button',{name:'Confirm clear all'}).click();expect(posts).toBe(1);
+await page.getByRole('button',{name:'Cancel open tasks…'}).click();await page.getByRole('button',{name:'Confirm cancellation'}).click();expect(posts).toBe(1);
 await expect(page.getByText('No open tasks.')).toHaveCount(0);
-await page.getByRole('link',{name:'Tasks',exact:true}).click();await expect(page.getByRole('link',{name:new RegExp(other)})).toBeVisible();
-await expect(page.getByRole('link',{name:/Parcel 009845/})).toHaveCount(0);
+await page.getByRole('link',{name:'Tasks',exact:true}).click();await expect(page.getByRole('link',{name:'Open parcel',exact:true})).toHaveAttribute('href',`/?parcel=${other}&tab=tasks`);
+await expect(page.getByRole('link',{name:'Open parcel 009845'})).toHaveCount(0);
 await page.screenshot({path:info.outputPath('05-other-parcel-survives.png'),fullPage:true});
 });
 test('first task retains nonfavorite revision so the first star succeeds once',async({page},info)=>{
@@ -124,9 +124,9 @@ await expect(page.getByRole('textbox',{name:'Follow-up message'})).toHaveCount(0
 await expect(page.getByRole('button',{name:'Edit / snooze'})).toHaveCount(0);
 await expect(page.getByRole('button',{name:/Simulate SMS/})).toHaveCount(0);
 await expect(page.getByRole('button',{name:'Complete task'})).toBeVisible();
-await page.getByRole('button',{name:'Clear all tasks…'}).click();await expect(page.getByRole('group',{name:'Confirm clear all tasks'})).toBeVisible();
+await page.getByRole('button',{name:'Cancel open tasks…'}).click();await expect(page.getByRole('group',{name:'Confirm task cancellation'})).toBeVisible();
 await page.screenshot({path:info.outputPath('07-excluded-clear-confirmation.png'),fullPage:true});
-await page.getByRole('button',{name:'Confirm clear all'}).click();await expect(page.getByText('No open tasks.')).toHaveCount(0);expect(posts).toBe(1);
+await page.getByRole('button',{name:'Confirm cancellation'}).click();await expect(page.getByText('No open tasks.')).toHaveCount(0);expect(posts).toBe(1);
 });
 test('Clear all rejects changed confirmation and keeps refreshed tasks',async({page})=>{
 await fixture(page);let attempts=0;
@@ -137,10 +137,10 @@ return route.fulfill({json:{count:1,snapshot:'0123456789abcdef0123456789abcdef'}
 await page.route(`**/api/me/parcels/${parcel}/tasks*`,route=>route.fulfill({json:{items:[task(other,parcel)],next:''}}));
 await page.goto(`/?parcel=${parcel}&tab=tasks`);
 await expect(page.getByText('Fixture follow up')).toBeVisible();
-await page.getByRole('button',{name:'Clear all tasks…'}).click();
-await page.getByRole('button',{name:'Confirm clear all'}).click();
-await expect(page.getByRole('region',{name:'Parcel follow-up tasks'}).getByRole('alert')).toContainText('Task count changed');
-await expect(page.getByRole('group',{name:'Confirm clear all tasks'})).toHaveCount(0);
+await page.getByRole('button',{name:'Cancel open tasks…'}).click();
+await page.getByRole('button',{name:'Confirm cancellation'}).click();
+await expect(page.getByRole('region',{name:'Parcel follow-up tasks'}).getByRole('alert')).toContainText('The task list changed');
+await expect(page.getByRole('group',{name:'Confirm task cancellation'})).toHaveCount(0);
 await expect(page.getByText('Fixture follow up')).toBeVisible();expect(attempts).toBe(1);
 });
 test('task editor fits date and time controls in narrow pane and enforces one segment',async({page},info)=>{
@@ -205,7 +205,7 @@ await expect(pane.getByText('157 characters remaining')).toBeVisible();
 await message.fill('A😀');
 await expect(pane.getByText('67 characters remaining')).toBeVisible();
 await message.fill('^'.repeat(81));
-await expect(pane.getByRole('alert')).toContainText('Message is too long for one SMS');
+await expect(pane.getByRole('alert')).toContainText('Shorten the message to save this task.');
 await expect(pane.getByRole('button',{name:'Create task'})).toBeDisabled();
 await message.fill('😀'.repeat(36));
 await expect(pane.getByRole('button',{name:'Create task'})).toBeDisabled();
@@ -273,13 +273,13 @@ test('edit keeps the loaded fold instant and validates skipped hours before resc
  await expect(skipped.getByRole('button',{name:'Set time'})).toBeDisabled();
  await skipped.getByRole('button',{name:'Cancel'}).click();
  await expect(pane.getByRole('button',{name:'Due time'})).toContainText('01:30');
- await expect(pane.getByRole('button',{name:'Save new schedule version'})).toBeDisabled();
+ await expect(pane.getByRole('button',{name:'Save changes'})).toBeDisabled();
  await pane.getByLabel('Due date',{exact:true}).fill('2030-02-30');
- await expect(pane.getByRole('button',{name:'Save new schedule version'})).toBeDisabled();
+ await expect(pane.getByRole('button',{name:'Save changes'})).toBeDisabled();
  await pane.getByLabel('Due date',{exact:true}).fill('2030-11-03');
  await chooseTime(page,'02:45');
  await pane.getByRole('textbox',{name:'Follow-up message'}).fill('Edited reminder');
  await pane.getByLabel(/Time zone offset/).selectOption('2030-11-03T02:45:00-05:00');
- await pane.getByRole('button',{name:'Save new schedule version'}).click();
+ await pane.getByRole('button',{name:'Save changes'}).click();
  await expect(pane.getByText('Task saved.',{exact:false})).toBeVisible();expect(saved).toBe(true);
 });

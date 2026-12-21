@@ -25,9 +25,9 @@ export function emptyFilterDraft(): FilterDraft {
 
 export function filterSelections(filters: FilterDraft): FilterSelection[] {
   const selections: FilterSelection[] = [];
-  if (filters.businessName) selections.push({ key: 'businessName', group: 'Owner', label: 'Entity-name signal' });
-  if (filters.estateHeirs) selections.push({ key: 'estateHeirs', group: 'Owner', label: 'Estate / heirs' });
-  if (filters.outOfState) selections.push({ key: 'outOfState', group: 'Owner', label: 'Out-of-state mailing' });
+  if (filters.businessName) selections.push({ key: 'businessName', group: 'Owner', label: 'Business suffix in owner name' });
+  if (filters.estateHeirs) selections.push({ key: 'estateHeirs', group: 'Owner', label: 'Estate or heirs in owner name' });
+  if (filters.outOfState) selections.push({ key: 'outOfState', group: 'Owner', label: 'Mailing address outside NC' });
   if (filters.delinquent) selections.push({ key: 'delinquent', group: 'Tax', label: 'Reported delinquent taxes' });
   if (filters.foreclosure) selections.push({ key: 'foreclosure', group: 'Tax', label: 'Foreclosure record' });
   if (filters.minAcres !== undefined) selections.push({ key: 'minAcres', group: 'Parcel', label: `At least ${filters.minAcres} acres` });
