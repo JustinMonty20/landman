@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseRules, applicable, plan, matches } from './rules.ts';
@@ -77,6 +78,45 @@ test('fingerprints include unchanged relevant siblings and staged content but ex
     const second=fingerprint(dir,key,'config');git(dir,'add','.');assert.notEqual(fingerprint(dir,key,'config'),second);
     assert.notEqual(fingerprint(dir,key,'other config'),fingerprint(dir,key,'config'));
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test('fingerprint Git process count does not grow with the number of files',()=>{
+  const dir=fixture();
+  try {
+    for(let i=0;i<24;i++) writeFileSync(join(dir,'infra','terraform',`file-${i}.tf`),'input');
+    git(dir,'add','.');
+    const bin=join(dir,'.git','bin'),log=join(dir,'.git','git-calls');
+    mkdirSync(bin);
+    writeFileSync(join(bin,'git'),'#!/bin/sh\nprintf "call\\n" >> "$PV_GIT_LOG"\nexec "$PV_REAL_GIT" "$@"\n',{mode:0o755});
+    const realGit=execFileSync('sh',['-c','command -v git'],{encoding:'utf8'}).trim();
+    execFileSync(process.execPath,['--input-type=module','-e',
+      `import { fingerprint } from ${JSON.stringify(new URL('./changes.ts',import.meta.url).href)}; fingerprint(${JSON.stringify(dir)},['infra/terraform/**'],'config');`],
+      {env:{...process.env,PATH:bin+':'+process.env.PATH,PV_GIT_LOG:log,PV_REAL_GIT:realGit}});
+    const calls=readFileSync(log,'utf8').trim().split('\n').length;
+    assert(calls<=3,`Expected at most 3 Git processes, got ${calls}`);
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
+test('batched fingerprints preserve index bytes, unusual names, deletions and conflict stages',()=>{
+  const dir=fixture();
+  const hash=data=>createHash('sha256').update(data).digest('hex');
+  const expected=()=>{
+    const names=raw=>raw.toString('utf8').split('\0').filter(Boolean);
+    const paths=new Set([...names(execFileSync('git',['-C',dir,'ls-files','--cached','--others','--exclude-standard','-z'])),...names(execFileSync('git',['-C',dir,'ls-tree','-r','--name-only','-z','HEAD']))]);
+    const parts=['config',''];
+    for(const path of [...paths].filter(p=>matches('infra/terraform/**',p)).sort()) {
+      let content='absent';try {content=hash(readFileSync(join(dir,path)));} catch(error) {if(error.code!=='ENOENT') throw error;}
+      parts.push(path,content,hash(execFileSync('git',['-C',dir,'ls-files','--stage','-z','--',path])));
+    }
+    return hash(parts.join('\0'));
+  };
+  const check=()=>assert.equal(fingerprint(dir,['infra/terraform/**'],'config'),expected());
+  try {
+    for(const name of ['with space.tf','with\ttab.tf','with\nnewline.tf','é.tf']) writeFileSync(join(dir,'infra','terraform',name),'input');
+    check();git(dir,'add','.');check();
+    rmSync(join(dir,'infra','terraform','sibling.tf'));check();
+    const oid=git(dir,'rev-parse','HEAD:infra/terraform/main.tf');
+    execFileSync('git',['-C',dir,'update-index','--index-info'],{input:`0 ${'0'.repeat(40)}\tinfra/terraform/main.tf\n100644 ${oid} 1\tinfra/terraform/main.tf\n100644 ${oid} 2\tinfra/terraform/main.tf\n100644 ${oid} 3\tinfra/terraform/main.tf\n`});
+    check();
+  } finally {rmSync(dir,{recursive:true,force:true});}
 });
 test('continuation permits one retry per unchanged input fingerprint',()=>{
   const first=nextContinuation({fingerprint:'',attempts:0},'inputs');

@@ -1,6 +1,6 @@
 <script lang="ts">
 import { page } from '$app/state';
-import { counties } from '../../lib/counties';
+import { counties, countyStatus } from '../../lib/counties';
 const selected = $derived(counties.find((county) => county.id === page.url.searchParams.get('county')));
 </script>
 <svelte:head>
@@ -15,7 +15,7 @@ const selected = $derived(counties.find((county) => county.id === page.url.searc
       <ul aria-label="County coverage status">
         {#each counties as county (county.id)}
           <li>
-            <div><h2>{county.name} County, {county.state}</h2><p class="status">{county.status === 'configured' ? 'Parcel search available' : 'Map outline only'}</p>
+            <div><h2>{county.name} County, {county.state}</h2><p class="status">{countyStatus(county)}</p>
             </div>
             <a class="btn btn-sm preset-outlined-surface-300-700 bg-surface-900" href={`/?county=${county.id}`} aria-label={`Show on map: ${county.name} County`}>Show on map</a>
           </li>

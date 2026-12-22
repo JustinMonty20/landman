@@ -255,7 +255,7 @@ export default function (pi: ExtensionAPI) {
   pi.on('before_agent_start', (_event, ctx) => {
     const states = refresh(ctx);
     const pending = states.flatMap(s => s.items).filter(i => i.required && i.state !== 'passed');
-    return { message: { customType: 'path-verification', content: pending.length || fault || states.some(s => s.issue) ? `Verification incomplete. ${lastDetail}\nWhen automatic Make checks are on, leave pending eligible checks for the final turn. Use path_verification with status/preflight/run/postflight for other checks. A runner result is not proof of the skill review. Never claim verified while required checks are incomplete.` : 'Verification status: required checks passed or not applicable. Recheck at settlement.', display: false } };
+    return { message: { customType: 'path-verification', content: pending.length || fault || states.some(s => s.issue) ? `Verification incomplete. ${fault || render(states)}\nWhen automatic Make checks are on, leave pending eligible checks for the final turn. Use path_verification with status/preflight/run/postflight for other checks. A runner result is not proof of the skill review. Never claim verified while required checks are incomplete.` : 'Verification status: required checks passed or not applicable. Recheck at settlement.', display: false } };
   });
   pi.on('tool_result', (_event, ctx) => { refresh(ctx); });
   // Pi clears the run's abort signal before agent_before_settle.
@@ -335,15 +335,20 @@ export default function (pi: ExtensionAPI) {
     if (!incomplete) return;
     const current = roots.get(sessionRoot);
     if (!current) return { entries: [...event.entries, { type: 'custom_message', customType: 'path-verification', content: `BLOCK: ${lastDetail}`, display: true }] };
+    const detail = fault || render(snapshots);
+    const actionable = snapshots.some(s => !s.issue && s.items.some(i => i.required && i.state !== 'passed' && i.state !== 'blocked'));
+    if (fault || !actionable) return { entries: [...event.entries, {
+      type: 'custom_message', customType: 'path-verification', content: `BLOCK: ${detail}`, display: true,
+    }] };
     const fingerprintNow = digest(JSON.stringify(snapshots.map(s => [s.root, s.configHash, s.issue, s.items.map(i => [i.key, i.fingerprint])])));
     const next = nextContinuation(current.continuation, fingerprintNow);
     current.continuation = { fingerprint: next.fingerprint, attempts: next.attempts };
     if (!next.continue) {
       persist({ root: current.baseline.root, state: current, config: '', configHash: '', items: [], changed: [] });
-      return { entries: [...event.entries, { type: 'custom_message', customType: 'path-verification', content: `BLOCK: verification incomplete; no further automatic retry. ${lastDetail}`, display: true }] };
+      return { entries: [...event.entries, { type: 'custom_message', customType: 'path-verification', content: `BLOCK: verification incomplete; no further automatic retry. ${detail}`, display: true }] };
     }
     persist({ root: current.baseline.root, state: current, config: '', configHash: '', items: [], changed: [] });
-    return { entries: [...event.entries, { type: 'custom_message', customType: 'path-verification', content: `Verification incomplete. Attempt outstanding checks or report a blocker; do not claim success. ${lastDetail}`, display: true }], continue: true };
+    return { entries: [...event.entries, { type: 'custom_message', customType: 'path-verification', content: `Verification incomplete. Attempt outstanding checks or report a blocker; do not claim success. ${detail}`, display: true }], continue: true };
     } catch (error) {
       return { entries: [...event.entries, { type: 'custom_message', customType: 'path-verification', content: `BLOCK: verification handler failed: ${(error as Error).message}`, display: true }] };
     }

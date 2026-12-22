@@ -114,6 +114,25 @@ AFTER DELETE ON vacancy_live_structures REFERENCING OLD TABLE AS deleted
 FOR EACH STATEMENT EXECUTE FUNCTION vacancy_invalidate_changed_structure_rows();
 
 -- +goose StatementBegin
+CREATE FUNCTION vacancy_invalidate_truncated_structure_rows() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE admitted uuid[];
+BEGIN
+ SELECT array_agg(v.generation_id) INTO admitted
+ FROM vacancy_live_validation v
+ WHERE v.source_name='union_structures_171';
+ IF admitted IS NULL THEN
+  RETURN NULL;
+ END IF;
+ DELETE FROM vacancy_assessments WHERE structure_generation=ANY(admitted);
+ DELETE FROM vacancy_live_validation WHERE generation_id=ANY(admitted);
+ RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER vacancy_structure_rows_truncate_invalidation
+AFTER TRUNCATE ON vacancy_live_structures
+FOR EACH STATEMENT EXECUTE FUNCTION vacancy_invalidate_truncated_structure_rows();
+
+-- +goose StatementBegin
 CREATE FUNCTION vacancy_invalidate_changed_assessment_rows() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE changed uuid[]; admitted uuid[];
 BEGIN
@@ -150,6 +169,25 @@ FOR EACH STATEMENT EXECUTE FUNCTION vacancy_invalidate_changed_assessment_rows()
 CREATE TRIGGER vacancy_assessment_rows_delete_invalidation
 AFTER DELETE ON vacancy_live_assessments REFERENCING OLD TABLE AS deleted
 FOR EACH STATEMENT EXECUTE FUNCTION vacancy_invalidate_changed_assessment_rows();
+
+-- +goose StatementBegin
+CREATE FUNCTION vacancy_invalidate_truncated_assessment_rows() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE admitted uuid[];
+BEGIN
+ SELECT array_agg(v.generation_id) INTO admitted
+ FROM vacancy_live_validation v
+ WHERE v.source_name='union_assessed_value_0';
+ IF admitted IS NULL THEN
+  RETURN NULL;
+ END IF;
+ DELETE FROM vacancy_assessments WHERE assessment_generation=ANY(admitted);
+ DELETE FROM vacancy_live_validation WHERE generation_id=ANY(admitted);
+ RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER vacancy_assessment_rows_truncate_invalidation
+AFTER TRUNCATE ON vacancy_live_assessments
+FOR EACH STATEMENT EXECUTE FUNCTION vacancy_invalidate_truncated_assessment_rows();
 
 -- Preserve a current legacy result only if its year matches the new rule.
 -- Keep earlier validation results as history.

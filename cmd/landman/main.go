@@ -626,6 +626,9 @@ func runManual(ctx context.Context, mode string, runner requiredRunner, executor
 			if result.err != nil && (result.outcome == jobs.OutcomeSuccess || result.outcome == "") {
 				if errors.Is(result.err, context.DeadlineExceeded) || errors.Is(result.err, context.Canceled) {
 					result.outcome = jobs.OutcomeInterrupted
+					if !strings.Contains(result.err.Error(), definition.ID) {
+						result.err = fmt.Errorf("required %s: %w", definition.ID, result.err)
+					}
 				} else {
 					result.outcome = jobs.OutcomeFailed
 				}
