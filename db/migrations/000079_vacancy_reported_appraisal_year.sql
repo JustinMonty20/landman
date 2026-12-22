@@ -192,6 +192,12 @@ WHERE p.id=(SELECT id FROM vacancy_source_policy WHERE source_name=v.source_name
  AND (v.source_name<>'union_assessed_value_0' OR
       r.proof->'selected_reported_av_year'=to_jsonb(v.selected_reported_av_year));
 
+-- Rename retained publication facts before callers can read the upgraded schema.
+-- Preserve the year used to publish each row and all other facts.
+UPDATE vacancy_assessments
+SET facts=(facts-'effective_av_year') || jsonb_build_object('reported_av_year',facts->'effective_av_year')
+WHERE facts ? 'effective_av_year' AND NOT facts ? 'reported_av_year';
+
 -- +goose Down
 -- +goose StatementBegin
 DO $$ BEGIN RAISE EXCEPTION 'reported appraisal-year selection cannot be downgraded'; END $$;

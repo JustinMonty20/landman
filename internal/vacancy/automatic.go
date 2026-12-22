@@ -156,7 +156,7 @@ func validateAndAdmit(ctx context.Context, tx pgx.Tx, source string) (validation
 
 func latestReportedAVYear(ctx context.Context, tx pgx.Tx, generation string) (int, error) {
 	rows, err := tx.Query(ctx, `SELECT DISTINCT parcel_year,assess_category
-FROM vacancy_live_assessments WHERE generation_id=$1::uuid`, generation)
+FROM vacancy_live_assessments WHERE generation_id=$1::uuid AND assess_category='AV'`, generation)
 	if err != nil {
 		return 0, fmt.Errorf("select reported assessment years: %w", err)
 	}

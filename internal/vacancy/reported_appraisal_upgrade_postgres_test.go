@@ -4,12 +4,18 @@ package vacancy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/JustinMonty20/landman/internal/parcelapi"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -73,7 +79,17 @@ VALUES('union_assessed_value_0',1,'https://example.test/0/query',current_date,da
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_validation_result WHERE source_name='union_assessed_value_0' AND accepted`).Scan(&accepted); err != nil || accepted != 3 {
 		t.Fatalf("legacy accepted results=%d: %v", accepted, err)
 	}
-	t.Log("seeded migration 78 with three immutable admitted assessment histories")
+	if _, err := pool.Exec(ctx, `INSERT INTO parcels(county_id,county_code,source_name,source_parcel_id,parcel_number,shape)
+VALUES('union','179','union_county_gis','reported-av-upgrade','reported-av-upgrade',ST_MakeEnvelope(0,0,1,1,3857));
+INSERT INTO vacancy_assessments(parcel_id,tier,rule_version,parcel_generation,structure_generation,assessment_generation,facts,reason)
+SELECT p.id,'review',1,'legacy-upgrade',v.generation_id,v.generation_id,
+jsonb_build_object('effective_av_year',v.effective_av_year,'building_value',0),'legacy published tier'
+FROM parcels p CROSS JOIN vacancy_current_validation v
+JOIN vacancy_latest_observations h ON h.source_name=v.source_name AND h.capture_id=v.capture_id
+WHERE p.source_parcel_id='reported-av-upgrade' AND v.source_name='union_assessed_value_0'`); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("seeded migration 78 with three immutable admitted assessment histories and published legacy facts")
 }
 
 func createLegacyAssessmentGeneration(t *testing.T, ctx context.Context, pool *pgxpool.Pool, ordinal int, addRow, admit bool) string {
@@ -147,13 +163,12 @@ WHERE v.normalized_sha256=$1 GROUP BY v.generation_id,v.selected_reported_av_yea
 		}
 	}
 
-	if _, err := pool.Exec(ctx, `INSERT INTO parcels(county_id,county_code,source_name,source_parcel_id,parcel_number,shape)
-VALUES('union','179','union_county_gis','reported-av-upgrade','reported-av-upgrade',ST_MakeEnvelope(0,0,1,1,3857))`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO vacancy_assessments(parcel_id,tier,rule_version,parcel_generation,structure_generation,assessment_generation,facts,reason)
-SELECT id,'review',1,'legacy-upgrade',$1::uuid,$1::uuid,'{}'::jsonb,'legacy published tier' FROM parcels WHERE source_parcel_id='reported-av-upgrade'`, ids[2]); err != nil {
-		t.Fatal(err)
+	var reportedYear int
+	var legacyKey, preservedValue bool
+	if err := pool.QueryRow(ctx, `SELECT (facts->>'reported_av_year')::integer,
+facts ? 'effective_av_year',facts @> '{"building_value":0}'::jsonb
+FROM vacancy_assessments WHERE assessment_generation=$1::uuid`, ids[2]).Scan(&reportedYear, &legacyKey, &preservedValue); err != nil || reportedYear != year || legacyKey || !preservedValue {
+		t.Fatalf("published facts before Publish: reported year=%d legacy key=%t preserved value=%t: %v", reportedYear, legacyKey, preservedValue, err)
 	}
 
 	unadmitted := createLegacyAssessmentGeneration(t, ctx, pool, 4, false, false)
@@ -240,4 +255,53 @@ VALUES($1::uuid,2,'insert-change','reported-av-upgrade',extract(year from curren
 		t.Fatalf("changed admitted row retained derived rows=%d: %v", derived, err)
 	}
 	t.Log("migration 79 preserved historical admissions, skipped derived deletes for unadmitted inserts, and invalidated admitted INSERT/UPDATE/DELETE changes")
+	checkReportedAVPublicationAfterUpgrade(t, ctx, pool)
+}
+
+func checkReportedAVPublicationAfterUpgrade(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	fixture, err := os.ReadFile("testdata/publication.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	approval := regexp.MustCompile(`(?s)INSERT INTO vacancy_live_validation\(.*?;`)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollbackUpgradeTest(t, ctx, tx)
+	if _, err = tx.Exec(ctx, approval.ReplaceAllString(string(fixture), "")); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := os.ReadFile("testdata/source_policy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policyPath := filepath.Join(t.TempDir(), "source_policy.json")
+	if err = os.WriteFile(policyPath, []byte(strings.ReplaceAll(string(policy), `"version": 1`, `"version": 2`)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VACANCY_SOURCE_POLICY_PATH", policyPath)
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatalf("publish after migration 79: %v", err)
+	}
+	var parcelID string
+	if err = pool.QueryRow(ctx, `SELECT id::text FROM parcels WHERE source_parcel_id='vacancy-test-a'`).Scan(&parcelID); err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	parcelapi.New(pool).ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/parcels/"+parcelID+"/vacancy", nil))
+	var result struct {
+		Available bool                       `json:"available"`
+		Facts     map[string]json.RawMessage `json:"facts"`
+	}
+	if err = json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || !result.Available || string(result.Facts["reported_av_year"]) != "2026" || result.Facts["effective_av_year"] != nil {
+		t.Fatalf("vacancy API after upgraded Publish: status=%d body=%s", response.Code, response.Body.String())
+	}
 }

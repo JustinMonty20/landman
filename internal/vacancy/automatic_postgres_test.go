@@ -73,6 +73,9 @@ func TestAutomaticValidationAndReplayFence(t *testing.T) {
 		t.Fatalf("missing policy file: %v", err)
 	}
 	t.Setenv("VACANCY_SOURCE_POLICY_PATH", "testdata/source_policy.json")
+	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_assessments SET assess_category=NULL WHERE ordinal=4`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_structures SET status='unmapped' WHERE pin='auto-vacancy-test-b'`); err != nil {
 		t.Fatal(err)
 	}
