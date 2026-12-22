@@ -17,9 +17,9 @@ docker buildx build --platform linux/amd64 --target property-records --load \
   -t landman-property-records:fargate-local -f containers/Dockerfile .
 ```
 
-The Dockerfile pins the build frontend, Go 1.27.4 builder, and Alpine 3.24 runtime by digest. The APK lock files pin installed operating-system package versions. Go modules use `go.sum` verification. Compilation uses no network, excludes local paths and version-control metadata, and disables CGo. Build caches are not copied into the runtime images.
+The Dockerfile pins the build frontend, Go 1.27.5 builder, and Alpine 3.24 runtime by digest. Build arguments cannot replace these base images. The build rejects malformed APK pins and any difference between the installed package inventory and the target lock file. Go modules use `go.sum` verification. Compilation uses no network, excludes local paths and version-control metadata, and disables CGo. Build caches are not copied into the runtime images.
 
-The allowlist in `.dockerignore` excludes operator settings, Git history, artifacts, infrastructure state, and UI assets from the build context. The runtime contains only installed packages, their version lock, and the required Go executable. Both images use UID and GID 10001. Installed files belong to root. Set-user-ID and set-group-ID file permissions are removed.
+The allowlist in `.dockerignore` excludes operator settings, Git history, artifacts, infrastructure state, and UI assets from the build context. The runtime contains only installed packages, their version lock, and the required Go executable. Both images use UID and GID 10001. Root owns `/work` and the worker executables. Workers cannot modify these paths even if the root filesystem is writable. Keep the root filesystem read-only at runtime and mount writable temporary storage at `/tmp`. Set-user-ID and set-group-ID file permissions are removed.
 
 Do not use the mutable local image tags for deployment. After approval, publish a verified image and use its digest in task definitions. Image publication is outside this work.
 

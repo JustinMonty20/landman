@@ -1,8 +1,6 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
-ARG GO_IMAGE=golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
-ARG RUNTIME_IMAGE=alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
-FROM ${GO_IMAGE} AS build
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
@@ -22,32 +20,27 @@ FROM build AS property-records-build
 RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /out/property-records ./cmd/property-records
 
-FROM ${RUNTIME_IMAGE} AS ingestion
-COPY containers/ingestion.apk.lock /usr/share/landman/packages.lock
-RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
-    apk --update-cache --cache-dir /var/cache/apk add $(cat /usr/share/landman/packages.lock) \
-    && addgroup -g 10001 landman && adduser -D -H -u 10001 -G landman landman \
-    && mkdir -p /work && chown 10001:10001 /work \
-    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
-COPY --from=ingestion-build /out/landman /usr/local/bin/landman
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS runtime
 ENV HOME=/tmp TMPDIR=/tmp
 VOLUME ["/tmp"]
 WORKDIR /work
-USER 10001:10001
 STOPSIGNAL SIGTERM
+
+FROM runtime AS ingestion
+COPY containers/ingestion.apk.lock /usr/share/landman/packages.lock
+RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
+    --mount=type=bind,source=containers/install-runtime.sh,target=/install-runtime.sh \
+    sh /install-runtime.sh
+COPY --chmod=0555 --from=ingestion-build /out/landman /usr/local/bin/landman
+USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/landman"]
 
-FROM ${RUNTIME_IMAGE} AS property-records
+FROM runtime AS property-records
 COPY containers/property-records.apk.lock /usr/share/landman/packages.lock
 RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
-    apk --update-cache --cache-dir /var/cache/apk add $(cat /usr/share/landman/packages.lock) \
-    && addgroup -g 10001 landman && adduser -D -H -u 10001 -G landman landman \
-    && mkdir -p /work && chown 10001:10001 /work \
-    && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
-COPY --from=property-records-build /out/property-records /usr/local/bin/property-records
-ENV HOME=/tmp TMPDIR=/tmp PROPERTY_RECORDS_CHROMIUM=/usr/bin/chromium
-VOLUME ["/tmp"]
-WORKDIR /work
+    --mount=type=bind,source=containers/install-runtime.sh,target=/install-runtime.sh \
+    sh /install-runtime.sh
+COPY --chmod=0555 --from=property-records-build /out/property-records /usr/local/bin/property-records
+ENV PROPERTY_RECORDS_CHROMIUM=/usr/bin/chromium
 USER 10001:10001
-STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/local/bin/property-records"]
