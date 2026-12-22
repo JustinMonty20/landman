@@ -17,6 +17,7 @@ You are a principal engineer.
 
 - Run `make check-plan` from the project root. Run each required check for your changes. Give child agents the same instructions. See [verification](docs/checks.md) for Pi, local checks, and prerequisites.
 - Before a PR, follow [review verification](docs/review-verification.md) for check selection, reviewer access, saved results, and independent review. Report tool failures separately.
+- For every code review, follow the [review evidence requirements](docs/review-verification.md#review-evidence-requirements). Require evidence for each conclusion. Passing tests alone do not establish approval.
 - Inspect the repository root and build manifest before selecting commands. For recurring errors, add a failing example. Prefer a type constraint, then a lint check, then a test. Keep only decisions that need judgment in agent instructions.
 
 ## Rules
