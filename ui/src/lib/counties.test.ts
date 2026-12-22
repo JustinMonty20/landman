@@ -7,7 +7,8 @@ test('coverage contains exactly the nine requested counties with only Union conf
     'Anson, NC', 'Cabarrus, NC', 'Chesterfield, SC', 'Gaston, NC', 'Lancaster, SC', 'Mecklenburg, NC', 'Stanly, NC', 'Union, NC', 'York, SC'
   ]);
   assert.deepEqual(counties.filter((county) => county.status === 'configured').map((county) => county.id), ['37179']);
-  assert.equal(counties.filter((county) => countyStatus(county).startsWith('Locked')).length, 8);
+  assert.equal(counties.filter((county) => countyStatus(county) === 'Parcel search available').length, 1);
+  assert.equal(counties.filter((county) => countyStatus(county) === 'Map outline only').length, 8);
 });
 
 test('each county has one closed boundary with its label inside its display bounds', () => {

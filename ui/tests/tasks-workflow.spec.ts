@@ -79,7 +79,7 @@ await page.screenshot({path:info.outputPath('04-clear-confirmation.png'),fullPag
 await page.getByRole('button',{name:'Keep tasks'}).click();expect(posts).toBe(0);await expect(page.getByText('Fixture follow up')).toBeVisible();
 await page.getByRole('button',{name:'Cancel open tasks…'}).click();await page.getByRole('button',{name:'Confirm cancellation'}).click();expect(posts).toBe(1);
 await expect(page.getByText('No open tasks.')).toHaveCount(0);
-await page.getByRole('link',{name:'Tasks',exact:true}).click();await expect(page.getByRole('link',{name:'Open parcel',exact:true})).toHaveAttribute('href',`/?parcel=${other}&tab=tasks`);
+await page.getByRole('link',{name:'Tasks',exact:true}).click();await expect(page.getByRole('link',{name:`Open parcel ${other.slice(0,8)}`,exact:true})).toHaveAttribute('href',`/?parcel=${other}&tab=tasks`);
 await expect(page.getByRole('link',{name:'Open parcel 009845'})).toHaveCount(0);
 await page.screenshot({path:info.outputPath('05-other-parcel-survives.png'),fullPage:true});
 });

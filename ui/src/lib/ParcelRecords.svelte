@@ -54,6 +54,7 @@ async function reviewChanges(){if(!records||busy||!allChangesDisplayed||!records
 {#if active}<section aria-label="Private property records" class="record-panel">
  <h3>Saved property records</h3>
  <p>Saved records are not a payoff quote.</p>
+ {#if !sourceAvailable}<p role="status">A parcel number is required to fetch or schedule property records.</p>{/if}
  {#if status}<p role="status">{status}</p>{/if}
 <button class="btn preset-filled-primary-500" onclick={()=>send('',{})} disabled={!sourceAvailable||!records||busy||records.operation?.status==='queued'||records.operation?.status==='running'}>Fetch property records</button>
  {#if records}

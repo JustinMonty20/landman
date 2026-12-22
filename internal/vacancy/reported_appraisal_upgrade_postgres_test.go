@@ -254,7 +254,8 @@ VALUES($1::uuid,2,'insert-change','reported-av-upgrade',extract(year from curren
 	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_assessments WHERE assessment_generation=$1::uuid`, ids[2]).Scan(&derived); err != nil || derived != 0 {
 		t.Fatalf("changed admitted row retained derived rows=%d: %v", derived, err)
 	}
-	t.Log("migration 79 preserved historical admissions, skipped derived deletes for unadmitted inserts, and invalidated admitted INSERT/UPDATE/DELETE changes")
+	checkTruncateInvalidation(t, ctx, pool, year)
+	t.Log("migration 79 preserved historical admissions, skipped derived deletes for unadmitted inserts, and invalidated admitted INSERT/UPDATE/DELETE/TRUNCATE changes")
 	checkReportedAVPublicationAfterUpgrade(t, ctx, pool)
 }
 
@@ -303,5 +304,116 @@ func checkReportedAVPublicationAfterUpgrade(t *testing.T, ctx context.Context, p
 	}
 	if response.Code != http.StatusOK || !result.Available || string(result.Facts["reported_av_year"]) != "2026" || result.Facts["effective_av_year"] != nil {
 		t.Fatalf("vacancy API after upgraded Publish: status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func checkTruncateInvalidation(t *testing.T, ctx context.Context, pool *pgxpool.Pool, year int) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollbackUpgradeTest(t, ctx, tx)
+
+	// Re-admit a current assessment generation and verify TRUNCATE invalidates it and derived rows.
+	var captureID, assessGenID string
+	hash := strings.Repeat("5", 64)
+	if err = tx.QueryRow(ctx, `INSERT INTO ingest_captures(source_name,observed_at,manifest,manifest_sha256,storage_mode,published_at)
+VALUES('union_assessed_value_0',now(),convert_to($1,'UTF8'),digest(convert_to($1,'UTF8'),'sha256'),'local',now()) RETURNING id::text`, legacyAssessmentManifest).Scan(&captureID); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO vacancy_live_generations(source_name,capture_id,retrieved_at,observed_count,validation_note,normalized_sha256,normalizer_version,parser_admission_verified,parser_manifest_sha256)
+SELECT source_name,id,observed_at,1,'truncate assessment fixture',$2,'vacancy-rows-v1',true,manifest_sha256 FROM ingest_captures WHERE id=$1::uuid RETURNING id::text`, captureID, hash).Scan(&assessGenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_live_assessments(generation_id,ordinal,object_id,parcel_number,parcel_year,assess_category,market_building)
+VALUES($1::uuid,1,'truncate-assess','reported-av-upgrade',$2,'AV',0)`, assessGenID, year); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_latest_observations(source_name,capture_id,observed_at)
+SELECT source_name,id,observed_at FROM ingest_captures WHERE id=$1::uuid
+ON CONFLICT(source_name) DO UPDATE SET capture_id=EXCLUDED.capture_id,observed_at=EXCLUDED.observed_at`, captureID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,selected_reported_av_year,machine_policy_id)
+SELECT g.id,g.capture_id,g.source_name,g.normalized_sha256,p.source_url,'legacy terms','legacy county coverage','legacy count','legacy snapshot',p.source_as_of,$2,p.id
+FROM vacancy_live_generations g CROSS JOIN vacancy_source_policy p
+WHERE g.id=$1::uuid AND p.source_name=g.source_name AND p.version=1`, assessGenID, year); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,policy_id,policy_version,accepted,reason,proof)
+SELECT v.source_name,v.generation_id,v.capture_id,v.normalized_sha256,p.id,p.version,true,'truncate_fixture',jsonb_build_object('selected_reported_av_year',$2::integer)
+FROM vacancy_live_validation v JOIN vacancy_source_policy p ON p.id=v.machine_policy_id WHERE v.generation_id=$1::uuid`, assessGenID, year); err != nil {
+		t.Fatal(err)
+	}
+
+	// Admit a structure generation and attach a derived vacancy_assessments row referencing both.
+	const structManifest = `{"source":"union_structures_171","kind":"full_scan","count":1,"receipts":[{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&returnCountOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&returnIdsOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&resultOffset=0&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&returnIdsOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&returnCountOnly=true&where=1%3D1"}]}`
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_source_policy(source_name,version,source_url,source_as_of,valid_from,valid_until,coverage_evidence,coverage_reference,terms_evidence,terms_reference,snapshot_evidence,snapshot_reference,status_evidence,current_statuses,other_statuses)
+VALUES('union_structures_171',1,'https://example.test/171/query',current_date,date_trunc('day',now()),date_trunc('day',now())+interval '2 days','legacy county coverage','https://example.test/coverage','legacy terms','https://example.test/terms','legacy snapshot','https://example.test/snapshot','active structures',ARRAY['ACTIVE'],ARRAY['DEMOLISHED'])`); err != nil {
+		t.Fatal(err)
+	}
+	var structCaptureID, structGenID string
+	structHash := strings.Repeat("6", 64)
+	if err = tx.QueryRow(ctx, `INSERT INTO ingest_captures(source_name,observed_at,manifest,manifest_sha256,storage_mode,published_at)
+VALUES('union_structures_171',now(),convert_to($1,'UTF8'),digest(convert_to($1,'UTF8'),'sha256'),'local',now()) RETURNING id::text`, structManifest).Scan(&structCaptureID); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.QueryRow(ctx, `INSERT INTO vacancy_live_generations(source_name,capture_id,retrieved_at,observed_count,validation_note,normalized_sha256,normalizer_version,parser_admission_verified,parser_manifest_sha256)
+SELECT source_name,id,observed_at,1,'truncate structure fixture',$2,'vacancy-rows-v1',true,manifest_sha256 FROM ingest_captures WHERE id=$1::uuid RETURNING id::text`, structCaptureID, structHash).Scan(&structGenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_live_structures(generation_id,ordinal,object_id,status,geometry,source_crs)
+VALUES($1::uuid,1,'truncate-struct','ACTIVE','{"type":"Point","coordinates":[0,0]}'::jsonb,3857)`, structGenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_latest_observations(source_name,capture_id,observed_at)
+SELECT source_name,id,observed_at FROM ingest_captures WHERE id=$1::uuid
+ON CONFLICT(source_name) DO UPDATE SET capture_id=EXCLUDED.capture_id,observed_at=EXCLUDED.observed_at`, structCaptureID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,status_evidence,source_as_of,current_statuses,machine_policy_id)
+SELECT g.id,g.capture_id,g.source_name,g.normalized_sha256,p.source_url,'legacy terms','legacy county coverage','legacy count','legacy snapshot',p.status_evidence,p.source_as_of,p.current_statuses,p.id
+FROM vacancy_live_generations g CROSS JOIN vacancy_source_policy p
+WHERE g.id=$1::uuid AND p.source_name=g.source_name AND p.version=1`, structGenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,policy_id,policy_version,accepted,reason,proof)
+SELECT v.source_name,v.generation_id,v.capture_id,v.normalized_sha256,p.id,p.version,true,'truncate_fixture','{}'::jsonb
+FROM vacancy_live_validation v JOIN vacancy_source_policy p ON p.id=v.machine_policy_id WHERE v.generation_id=$1::uuid`, structGenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_assessments(parcel_id,tier,rule_version,parcel_generation,structure_generation,assessment_generation,facts,reason)
+SELECT id,'review',1,'truncate-upgrade',$1::uuid,$2::uuid,'{}'::jsonb,'truncate check' FROM parcels WHERE source_parcel_id='reported-av-upgrade'`, structGenID, assessGenID); err != nil {
+		t.Fatal(err)
+	}
+
+	var currentAssess, currentStruct bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE generation_id=$1::uuid)`, assessGenID).Scan(&currentAssess); err != nil || !currentAssess {
+		t.Fatalf("assessment generation not current before truncate: %t %v", currentAssess, err)
+	}
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE generation_id=$1::uuid)`, structGenID).Scan(&currentStruct); err != nil || !currentStruct {
+		t.Fatalf("structure generation not current before truncate: %t %v", currentStruct, err)
+	}
+
+	if _, err = tx.Exec(ctx, `TRUNCATE vacancy_live_assessments`); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE generation_id=$1::uuid)`, assessGenID).Scan(&currentAssess); err != nil || currentAssess {
+		t.Fatalf("truncate vacancy_live_assessments retained current validation: %t %v", currentAssess, err)
+	}
+	var derived int
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM vacancy_assessments WHERE assessment_generation=$1::uuid`, assessGenID).Scan(&derived); err != nil || derived != 0 {
+		t.Fatalf("truncate vacancy_live_assessments retained derived rows=%d: %v", derived, err)
+	}
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE generation_id=$1::uuid)`, structGenID).Scan(&currentStruct); err != nil || !currentStruct {
+		t.Fatalf("truncate vacancy_live_assessments unexpectedly invalidated structure validation: %t %v", currentStruct, err)
+	}
+
+	if _, err = tx.Exec(ctx, `TRUNCATE vacancy_live_structures`); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE generation_id=$1::uuid)`, structGenID).Scan(&currentStruct); err != nil || currentStruct {
+		t.Fatalf("truncate vacancy_live_structures retained current validation: %t %v", currentStruct, err)
 	}
 }

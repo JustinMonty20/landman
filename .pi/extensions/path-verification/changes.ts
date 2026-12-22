@@ -78,11 +78,27 @@ export function changes(base: Baseline): string[] {
   const pending = [...new Set([...Object.keys(base.dirty), ...now])].filter(p => base.dirty[p] !== (now.has(p) ? signature(base.root, p) : undefined));
   return [...new Set([...committed, ...pending])].sort();
 }
+function indexEntries(root: string): Map<string, Buffer> {
+  const raw = git(root, 'ls-files', '--stage', '-z');
+  const entries = new Map<string, Buffer>();
+  for (let start = 0; start < raw.length;) {
+    const end = raw.indexOf(0, start);
+    const tab = raw.indexOf(9, start);
+    if (end < 0 || tab < start || tab >= end) throw new Error('Invalid Git index entry');
+    const path = raw.subarray(tab + 1, end).toString('utf8');
+    const row = raw.subarray(start, end + 1);
+    const previous = entries.get(path);
+    entries.set(path, previous ? Buffer.concat([previous, row]) : row);
+    start = end + 1;
+  }
+  return entries;
+}
 export function fingerprint(root: string, patterns: string[], config: string, skillPath?: string): string {
+  const index = indexEntries(root);
   const candidates = new Set([...names(git(root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z')), ...names(git(root, 'ls-tree', '-r', '--name-only', '-z', 'HEAD'))]);
   const parts: string[] = [config, skillPath ?? ''];
   for (const path of [...candidates].filter(p => patterns.some(g => matches(g, p))).sort()) {
-    parts.push(path, fileHash(root, path), indexHash(root, path));
+    parts.push(path, fileHash(root, path), hash(index.get(path) ?? Buffer.alloc(0)));
   }
   return hash(parts.join('\0'));
 }

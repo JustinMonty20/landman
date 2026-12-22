@@ -115,7 +115,7 @@ $effect(()=>{if(refresh>0)void load()});
  <form onsubmit={(e)=>{e.preventDefault();void save()}}>
  <p class="stub-note">SMS reminders are not sent.</p>
  <label>Task message<textarea class="textarea" aria-label="Follow-up message" bind:value={message} oninput={()=>{if(!editing)createID=''}} required disabled={busy}></textarea></label>
- {#if capacity.remaining<0}<p role="alert">Shorten the message to save this task.</p>{:else}<span>{capacity.remaining} characters remaining</span>{/if}
+ {#if capacity.remaining<0}<p role="alert">Shorten the message to save this task. Single-SMS limit: 160 standard characters (some symbols like ^ count as 2) or 70 with emoji or Unicode.</p>{:else}<span>{capacity.remaining} characters remaining</span><span class="stub-note">Single-SMS limit: 160 standard characters (some symbols like ^ count as 2) or 70 with emoji or Unicode.</span>{/if}
  <div class="due-fields">
  <div class="due-field"><span>Due date</span>
  <DatePicker min={parseDate(today)} value={selectedDate} onValueChange={({valueAsString})=>{dueDate=valueAsString[0] ?? '';offset='';createID=''}} disabled={busy} format={(date)=>date.toString()} parse={(text)=>{try{return parseDate(text)}catch{return undefined}}} positioning={{placement:'bottom-end',gutter:6,flip:true,slide:true,overflowPadding:8,strategy:'fixed'}}>
@@ -149,7 +149,7 @@ $effect(()=>{if(refresh>0)void load()});
  {#if loading && items.length===0}<p role="status">Loading tasks…</p>
  {:else if !error && items.length===0 && !parcel}<p>No open follow-ups. Open a parcel to add one.</p>{/if}
  {#snippet taskRow(t:Task)}<li>
-  {#if !parcel}<a href={`/?parcel=${t.parcel_id}&tab=tasks`}>Open parcel{t.parcel_number ? ` ${t.parcel_number}` : ''}</a>{/if}
+  {#if !parcel}<a href={`/?parcel=${t.parcel_id}&tab=tasks`}>Open parcel {t.parcel_number || t.parcel_id.slice(0, 8)}</a>{/if}
   <p class="message">{t.message}</p><p>{#if parcel}<strong>{Date.parse(t.due_at)<now?'Overdue':'Upcoming'}</strong> · {/if}{display(t)} ({t.timezone})</p>
   <div class="buttons">{#if parcel && editable}<button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>edit(t)} disabled={busy}>Edit / snooze</button>{/if}
   <button type="button" class="btn btn-sm preset-outlined-surface-300-700" onclick={()=>void action(t,'complete')} disabled={busy}>Complete task</button>

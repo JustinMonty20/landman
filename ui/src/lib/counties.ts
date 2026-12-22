@@ -23,7 +23,7 @@ export function mapDetail(zoom: number): MapDetail {
   return zoom < 13 ? 'county' : 'parcels';
 }
 export const countyStatus = (county: County) => county.status === 'configured'
-  ? 'Ingestion configured' : 'Locked — ingestion not configured';
+  ? 'Parcel search available' : 'Map outline only';
 
 export const countyGeometry: FeatureCollection<Polygon> = {
   type: 'FeatureCollection',

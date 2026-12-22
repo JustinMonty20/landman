@@ -854,6 +854,9 @@ func TestRunManualStepDeadlineAfterCleanReturn(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("runManual() error = %v, want context.DeadlineExceeded", err)
 	}
+	if !strings.Contains(err.Error(), parcelJobID) {
+		t.Fatalf("runManual() error = %q, want job ID %q", err.Error(), parcelJobID)
+	}
 	logs := output.String()
 	if strings.Contains(logs, "outcome=success") {
 		t.Fatalf("logged success for timed-out job: %s", logs)

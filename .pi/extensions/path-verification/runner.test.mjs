@@ -493,6 +493,40 @@ test('automatic failures stay failed without repeated execution', async () => {
   });
 });
 
+test('missing approval reports a compact block without another model turn',async()=>{
+  const root=fixture([command('touch .git/should-not-run')]);
+  const rpc=new Rpc(root);
+  try {
+    await rpc.prompt('/verify-status');
+    writeFileSync(join(root,'src/checked.txt'),'changed');
+    const start=rpc.rows.length;
+    await rpc.steps([{action:'status'}]);
+    const rows=rpc.rows.slice(start);
+    const entries=rows.filter(r=>r.type==='entry_appended' && r.entry?.customType==='path-verification');
+    assert(!entries.some(r=>r.entry.content.startsWith('Verification incomplete. Attempt')));
+    assert(entries.some(r=>r.entry.content.startsWith('BLOCK:')));
+    assert(!entries.some(r=>r.entry.content.includes('Changes:')));
+    assert.equal(existsSync(join(root,'.git/should-not-run')),false);
+    assert.equal(Object.keys(state(root).receipts).length,0);
+  } finally {await rpc.close();rmSync(root,{recursive:true,force:true});}
+});
+
+test('session fault reports a block without another model turn',async()=>{
+  const root=fixture([command('touch .git/should-not-run')]);
+  const rpc=new Rpc(root);
+  try {
+    await rpc.prompt('/verify-status');
+    writeFileSync(join(root,'.pi/verification-rules.json'),'{not-json');
+    const start=rpc.rows.length;
+    await rpc.steps([{action:'status'}]);
+    const rows=rpc.rows.slice(start);
+    const entries=rows.filter(r=>r.type==='entry_appended' && r.entry?.customType==='path-verification');
+    assert(!entries.some(r=>r.entry.content.startsWith('Verification incomplete. Attempt')));
+    assert(entries.some(r=>r.entry.content.startsWith('BLOCK:')));
+    assert.equal(existsSync(join(root,'.git/should-not-run')),false);
+  } finally {await rpc.close();rmSync(root,{recursive:true,force:true});}
+});
+
 test('settlement bounds retries and states incomplete for required failures',async()=>{
   await withRpc([command('exit 4')],async({rpc,root})=>{
     const start=rpc.rows.length;
