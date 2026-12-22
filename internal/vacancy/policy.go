@@ -31,7 +31,8 @@ type sourcePolicy struct {
 	Status      string   `json:"status_evidence"`
 	Current     []string `json:"current_statuses"`
 	Other       []string `json:"other_statuses"`
-	Year        *int     `json:"effective_av_year"`
+	// LegacyYear keeps existing policy files readable. Screening ignores it.
+	LegacyYear *int `json:"effective_av_year"`
 }
 
 func policyURL(raw string) bool {
@@ -75,9 +76,9 @@ func loadPolicies() ([]sourcePolicy, error) {
 			strings.TrimSpace(p.Coverage) == "" || strings.TrimSpace(p.Terms) == "" || strings.TrimSpace(p.Snapshot) == "" {
 			return nil, fmt.Errorf("%s: incomplete dated source-policy evidence", p.Source)
 		}
-		if p.Source == "union_structures_171" && (p.Year != nil || strings.TrimSpace(p.Status) == "" || len(p.Current) == 0) ||
-			p.Source == "union_assessed_value_0" && (p.Year == nil || *p.Year < 1900 || *p.Year > asOf.Year() || p.Status != "" || len(p.Current) != 0 || len(p.Other) != 0) {
-			return nil, fmt.Errorf("%s: source status or effective AV year unresolved", p.Source)
+		if p.Source == "union_structures_171" && (p.LegacyYear != nil || strings.TrimSpace(p.Status) == "" || len(p.Current) == 0) ||
+			p.Source == "union_assessed_value_0" && (p.LegacyYear != nil && (*p.LegacyYear < 1900 || *p.LegacyYear > asOf.Year()) || p.Status != "" || len(p.Current) != 0 || len(p.Other) != 0) {
+			return nil, fmt.Errorf("%s: source status or legacy appraisal-year metadata invalid", p.Source)
 		}
 		statuses := map[string]bool{}
 		for _, s := range append(append([]string{}, p.Current...), p.Other...) {
@@ -102,13 +103,13 @@ func applyPolicies(ctx context.Context, tx pgx.Tx, policies []sourcePolicy) erro
 		err := tx.QueryRow(ctx, `INSERT INTO vacancy_source_policy(source_name,version,source_url,source_as_of,valid_from,valid_until,
   coverage_evidence,coverage_reference,terms_evidence,terms_reference,snapshot_evidence,snapshot_reference,status_evidence,current_statuses,other_statuses,effective_av_year)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULLIF($13,''),$14,$15,$16)
-  ON CONFLICT(source_name,version) DO NOTHING RETURNING id`, p.Source, p.Version, p.URL, p.AsOf, p.From, p.Until, p.Coverage, p.CoverageURL, p.Terms, p.TermsURL, p.Snapshot, p.SnapshotURL, p.Status, p.Current, p.Other, p.Year).Scan(&id)
+  ON CONFLICT(source_name,version) DO NOTHING RETURNING id`, p.Source, p.Version, p.URL, p.AsOf, p.From, p.Until, p.Coverage, p.CoverageURL, p.Terms, p.TermsURL, p.Snapshot, p.SnapshotURL, p.Status, p.Current, p.Other, p.LegacyYear).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = tx.QueryRow(ctx, `SELECT id FROM vacancy_source_policy WHERE source_name=$1 AND version=$2
    AND source_url=$3 AND source_as_of=$4::date AND valid_from=$5::timestamptz AND valid_until=$6::timestamptz
    AND coverage_evidence=$7 AND coverage_reference=$8 AND terms_evidence=$9 AND terms_reference=$10
    AND snapshot_evidence=$11 AND snapshot_reference=$12 AND status_evidence IS NOT DISTINCT FROM NULLIF($13::text,'')
-   AND current_statuses=$14 AND other_statuses=$15 AND effective_av_year IS NOT DISTINCT FROM $16`, p.Source, p.Version, p.URL, p.AsOf, p.From, p.Until, p.Coverage, p.CoverageURL, p.Terms, p.TermsURL, p.Snapshot, p.SnapshotURL, p.Status, p.Current, p.Other, p.Year).Scan(&id)
+   AND current_statuses=$14 AND other_statuses=$15 AND effective_av_year IS NOT DISTINCT FROM $16`, p.Source, p.Version, p.URL, p.AsOf, p.From, p.Until, p.Coverage, p.CoverageURL, p.Terms, p.TermsURL, p.Snapshot, p.SnapshotURL, p.Status, p.Current, p.Other, p.LegacyYear).Scan(&id)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("%s: changed same-version source policy refused", p.Source)
 			}

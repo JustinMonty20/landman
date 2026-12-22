@@ -37,11 +37,11 @@ Set `VACANCY_SOURCE_POLICY_PATH` to a trusted JSON file in the deployment. A pol
 | `source_as_of`, `valid_from`, `valid_until` | Source date in YYYY-MM-DD format and the validity interval in RFC 3339 format. The start is inclusive. The end is exclusive. |
 | `coverage_evidence`, `terms_evidence`, `snapshot_evidence` | Source definitions for county coverage, permitted use and snapshot consistency. Each field has a corresponding HTTPS reference, for example `coverage_reference`. |
 | `union_structures_171` | Supply `status_evidence`, `current_statuses` and `other_statuses`. The two lists must not overlap. Unmapped status values prevent publication. |
-| `union_assessed_value_0` | Supply the officially effective appraisal year in `effective_av_year`. The year must not exceed the source year. A provisional year or a prior-year category cannot establish the effective year. |
+| `union_assessed_value_0` | Do not supply an appraisal year. The job uses the newest usable year reported by `AV` rows in the current capture. It ignores `PY` rows and does not fall back to an older year for an individual parcel. Existing policy files may retain `effective_av_year`, but it does not select a year. |
 
 The job reads the file. It does not retrieve or verify the contents of reference URLs. Protect the file as trusted configuration. A policy change requires a higher version for the affected source. Do not create a new policy for each import.
 
-No production policy is included. The observed 2027 field alone does not establish the effective appraisal year. Counts alone do not prove geographic coverage. Do not substitute the retrieval date for the source date.
+No production policy is included. The reported appraisal year is a screening input, not proof of an official effective year or of vacancy. A reported zero can support a strong candidate only when the other required evidence agrees. Missing or conflicting values are unknown. Counts alone do not prove geographic coverage. Do not substitute the retrieval date for the source date.
 
 ### Results
 

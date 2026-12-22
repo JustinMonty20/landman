@@ -44,6 +44,7 @@ EXPECTED_SKIPS = {
     "./internal/connector/union/parceljob": {"TestHistoricalSchema56CaptureAfterUpgrade"},
     "./internal/connector/union/taxjob": {"TestForeclosureMembershipUpgradePreservesSourceHistory"},
     "./internal/connector/union/vacancyjob": {"TestAssessmentPopulatedV1Upgrade"},
+    "./internal/vacancy": {"TestReportedAppraisalYearV78Upgrade"},
     "./internal/connector/fema": {"TestSavedUnionArchive"},
 }
 

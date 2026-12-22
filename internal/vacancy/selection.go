@@ -8,17 +8,17 @@ type ValueRow struct {
 	Building *float64
 }
 
-// SelectBuildingValue only accepts the operator-approved effective AV year.
+// SelectBuildingValue only accepts the generation-wide reported AV year.
 // Identical repeated rows are one observation; competing or missing values
 // never become a zero-value conclusion.
-func SelectBuildingValue(rows []ValueRow, effectiveYear int) (*bool, bool) {
-	if effectiveYear <= 0 {
+func SelectBuildingValue(rows []ValueRow, reportedYear int) (*bool, bool) {
+	if reportedYear <= 0 {
 		return nil, true
 	}
 	var selected *float64
 	seen := false
 	for _, row := range rows {
-		if row.Year != effectiveYear || row.Category != "AV" {
+		if row.Year != reportedYear || row.Category != "AV" {
 			continue
 		}
 		if row.Building == nil || *row.Building < 0 {
