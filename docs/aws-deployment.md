@@ -2,7 +2,7 @@
 
 Landman will use one persistent AWS environment named `dev` for development and testing. Production will be separate. This document records the target design. See [application architecture](ARCHITECTURE.md) for current behavior.
 
-**Deployment is blocked.** The [Terraform state bootstrap](../infra/terraform/bootstrap/README.md) requires approval and live verification before application plans. The application root declares an account-wide billing budget but no application hosting resources. The [container checks](../containers/VERIFICATION.md) cover local execution only.
+**Deployment status.** The [Terraform state bucket](../infra/terraform/bootstrap/README.md) is active. State migration and lock checks passed. Recovery from a previous state version remains unverified. The application root defines a project-wide billing budget but no hosting resources. The [container checks](../containers/VERIFICATION.md) cover local execution only.
 
 ## Infrastructure controls
 
