@@ -19,6 +19,6 @@ The [bootstrap and migration procedure](bootstrap/README.md) is complete for `de
 ## Billing alerts
 The monthly budget covers the entire Landman AWS project, including untagged costs. AWS Budgets sends email when actual spending exceeds 80% ($52) and 100% ($65) of the $65 budget. Cost updates can be late. Alerts do not stop resources or limit charges. Verify reported costs and email delivery separately after deployment.
 
-Set `billing_alert_email` in a protected file outside Git. Supply the file with `-var-file`. Keep the address out of shell history and logs. Terraform stores the address in state. Plans and AWS Budgets can also show it. Restrict access to these files and the AWS project. Terraform checks the address format only. Confirm that the recipient can receive AWS email.
+`billing_alert_email` defaults to `landmangis@gmail.com` and is marked sensitive to redact it from Terraform CLI output. To override it, set `billing_alert_email` in a protected file outside Git and supply it with `-var-file`. Keep custom addresses out of shell history and logs. Terraform still stores the address in state, and AWS Budgets shows it. Restrict access to state files and the AWS project. Terraform checks the address format only. Confirm that the recipient can receive AWS email.
 
 References: [Terraform AWS budget resource](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/budgets_budget), [AWS Budgets management and update frequency](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html).

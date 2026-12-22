@@ -26,6 +26,21 @@ run "monthly_cost_alerts" {
   }
 }
 
+run "default_billing_alert_email" {
+  command = plan
+  assert {
+    condition = (
+      issensitive(var.billing_alert_email) &&
+      var.billing_alert_email == "landmangis@gmail.com" &&
+      length(aws_budgets_budget.monthly_cost.notification) == 2 &&
+      alltrue([for n in aws_budgets_budget.monthly_cost.notification :
+        toset(n.subscriber_email_addresses) == toset(["landmangis@gmail.com"])
+      ])
+    )
+    error_message = "Default billing alerts to sensitive landmangis@gmail.com."
+  }
+}
+
 run "reject_invalid_email" {
   command = plan
   variables {
@@ -34,7 +49,26 @@ run "reject_invalid_email" {
   expect_failures = [var.billing_alert_email]
 }
 
-run "reject_missing_email" {
-  command         = plan
+run "reject_null_email" {
+  command = plan
+  variables {
+    billing_alert_email = null
+  }
+  expect_failures = [var.billing_alert_email]
+}
+
+run "reject_empty_email" {
+  command = plan
+  variables {
+    billing_alert_email = ""
+  }
+  expect_failures = [var.billing_alert_email]
+}
+
+run "reject_whitespace_email" {
+  command = plan
+  variables {
+    billing_alert_email = " billing@example.com "
+  }
   expect_failures = [var.billing_alert_email]
 }
