@@ -14,6 +14,20 @@ After a small fix, check saved receipts and run one focused verifier for the aff
 
 A **profile** is the file that lists an agent's tools. A **receipt** is a saved file with test output. A **patch ID** is a Git value for the content of a change. It can stay the same when a rebase changes a commit ID.
 
+## Review evidence requirements
+
+For every code review, identify the base and the commit under review. Inspect the diff and the saved test results. Report findings first. Answer each question below. Cite a file and line, a command result, or a test for each answer. If a question does not apply, explain why. Mark missing evidence as unverified.
+
+1. **Compatibility:** Which callers, scripts, or existing configurations can fail? Trace at least one affected path through the change.
+2. **Data exposure:** Which values can appear in logs, errors, plans, outputs, or stored state? Check each applicable destination separately.
+3. **Input limits:** Which missing, empty, malformed, or boundary values remain untested?
+4. **Assumptions:** Which claims depend on behavior that the tests do not demonstrate?
+5. **Failure handling:** What happens if a dependency rejects a request or fails after a partial change?
+6. **Test coverage:** Which test checks the requirement? Name a plausible defect and explain whether the test would detect it.
+7. **Decision:** What evidence would change the decision? Identify any unresolved risk that prevents approval.
+
+After a substantive review finding, give a different independent reviewer the original finding, the updated diff, and the results for the new commit. Require an explicit decision on each finding and the complete change. Use the check selection rules above to decide which tests to repeat. Do not reuse approval from an earlier commit as evidence that a fix works.
+
 ## Check reviewer tools
 
 Find the selected agent's profile in the installed pi-subagents agent directory. Set `REVIEW_AGENT_PROFILE` to that file. Before you start a review child, check the profile:
