@@ -1,5 +1,9 @@
 mock_provider "aws" {}
 
+variables {
+  billing_alert_email = "billing@example.com"
+}
+
 run "selected_region" {
   command = plan
   assert {

@@ -15,3 +15,10 @@ The application root `.env` is not a Terraform input. Do not copy it into this d
 ## Next work
 
 Review the bootstrap plan and obtain explicit approval for bucket creation, migration and live checks. Application changes require separate approval. Follow the [deployment design](../../docs/aws-deployment.md); this configuration does not authorize a deployment.
+
+## Billing alerts
+The application root defines one unfiltered AWS account cost budget of USD 65 per calendar month. It sends email for actual spend greater than 80% ($52) and 100% ($65). The budget includes account costs rather than filtering by project tags. AWS Budgets updates are delayed, thresholds can be crossed before notification, and email delivery is not guaranteed. Alerts do not cap charges or stop resources. Verify delivery and charges separately after authorized deployment.
+
+Supply `billing_alert_email` as an operator-controlled Terraform input, for example through a protected, untracked variable file passed with `-var-file`. Do not put a real address in Git, shell history, logs, or shared plans. The address is not a secret from Terraform: it appears in state and may appear in plans and AWS Budgets. Restrict access to those artifacts and the AWS account. Validate the recipient and its ability to receive AWS emails before applying. The input is required and checked for a conventional email address; syntax validation cannot verify delivery.
+
+References: [Terraform AWS budget resource](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/budgets_budget), [AWS Budgets management and update frequency](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html).
