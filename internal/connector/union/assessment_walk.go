@@ -108,7 +108,7 @@ func WalkAssessmentRanges(ctx context.Context, request func(url.Values) ([]byte,
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// Empty split halves cannot reduce receipt count below migration 78's 7-receipt minimum.
+		// Empty split halves cannot reduce receipt count below admission's 7-receipt minimum.
 		if fromSplit && retries == 0 && expected == 0 {
 			return nil
 		}

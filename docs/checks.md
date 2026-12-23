@@ -106,6 +106,12 @@ The checks recognize direct calls and literal keys. Review indirect calls, dynam
 - **Geometry.** `TestPublicationAndGenerationInvalidation` checks hole boundaries that cross a concave shell. `TestStoredTopologyMeasuredEvidence` checks shared edges, gaps, and small positive overlaps. For a new layer, verify full ring containment. Complete the overlay in the stored coordinate system before transforming geometry for measurement. A conflict requires positive area, not a minimum acreage.
 - **Privacy.** The database checks use two users for board, scratchpad, contact, task, and record isolation. Test each new private operation with the same parcel and separate users. Check both read and write access.
 
+## Fresh database checks
+
+`make check-db` applies the 16-file baseline to new disposable PostGIS databases. It runs local fixture imports, replay fences, rejected-write checks, and downgrade-refusal checks. It does not upgrade an existing database or establish a complete county rebuild.
+
+Run `bash scripts/verification/parcel-replay.sh` for the focused fresh-baseline parcel replay fence. It verifies A published, B failed and retained, C rejected, then stale B replay without changing the rejection cutoff or published state. The former schema-56 upgrade procedure is not supported. Its saved seed input and past results are historical records only.
+
 ## Extend coverage
 
 Add a regression test before you fix an error. Show that the test fails for the original error. Keep a small example in the repository. Check both success and failure for each new verification command. Keep the original failure status.

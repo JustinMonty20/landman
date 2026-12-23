@@ -6,9 +6,9 @@ The separate `union.gis.vacancy_assessments` job validates stored captures autom
 
 ## Manual commands
 
-Build with `go build -o landman ./cmd/landman`. Set `DATABASE_URL` to a PostGIS database with all repository migrations applied before the default command. The tax-only command needs migration `000018_tax_file_imports.sql`.
+Build with `go build -o landman ./cmd/landman`. Set `DATABASE_URL` to a PostGIS database with all repository migrations applied before the default command. Apply the full [fresh-database baseline](database-migrations.md), including `000008_tax.sql`, before running any job.
 
-Databases already at the API's migration 21 apply qualification migrations 22 and 23. Do not manually reset the Goose version table. Development databases that previously applied qualification migrations numbered 20 and 21 must not apply this sequence blindly; reconcile their migration history and schema separately before upgrading.
+The baseline does not upgrade an existing database from the former migration chain. Do not edit Goose history or reset an existing database to apply it.
 The parcel and soil commands contact the live Union GIS or USDA services. The tax job reads operator files; it does not download county files. Do not use an operator database for tests. `make run` loads `.env` and can use that database.
 
 ```sh
@@ -50,7 +50,7 @@ The parcel and soil commands contact the live Union GIS or USDA services. The ta
 ./landman && ./landman run union.qualification.assess
 ```
 
-The zoning group retains zoning districts with empty polygon rings. It also retains municipality and extraterritorial jurisdiction records with absent or null geometry, or an empty ring list. These records keep their source IDs and attributes. The layer receipt counts them in `missing_geometry_count`. They do not contribute to map features or parcel coverage. Missing county boundary geometry and malformed nonempty polygons still stop publication. Migration 44 does not recover records removed before the migration.
+The zoning group retains zoning districts with empty polygon rings. It also retains municipality and extraterritorial jurisdiction records with absent or null geometry, or an empty ring list. These records keep their source IDs and attributes. The layer receipt counts them in `missing_geometry_count`. They do not contribute to map features or parcel coverage. Missing county boundary geometry and malformed nonempty polygons still stop publication. The current schema retains these records; source replay still needs retained capture metadata and artifacts.
 
 Every source import and derived refresh uses `jobs.Runner.Run`. The default command runs source imports in order. Each source and derived step has its own ten-minute deadline, except assessed values, which have three hours in both the standalone and default commands, and the automatic qualification assessment after a manual `./landman run union.gis.roads`, which has 60 minutes. The aggregate command continues independent jobs after a source error or non-clean outcome. It skips soil screening if the parcel or soil import did not finish cleanly. Cancellation stops further dispatch. The final summary lists failed and skipped work, and the command returns an error if required work failed or was skipped. A derived error does not change an already successful source attempt. Assessed-value capture downloads bounded ID ranges without a separate countywide count-planning pass. It splits incomplete ranges and retains their responses without publishing partial rows. Logs identify checked rows, requests, and source changes. A change in countywide count or ID bounds is a warning, not a fetch failure. Capture still rejects unresolved range completeness, invalid responses, and exhausted limits.
 

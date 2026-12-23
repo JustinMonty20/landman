@@ -1,15 +1,12 @@
 # Automatic vacancy source validation
 
-## Database upgrade
+## Database setup
 
-The vacancy migrations use versions 55–72 and additive versions 74–76 and 78. Version 73 is an unrelated owner-label migration. Versions 48–54 remain the migrations from `main` for favorites, profile photos, notes, tasks, owner contacts, and private property records. Apply the vacancy migrations after the current `main` schema. They do not delete private parcel work.
+Use the full [fresh-database baseline](database-migrations.md). Vacancy evidence, validation, and revision triggers are in domain migrations 11–13. The final schema uses MultiPolygon footprints and parser-bound admission. It includes automatic policies, validation results, reported appraisal-year selection, and revision lock ordering.
 
-Version 75 preserves retained captures and approvals. It clears the derived footprint cache, widens shapes to MultiPolygon, and advances the parcel topology revision. All previous tiers read as unknown until the updated publisher rederives the cache from raw rings after both source gates pass.
+The baseline is for new empty databases only. It does not upgrade the former 79-file chain. Never edit Goose history or discard an existing database to apply it. Every baseline downgrade is blocked. Existing source captures and saved verification records remain separate from fresh setup.
 
-Before applying version 75, stop vacancy publication and drain every in-flight publisher using the old binary. Rebuild the application from code that includes version 75 and its updated publisher. Apply the migration. Resume publication only with the rebuilt binary. A database lock does not prevent an old binary from later caching NULL for valid multi-ring shapes, even with the MultiPolygon column type.
-
-The migration transaction takes exclusive locks on the shape and assessment tables. Readers can wait during cache deletion and the shape type and index change. Concurrent parcel or source writers can delay the migration. If a concurrent writer causes a lock timeout or deadlock, the entire migration rolls back. Retry only after that writer finishes. The revision bump avoids a mass assessment update. Invalid, nonnumeric, touching, crossing, ambiguous, unsupported-CRS, or empty footprints remain NULL. These shapes keep county assessments unknown rather than implying absence. A geometry-only scan does not establish county coverage.
-Earlier PR-only fixtures used different vacancy migration numbers. The historical replay test maps those numbers only in its disposable database. Do not use that test procedure to change an operator database.
+The footprint parser rejects invalid, nonnumeric, touching, crossing, ambiguous, unsupported-CRS, and empty rings. These shapes keep assessments unknown rather than implying absence. A geometry-only scan does not establish county coverage.
 
 ## Current assessed-value capture protocol
 
@@ -19,11 +16,11 @@ Whole-source counts and bounds are recorded diagnostics. A change during capture
 
 Live capture and offline replay use the same versioned request sequence. Historical captures retain their original offline parsers and rejection rules. The page, row, receipt, response-byte, aggregate-byte, and deadline limits remain. Invalid HTTP responses, malformed records, unresolved incomplete ranges, and exhausted limits remain errors. No partial source generation replaces an accepted generation. The advertised 20,000-row page size remains unverified and is not enabled by this change.
 
-Migration 78 adds `temporal_uncertain` to source generations and admits the `assessment-range-walk-v3` parser contract. A complete walk retains its parser integrity proof even when the source changes. An uncertain generation cannot pass automatic validation or direct SQL admission. Existing validation also stops qualifying as current if that generation becomes uncertain. This migration preserves stored captures and assessments. Its downgrade is blocked.
+The schema stores `temporal_uncertain` on source generations and admits the `assessment-range-walk-v3` parser contract. A complete walk retains its parser integrity proof even when the source changes. An uncertain generation cannot pass automatic validation or direct SQL admission. Existing validation also stops qualifying as current if that generation becomes uncertain. Stored captures and assessments remain evidence; a baseline downgrade is blocked.
 
 ## Automatic validation
 
-Migration 76 adds source policies and validation results. Upgrade the API and the ingestion executable together. Stop old publishers before the upgrade. Retain the source captures. Previous manual approvals do not qualify a capture for automatic publication. After the first policy installation, the migration rejects a downgrade. Older readers cannot enforce validation refusals.
+Source policies and validation results control automatic publication. Previous manual approvals do not qualify a capture for automatic publication. Baseline downgrade is blocked because older readers cannot enforce validation refusals.
 
 The `union.gis.vacancy_assessments` job validates both stored sources before it calculates tiers. It does not contact the county. The job has no schedule. The aggregate import does not run it. No person needs to approve a capture or edit a database row.
 

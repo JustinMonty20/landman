@@ -69,6 +69,38 @@ class PostgresRunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "exit=1"):
                 postgres.test_package("./internal/jobs", 54881, {}, "/tmp/worker")
 
+    def test_fresh_parcel_replay_pass_and_missing_target(self):
+        class Process:
+            stdout = ['{"Action":"pass","Test":"TestFreshBaselineCaptureReplayFence"}\n',
+                      '{"Action":"pass","Package":"example"}\n']
+
+            def wait(self):
+                return 0
+
+        package = "./internal/connector/union/parceljob"
+        target = "^TestFreshBaselineCaptureReplayFence$"
+        with patch.object(postgres.subprocess, "Popen", return_value=Process()) as run:
+            postgres.test_package(package, 54881, {}, "", run=target)
+            args = run.call_args.args[0]
+            self.assertEqual(args[:3], ["bash", "scripts/verification/collector-network.sh", "54881"])
+            self.assertEqual(args[-2:], ["-run", target])
+        Process.stdout = ['{"Action":"pass","Test":"TestOther"}\n', '{"Action":"pass","Package":"example"}\n']
+        with patch.object(postgres.subprocess, "Popen", return_value=Process()):
+            with self.assertRaisesRegex(RuntimeError, "missing required passes=.*TestFreshBaselineCaptureReplayFence"):
+                postgres.test_package(package, 54881, {}, "", run=target)
+
+    def test_collectors_use_loopback_only_network(self):
+        class Process:
+            stdout = ['{"Action":"pass","Test":"TestFixture"}\n', '{"Action":"pass","Package":"example"}\n']
+
+            def wait(self):
+                return 0
+
+        for package in ("./cmd/landman", "./internal/soil", "./internal/vacancy"):
+            with self.subTest(package=package), patch.object(postgres.subprocess, "Popen", return_value=Process()) as run:
+                postgres.test_package(package, 54881, {}, "")
+                self.assertEqual(run.call_args.args[0][:3], ["bash", "scripts/verification/collector-network.sh", "54881"])
+
     def test_disposable_container_cleanup_when_port_unsafe(self):
         calls = []
         def fake(*args, **kwargs):

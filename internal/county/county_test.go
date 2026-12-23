@@ -101,7 +101,7 @@ func TestAllReturnsACopy(t *testing.T) {
 }
 
 func TestAllMatchesMigrationCheck(t *testing.T) {
-	matches, err := filepath.Glob("../../db/migrations/*_parcels_county_check.sql")
+	matches, err := filepath.Glob("../../db/migrations/000004_parcels.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +121,8 @@ func TestAllMatchesMigrationCheck(t *testing.T) {
 	if !ok {
 		t.Fatal("Up section has no parcels_county_id_check CHECK list")
 	}
-	if !strings.Contains(down, "DROP CONSTRAINT") || !strings.Contains(down, "parcels_county_id_check") {
-		t.Fatalf("Down section = %q, want DROP CONSTRAINT parcels_county_id_check", down)
+	if !strings.Contains(down, "RAISE EXCEPTION") {
+		t.Fatal("baseline downgrade must refuse to weaken county validation")
 	}
 
 	want := All()

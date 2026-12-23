@@ -22,7 +22,7 @@ flowchart LR
 
 ## Repeatable checks
 
-Use only an explicitly selected disposable database, migrated through migration 16. Do not use an operator database or `make db-drop`. The Makefile includes `.env`; use the direct commands below when that file must not be loaded.
+Use only an explicitly selected disposable database, with the full [current fresh-database baseline](database-migrations.md) applied. Do not use an operator database or `make db-drop`. The Makefile includes `.env`; use the direct commands below when that file must not be loaded.
 
 ```sh
 # No database or live services.
@@ -60,7 +60,7 @@ The correctness follow-up passed the offline race suite, vet, build, and relevan
 
 Parcel runner fixtures share database-level job exclusion even when their tables use separate schemas. Run the command-package PostGIS suite and county-sized gate serially against one disposable database.
 
-Migration 16 defaults prior attempts to `full_scan`. Its rollback refuses existing repair history rather than silently making repairs eligible as full-import freshness evidence. The fixture checks that refusal and preserved history.
+The jobs baseline defaults new attempts to `full_scan`. Its downgrade refuses to discard repair history. The fixture checks refusal and preserved history.
 
 ## Approved live parcel capture
 
@@ -111,7 +111,7 @@ UNION_PARCEL_ALLOW_LIVE=1 UNION_PARCEL_CAPTURE_DIR="$root/capture" \
     > "$root/live-capture-replay.log" 2>&1
 ```
 
-The migration loop applies all 16 SQL Up sections. It does not create Goose tracking history. Wait for TCP readiness as shown, not socket readiness during image bootstrap. The test checks empty parcel, sale, attempt, quarantine, and soil-polygon tables before any source request. Run only against a new task database.
+The migration loop applies all current SQL Up sections. It does not create Goose tracking history. Wait for TCP readiness as shown, not socket readiness during image bootstrap. The test checks empty parcel, sale, attempt, quarantine, and soil-polygon tables before any source request. Run only against a new task database.
 
 For another offline verification, create another empty migrated disposable database and point `DATABASE_URL` at it. Retain the completed capture path and run the following command. Each verification imports that capture twice into the same database.
 

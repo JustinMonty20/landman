@@ -80,7 +80,7 @@ func parcelFixtureDB(t *testing.T) (context.Context, string, *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	for _, path := range []string{"db/migrations/000037_parcel_owner_labels.sql", "db/migrations/000073_estate_heirs_owner_name.sql"} {
+	for _, path := range []string{"db/migrations/000006_parcel_owner_labels.sql"} {
 		migration, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
@@ -510,7 +510,7 @@ func TestParcelAttemptKindMigrationRejectsLossyRollback(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO job_attempts(job_id,outcome,attempt_kind) VALUES('fixture.repair','success','reprocess')`); err != nil {
 		t.Fatal(err)
 	}
-	migration, err := os.ReadFile("db/migrations/000016_job_attempt_kind.sql")
+	migration, err := os.ReadFile("db/migrations/000002_jobs.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

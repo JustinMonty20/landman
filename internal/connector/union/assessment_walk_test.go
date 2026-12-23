@@ -368,6 +368,6 @@ func TestAssessmentRangeWalkSkipsEmptySplitHalves(t *testing.T) {
 	emptyFixture := &assessmentWalkFixture{}
 	emptyResult, _, err := runAssessmentWalk(t, emptyFixture)
 	if err != nil || emptyResult.Requests < 7 {
-		t.Fatalf("empty walk requests=%d err=%v, want >= 7 for migration 000078", emptyResult.Requests, err)
+		t.Fatalf("empty walk requests=%d err=%v, want >= 7 for range-walk admission", emptyResult.Requests, err)
 	}
 }

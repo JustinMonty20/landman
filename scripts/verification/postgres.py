@@ -37,14 +37,10 @@ MATRIX = {
     "./internal/taxstore": ("landman_taxstore_test_ci", {}),
     "./internal/vacancy": ("landman_api_test_vacancy_ci", {"API_TEST_DATABASE_URL": True}),
 }
-# These fixtures require separately supplied operator archives, historical schemas,
-# or a separately provisioned upgrade. Never silently accept any other skip.
+# These fixtures require separately supplied operator archives.
+# Never silently accept any other skip.
 EXPECTED_SKIPS = {
     "./cmd/landman": {"TestRealTaxInputsDisposable", "TestRealUnionTaxJobDisposable", "TestGoldenUnionTaxJobDisposable", "TestDuplicateBillingRetry", "TestParcelCommitAfterTaxActivation", "TestForeclosureRetryChecksEachCasePIN", "TestReprocessCommandDispatchesDueScreeningWithStore"},
-    "./internal/connector/union/parceljob": {"TestHistoricalSchema56CaptureAfterUpgrade"},
-    "./internal/connector/union/taxjob": {"TestForeclosureMembershipUpgradePreservesSourceHistory"},
-    "./internal/connector/union/vacancyjob": {"TestAssessmentPopulatedV1Upgrade"},
-    "./internal/vacancy": {"TestReportedAppraisalYearV78Upgrade"},
     "./internal/connector/fema": {"TestSavedUnionArchive"},
 }
 
@@ -150,7 +146,8 @@ def test_package(package, port, env, executable, *, run=None, skip=None):
     if package == "./internal/connector/fema":
         run_env["FEMA_API_TEST_DATABASE_URL"] = current
     args = ["go", "test", "-race", "-tags", "postgres", package, "-count=1", "-json"]
-    if package in ("./internal/parcelrecords", "./cmd/property-records"):
+    # Parcel API tests only read stored evidence and need both disposable DB ports.
+    if package != "./internal/parcelapi":
         args = ["bash", "scripts/verification/collector-network.sh", str(port), *args]
     if run:
         args.extend(["-run", run])
@@ -205,6 +202,7 @@ def main():
     os.environ.update(GOENV="off", GOWORK="off", GOFLAGS="")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare postgres-tagged packages with matrix, no Docker")
+    parser.add_argument("--parcel-replay", action="store_true", help="run the fresh-baseline parcel replay fence with local fixtures only")
     args = parser.parse_args()
     check()
     if args.check:
@@ -213,6 +211,14 @@ def main():
     goose = str(installed) if installed.is_file() else shutil.which("goose")
     if not shutil.which("psql") or not goose:
         raise RuntimeError("installed psql and goose are required")
+    if args.parcel_replay:
+        env = {key: os.environ[key] for key in ("PATH", "HOME", "GOCACHE", "GOMODCACHE", "GOPATH") if key in os.environ}
+        env.update(GOENV="off", GOWORK="off")
+        with disposable_postgis() as port:
+            migrate(port, MATRIX["./internal/connector/union/parceljob"][0], goose)
+            test_package("./internal/connector/union/parceljob", port, env, "", run="^TestFreshBaselineCaptureReplayFence$")
+        print("Fresh-baseline parcel replay passed", flush=True)
+        return
     chromium = browser()
     env = {key: os.environ[key] for key in ("PATH", "HOME", "GOCACHE", "GOMODCACHE", "GOPATH") if key in os.environ}
     env.update(TEST_CHROMIUM=chromium, GOENV="off", GOWORK="off")
