@@ -11,5 +11,8 @@ func setBrowserParentDeathSignal(cmd *exec.Cmd) {
 	if _, lambda := os.LookupEnv("LAMBDA_TASK_ROOT"); lambda {
 		return
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = new(syscall.SysProcAttr)
+	}
+	cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL
 }

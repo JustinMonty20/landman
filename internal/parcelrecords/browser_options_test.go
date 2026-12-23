@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func TestSpatialestBrowserLaunch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"DATABASE_URL", "AWS_SECRET_ACCESS_KEY", "HTTP_PROXY", "TEST_UNKNOWN_BROWSER_ENV"} {
+	for _, key := range []string{"DATABASE_URL", "AWS_SECRET_ACCESS_KEY", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "HTTP_PROXY", "TEST_UNKNOWN_BROWSER_ENV"} {
 		t.Setenv(key, "worker-only-sentinel")
 	}
 	for _, disabled := range []bool{false, true} {
@@ -46,10 +47,19 @@ func TestSpatialestBrowserLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 			flags := "\n" + string(receipt)
+			envChecked := false
 			for _, line := range strings.Split(string(receipt), "\n") {
-				if strings.HasPrefix(line, "inherited ") {
-					t.Error(line)
+				if runtime.GOOS == "linux" && line == "environ-checked proc" {
+					envChecked = true
+				} else if runtime.GOOS != "linux" && strings.HasPrefix(line, "environ-checked ") {
+					envChecked = true
 				}
+				if strings.HasPrefix(line, "inherited ") {
+					t.Errorf("browser inherited parent environment: %s", line)
+				}
+			}
+			if !envChecked {
+				t.Fatalf("browser receipt did not record environment check:\n%s", receipt)
 			}
 			entries, err := os.ReadDir(dir)
 			if err != nil {

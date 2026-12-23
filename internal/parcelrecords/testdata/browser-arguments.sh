@@ -7,9 +7,21 @@ for arg do
     esac
 done
 [ -d "$profile" ] || exit 2
-printf '%s\n' "$@" \
-    "${DATABASE_URL+inherited DATABASE_URL}" \
-    "${AWS_SECRET_ACCESS_KEY+inherited AWS_SECRET_ACCESS_KEY}" \
-    "${HTTP_PROXY+inherited HTTP_PROXY}" \
-    "${TEST_UNKNOWN_BROWSER_ENV+inherited TEST_UNKNOWN_BROWSER_ENV}" > "$profile/../browser-arguments"
+{
+    printf '%s\n' "$@"
+    if [ -r /proc/self/environ ]; then
+        printf 'environ-checked proc\n'
+        while IFS= read -r envline || [ -n "$envline" ]; do
+            [ -n "$envline" ] && printf 'inherited %s\n' "$envline"
+        done < /proc/self/environ
+    else
+        printf 'environ-checked export\n'
+        export -p | while IFS= read -r line; do
+            case "$line" in
+                'export OLDPWD'|'export OLDPWD='*|'export PWD'|'export PWD='*|'export SHLVL'|'export SHLVL='*) ;;
+                *) [ -n "$line" ] && printf 'inherited %s\n' "$line" ;;
+            esac
+        done
+    fi
+} > "$profile/../browser-arguments"
 exit 1
