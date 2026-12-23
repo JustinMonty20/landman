@@ -48,6 +48,11 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
+DELETE FROM vacancy_live_shapes s
+WHERE NOT EXISTS (
+ SELECT 1 FROM vacancy_live_validation v WHERE v.generation_id=s.generation_id
+);
+
 -- +goose Down
 -- +goose StatementBegin
 DO $$ BEGIN RAISE EXCEPTION 'structure shape invalidation cannot be downgraded'; END $$;

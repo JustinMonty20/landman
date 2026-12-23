@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -39,6 +40,29 @@ func TestStructureShapeInvalidation(t *testing.T) {
 	fixture = strings.ReplaceAll(fixture, "ST_MakeEnvelope(20,0,30,10,3857)", "ST_MakeEnvelope(1020,0,1030,10,3857)")
 	fixture = strings.ReplaceAll(fixture, `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, `[[[1010,1],[1015,1],[1015,5],[1010,5],[1010,1]]]`)
 
+	type observationHead struct {
+		source     string
+		captureID  string
+		observedAt time.Time
+	}
+	priorRows, err := pool.Query(ctx, `SELECT source_name,capture_id::text,observed_at FROM vacancy_latest_observations WHERE source_name IN ('union_structures_171','union_assessed_value_0')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var priorHeads []observationHead
+	for priorRows.Next() {
+		var h observationHead
+		if err = priorRows.Scan(&h.source, &h.captureID, &h.observedAt); err != nil {
+			priorRows.Close()
+			t.Fatal(err)
+		}
+		priorHeads = append(priorHeads, h)
+	}
+	priorRows.Close()
+	if err = priorRows.Err(); err != nil {
+		t.Fatal(err)
+	}
+
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -47,17 +71,65 @@ func TestStructureShapeInvalidation(t *testing.T) {
 	if _, err = tx.Exec(ctx, fixture); err != nil {
 		t.Fatal("seed structure shape fixture: ", err)
 	}
+	var structGenID, structCaptureID, assessGenID, assessCaptureID string
+	if err = tx.QueryRow(ctx, `SELECT id::text,capture_id::text FROM vacancy_test_g WHERE source_name='union_structures_171'`).Scan(&structGenID, &structCaptureID); err != nil {
+		t.Fatal("read structure fixture ids: ", err)
+	}
+	if err = tx.QueryRow(ctx, `SELECT id::text,capture_id::text FROM vacancy_test_g WHERE source_name='union_assessed_value_0'`).Scan(&assessGenID, &assessCaptureID); err != nil {
+		t.Fatal("read assessment fixture ids: ", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			return
+		}
+		cleanup := context.Background()
+		priorBySource := make(map[string]observationHead, len(priorHeads))
+		for _, h := range priorHeads {
+			priorBySource[h.source] = h
+		}
+		for _, pair := range []struct{ source, captureID string }{
+			{"union_structures_171", structCaptureID},
+			{"union_assessed_value_0", assessCaptureID},
+		} {
+			if h, ok := priorBySource[pair.source]; ok {
+				if _, e := pool.Exec(cleanup, `INSERT INTO vacancy_latest_observations(source_name,capture_id,observed_at) VALUES($1,$2::uuid,$3) ON CONFLICT(source_name) DO UPDATE SET capture_id=EXCLUDED.capture_id,observed_at=EXCLUDED.observed_at`, h.source, h.captureID, h.observedAt); e != nil {
+					t.Errorf("restore latest observation %s: %v", pair.source, e)
+				}
+			} else if _, e := pool.Exec(cleanup, `DELETE FROM vacancy_latest_observations WHERE source_name=$1 AND capture_id=$2::uuid`, pair.source, pair.captureID); e != nil {
+				t.Errorf("delete latest observation %s: %v", pair.source, e)
+			}
+		}
+		for _, step := range []struct {
+			sql  string
+			args []any
+		}{
+			{`DELETE FROM vacancy_assessments WHERE parcel_id IN (SELECT id FROM parcels WHERE source_parcel_id LIKE 'vacancy-shape-%') OR structure_generation=$1::uuid OR assessment_generation=$2::uuid`, []any{structGenID, assessGenID}},
+			{`DELETE FROM vacancy_live_shapes WHERE generation_id=$1::uuid`, []any{structGenID}},
+			{`DELETE FROM vacancy_live_validation WHERE generation_id IN ($1::uuid,$2::uuid)`, []any{structGenID, assessGenID}},
+			{`DELETE FROM vacancy_validation_result WHERE capture_id IN ($1::uuid,$2::uuid)`, []any{structCaptureID, assessCaptureID}},
+			{`DELETE FROM vacancy_live_structures WHERE generation_id=$1::uuid`, []any{structGenID}},
+			{`DELETE FROM vacancy_live_assessments WHERE generation_id=$1::uuid`, []any{assessGenID}},
+			{`DELETE FROM vacancy_live_generations WHERE id IN ($1::uuid,$2::uuid)`, []any{structGenID, assessGenID}},
+			{`DELETE FROM ingest_captures WHERE id IN ($1::uuid,$2::uuid)`, []any{structCaptureID, assessCaptureID}},
+			{`DELETE FROM parcel_evidence_current WHERE source_parcel_id LIKE 'vacancy-shape-%'`, nil},
+			{`DELETE FROM parcels WHERE source_parcel_id LIKE 'vacancy-shape-%'`, nil},
+			{`DELETE FROM parcel_evidence_observations WHERE artifact_id='vacancy-shape-publication-test'`, nil},
+		} {
+			if _, e := pool.Exec(cleanup, step.sql, step.args...); e != nil {
+				t.Errorf("cleanup %s: %v", step.sql, e)
+			}
+		}
+	}()
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatal("commit structure shape fixture: ", err)
 	}
+	committed = true
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal("initial publish: ", err)
 	}
 
-	var genID string
-	if err = pool.QueryRow(ctx, `SELECT id::text FROM vacancy_live_generations WHERE capture_id=(SELECT capture_id FROM vacancy_latest_observations WHERE source_name='union_structures_171')`).Scan(&genID); err != nil {
-		t.Fatal(err)
-	}
+	genID := structGenID
 	assertCounts := func(label string, wantShapes int, wantAdmitted bool, wantAssessments int) {
 		t.Helper()
 		var shapes, assessments int
@@ -76,20 +148,17 @@ func TestStructureShapeInvalidation(t *testing.T) {
 		}
 	}
 
-	// Baseline: shape exists and generation is admitted.
 	var initialAssessments int
 	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_assessments WHERE structure_generation=$1::uuid`, genID).Scan(&initialAssessments); err != nil || initialAssessments == 0 {
 		t.Fatalf("expected published assessments: %d (%v)", initialAssessments, err)
 	}
 	assertCounts("baseline", 1, true, initialAssessments)
 
-	// No-op UPDATE preserves shapes, admission, and assessments.
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_structures SET geometry=geometry WHERE generation_id=$1::uuid`, genID); err != nil {
 		t.Fatal(err)
 	}
 	assertCounts("no-op update", 1, true, initialAssessments)
 
-	// Unadmitted INSERT must not delete vacancy_assessments.
 	guard, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +189,6 @@ VALUES($1::uuid,1,'unadmitted-1','vacancy-shape-a','existing',3857,'{"rings":[[[
 		t.Fatal(err)
 	}
 
-	// INSERT, DELETE, and TRUNCATE on admitted generation clear shapes, admission, and assessments.
 	for _, tc := range []struct {
 		name string
 		sql  string
@@ -159,7 +227,6 @@ VALUES($1::uuid,1,'unadmitted-1','vacancy-shape-a','existing',3857,'{"rings":[[[
 		})
 	}
 
-	// TRUNCATE also clears shapes belonging to an unadmitted generation.
 	t.Run("truncate clears unadmitted shapes", func(t *testing.T) {
 		checkTx, err := pool.Begin(ctx)
 		if err != nil {
@@ -189,7 +256,6 @@ SELECT source_name,id,observed_at,1,'unadmitted shape truncate fixture',repeat('
 		}
 	})
 
-	// In-place geometry UPDATE preserving row count must clear cached shapes so Publish rebuilds them.
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_structures SET pin='vacancy-shape-a',geometry='{"rings":[[[1001,1],[1005,1],[1005,5],[1001,5],[1001,1]]]}'::jsonb WHERE generation_id=$1::uuid AND ordinal=1`, genID); err != nil {
 		t.Fatal(err)
 	}
