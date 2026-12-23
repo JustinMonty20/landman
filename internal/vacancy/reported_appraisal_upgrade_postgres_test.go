@@ -222,6 +222,33 @@ WHERE g.id=$1::uuid AND p.source_name=g.source_name AND p.version=1`, unadmitted
 		t.Fatalf("runtime admission accepted a null selected year: %v", err)
 	}
 
+	mismatch, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rollbackUpgradeTest(t, ctx, mismatch)
+	if _, err = mismatch.Exec(ctx, `UPDATE vacancy_latest_observations h SET capture_id=g.capture_id,observed_at=c.observed_at
+FROM vacancy_live_generations g JOIN ingest_captures c ON c.id=g.capture_id
+WHERE h.source_name='union_assessed_value_0' AND g.id=$1::uuid`, unadmitted); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = mismatch.Exec(ctx, `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,effective_av_year,selected_reported_av_year,machine_policy_id)
+SELECT g.id,g.capture_id,g.source_name,g.normalized_sha256,p.source_url,'new terms','new county coverage','new count','new snapshot',p.source_as_of,p.effective_av_year,p.effective_av_year-1,p.id
+FROM vacancy_live_generations g CROSS JOIN vacancy_source_policy p
+WHERE g.id=$1::uuid AND p.source_name=g.source_name AND p.version=1`, unadmitted); err != nil {
+		if !strings.Contains(err.Error(), "vacancy_live_validation_check") {
+			t.Fatalf("unexpected mismatched year error: %v", err)
+		}
+		if rollbackErr := mismatch.Rollback(ctx); rollbackErr != nil {
+			t.Fatal(rollbackErr)
+		}
+	} else {
+		if rollbackErr := mismatch.Rollback(ctx); rollbackErr != nil {
+			t.Fatal(rollbackErr)
+		}
+		t.Fatal("runtime admission accepted mismatched effective and selected AV years")
+	}
+
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_assessments SET parcel_year=parcel_year WHERE generation_id=$1::uuid`, ids[2]); err != nil {
 		t.Fatal(err)
 	}
