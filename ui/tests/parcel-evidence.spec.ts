@@ -149,7 +149,9 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
 
  await page.route(`**/api/v1/parcels/${second}`, route => route.abort());
  await page.goto(`/?parcel=${second}&tab=research`);
- await expect(panel.getByRole('status').filter({ hasText: 'A parcel number is required to open county links.' })).toBeVisible();
+ await expect(panel.getByRole('status').filter({ hasText: 'Parcel details unavailable.' })).toBeVisible();
+ await expect(panel.getByText('Loading parcel details…')).toBeHidden();
+ await expect(panel.getByText('A parcel number is required to open county links.')).toBeHidden();
  await expect(panel.getByRole('link', { name: 'County property record' })).toHaveCount(0);
  await expect(panel.getByRole('link', { name: 'County tax record (2026)' })).toHaveCount(0);
 });

@@ -1,6 +1,9 @@
+<script module lang="ts">
+ export type SourceState = 'loading' | 'available' | 'missing' | 'unavailable';
+</script>
 <script lang="ts">
  import { onDestroy } from 'svelte';
- let {parcel, active, sourceAvailable, sourceLoading = false, excluded, onchange}: {parcel:string;active:boolean;sourceAvailable:boolean;sourceLoading?:boolean;excluded:boolean;onchange?:()=>void} = $props();
+ let {parcel, active, sourceState, excluded, onchange}: {parcel:string;active:boolean;sourceState:SourceState;excluded:boolean;onchange?:()=>void} = $props();
  type Money = {state:string;cents?:number;raw?:string};
  type Attempt={source:string;year:number|null;status:string;stage:string;error:string;attempted_at:string};
  type Change={id:number;source:string;year:number|null;field:string;old:unknown;new:unknown;changed_at:string};
@@ -54,15 +57,16 @@ async function reviewChanges(){if(!records||busy||!allChangesDisplayed||!records
 {#if active}<section aria-label="Private property records" class="record-panel">
  <h3>Saved property records</h3>
  <p>Saved records are not a payoff quote.</p>
- {#if !sourceLoading && !sourceAvailable}<p role="status">A parcel number is required to fetch or schedule property records.</p>{/if}
+ {#if sourceState === 'missing'}<p role="status">A parcel number is required to fetch or schedule property records.</p>
+ {:else if sourceState === 'unavailable'}<p role="status">Parcel details are unavailable. Property records cannot be fetched or scheduled until parcel details load.</p>{/if}
  {#if status}<p role="status">{status}</p>{/if}
-<button class="btn preset-filled-primary-500" onclick={()=>send('',{})} disabled={sourceLoading||!sourceAvailable||!records||busy||records.operation?.status==='queued'||records.operation?.status==='running'}>Fetch property records</button>
+<button class="btn preset-filled-primary-500" onclick={()=>send('',{})} disabled={sourceState!=='available'||!records||busy||records.operation?.status==='queued'||records.operation?.status==='running'}>Fetch property records</button>
  {#if records}
   <p role="status">{#if records.operation}Last request: {records.operation.status} · {date(records.operation.created_at)}{:else}No request yet.{/if}</p>
   <fieldset><legend>Scheduled checks</legend>
    <label for="record-interval">Days between checks</label>
    <input id="record-interval" type="number" min="1" max="90" step="1" value={minutes/1440} oninput={e=>minutes=Number(e.currentTarget.value)*1440} />
-   <button class="btn preset-outlined-surface-300-700" disabled={sourceLoading||!sourceAvailable||busy||minutes<1440||minutes>129600||!Number.isInteger(minutes)} onclick={()=>send('/settings',{enabled:true,interval_minutes:minutes,revision:records?.settings.revision})}>Enable or update</button>
+   <button class="btn preset-outlined-surface-300-700" disabled={sourceState!=='available'||busy||minutes<1440||minutes>129600||!Number.isInteger(minutes)} onclick={()=>send('/settings',{enabled:true,interval_minutes:minutes,revision:records?.settings.revision})}>Enable or update</button>
    <button class="btn preset-outlined-surface-300-700" disabled={busy||!records.settings.enabled} onclick={()=>send('/settings',{enabled:false,revision:records?.settings.revision})}>Turn off</button>
    <p>{records.settings.enabled?`Next check: ${date(records.settings.next_due)}`:'Automatic checks are off.'}</p>
    {#if excluded && records.settings.enabled}<p>Checks paused until you restore this lead.</p>{/if}

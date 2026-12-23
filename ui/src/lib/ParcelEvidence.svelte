@@ -1,8 +1,14 @@
+<script module lang="ts">
+export type ParcelResearch =
+ | { id: string; status: 'loading' }
+ | { id: string; status: 'unavailable' }
+ | { id: string; status: 'ready'; parcelNumber: string | null; coordinates: [number, number] | null };
+</script>
 <script lang="ts">
 import { readMapData, type FloodDetail } from './flood';
 import type { DetailField } from './detailGroups';
 import { evidenceFeatureLimit, sameEvidence, type EvidenceSelection } from './evidenceHighlight';
-let { id, fields, releaseId, highlighted, onevidence, onlocation, onresearch }: { id: string; fields: DetailField[]; releaseId?: string; highlighted?: EvidenceSelection; onevidence: (selection: EvidenceSelection) => void; onlocation: (id: string, point: [number, number] | null) => void; onresearch: (id: string, parcelNumber: string | null, coordinates: [number, number] | null) => void } = $props();
+let { id, fields, releaseId, highlighted, onevidence, onlocation, onresearch }: { id: string; fields: DetailField[]; releaseId?: string; highlighted?: EvidenceSelection; onevidence: (selection: EvidenceSelection) => void; onlocation: (id: string, point: [number, number] | null) => void; onresearch: (state: ParcelResearch) => void } = $props();
 type Section<T> = { status: 'loading' } | { status: 'unavailable' } | { status: 'ready'; data: T };
 type Facts = { location?: { coordinates: [number, number] } | null; parcel: { parcel_number: string | null; address: string | null; mapped_acres: string | null; updated_at: string }; source: string; owner_labels: null | { entity_name_indicator: string | null; matched_suffix?: string | null }; valuation?: { land: string | null; improvement: string | null; total: string | null; assessed: string | null }; sales: { date: string | null; amount: string | null; deed_book: string | null; deed_page: string | null }[] };
 type Tax = { bills: { year: number; total_taxes: string; fetched_at: string }[]; foreclosure_cases: { case_number: string | null; status: string | null; sale_on: string | null; fetched_at: string | null }[]; pipeline?: { case_number: string | null; status: string | null; sale_on: string | null; fetched_at: string | null }[]; delinquent_balances?: { year: number; balance_due: string; fetched_at: string }[]; reported_delinquent_total: string | null; note: string };
@@ -37,8 +43,9 @@ function load<T>(id: string, path: string, assign: (state: Section<T>) => void) 
 }
 $effect(() => { if (!id) return; const selected = id; return load<Facts>(id, `/api/v1/parcels/${encodeURIComponent(id)}`, state => {
  facts = state;
- if (state.status === 'ready') { onlocation(selected, state.data.location?.coordinates ?? null); onresearch(selected, state.data.parcel.parcel_number, state.data.location?.coordinates ?? null); }
- if (state.status === 'unavailable') { onlocation(selected, null); onresearch(selected, null, null); }
+ if (state.status === 'loading') onresearch({ id: selected, status: 'loading' });
+ if (state.status === 'ready') { onlocation(selected, state.data.location?.coordinates ?? null); onresearch({ id: selected, status: 'ready', parcelNumber: state.data.parcel.parcel_number, coordinates: state.data.location?.coordinates ?? null }); }
+ if (state.status === 'unavailable') { onlocation(selected, null); onresearch({ id: selected, status: 'unavailable' }); }
 }); });
 $effect(() => { if (id && (has('owner_name') || has('owner_mailing'))) return load<Owner>(id, `/api/me/parcel-owner/${encodeURIComponent(id)}`, state => owner = state); });
 $effect(() => { if (id && (has('delinquent_total') || has('tax_bill_count') || has('foreclosure_count'))) return load<Tax>(id, `/api/v1/parcels/${encodeURIComponent(id)}/tax`, state => tax = state); });
