@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,6 +61,12 @@ func (r SpatialestReader) navigate(parent context.Context, pid string) (body []b
 	// automation defaults disable protections that this reader does not need to remove.
 	opts := []chromedp.ExecAllocatorOption{
 		chromedp.ExecPath(r.Executable), chromedp.UserDataDir(profile),
+		chromedp.ModifyCmdFunc(func(cmd *exec.Cmd) {
+			// A nil Env inherits the parent environment in os/exec. A nonempty
+			// Env makes chromedp merge it with os.Environ. Keep it non-nil and empty.
+			cmd.Env = []string{}
+			setBrowserParentDeathSignal(cmd)
+		}),
 		chromedp.Headless, chromedp.NoFirstRun, chromedp.NoDefaultBrowserCheck,
 		chromedp.Flag("disable-background-networking", true),
 		chromedp.Flag("disable-dev-shm-usage", true),
