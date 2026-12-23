@@ -822,3 +822,25 @@ assert(rpc.rows.slice(start).some(r=>r.method==='setStatus'&&r.statusText?.inclu
 assert(rpc.rows.slice(start).some(r=>r.method==='notify'&&r.message?.includes('lacks original policy identity')));
 }finally{await rpc.close();rmSync(other,{recursive:true,force:true});rmSync(root,{recursive:true,force:true});}
 });
+test('settlement with missing session root reports fault once without stale detail', async () => {
+  const root = fixture([command('true')]);
+  const other = root + '-other';
+  git(root, 'worktree', 'add', '-qb', 'other', other);
+  let rpc = new Rpc(root, {}, true);
+  try {
+    await rpc.prompt('/verify-status');
+    await rpc.close();
+    git(root, 'worktree', 'remove', '--force', other);
+    rpc = new Rpc(root, {}, true);
+    const start = rpc.rows.length;
+    await rpc.steps([{ action: 'status' }]);
+    const entries = rpc.rows.slice(start).filter(r => r.type === 'entry_appended' && r.entry?.customType === 'path-verification');
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].entry.content, `BLOCK: Session worktree missing: ${other}`);
+    assert(!entries[0].entry.content.startsWith('BLOCK: BLOCK:'));
+  } finally {
+    await rpc.close();
+    rmSync(other, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  }
+});

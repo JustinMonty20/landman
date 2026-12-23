@@ -333,9 +333,9 @@ export default function (pi: ExtensionAPI) {
     const snapshots = refresh(ctx);
     const incomplete = fault || snapshots.some(s => s.issue || s.items.some(i => i.required && i.state !== 'passed'));
     if (!incomplete) return;
-    const current = roots.get(sessionRoot);
-    if (!current) return { entries: [...event.entries, { type: 'custom_message', customType: 'path-verification', content: `BLOCK: ${lastDetail}`, display: true }] };
     const detail = fault || render(snapshots);
+    const current = roots.get(sessionRoot);
+    if (!current) return { entries: [...event.entries, { type: 'custom_message', customType: 'path-verification', content: `BLOCK: ${detail}`, display: true }] };
     const actionable = snapshots.some(s => !s.issue && s.items.some(i => i.required && i.state !== 'passed' && i.state !== 'blocked'));
     if (fault || !actionable) return { entries: [...event.entries, {
       type: 'custom_message', customType: 'path-verification', content: `BLOCK: ${detail}`, display: true,

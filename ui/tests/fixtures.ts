@@ -20,6 +20,12 @@ const expectedServerFailures: Array<[string, RegExp, string, RegExp]> = [
     "GET",
     /^\/api\/v1\/parcels\/[^/]+$/,
   ],
+  [
+    "property-record-checks.spec.ts",
+    /parcel details fail/,
+    "GET",
+    /^\/api\/v1\/parcels\/[^/]+$/,
+  ],
   ["tasks-workflow.spec.ts", /task editor fits/, "POST", /\/tasks$/],
   ["owner-contacts.spec.ts", /research failure/, "POST", /\/research$/],
   [
