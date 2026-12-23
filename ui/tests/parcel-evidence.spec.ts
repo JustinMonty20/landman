@@ -26,7 +26,7 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
   }
   if (url.pathname.endsWith('/soil')) return route.fulfill({ json: { available: false, reason: 'no published assessment' } });
   if (url.pathname.endsWith('/tax')) return route.fulfill({ json: { bills: [], delinquent_balances: [], reported_delinquent_total: null, pipeline: [], foreclosure_cases: [], note: 'Missing evidence is not a verified zero or a payoff quote' } });
-  if (url.pathname.endsWith('/vacancy')) return route.fulfill({ json: { available: true, dwelling_reported: false, footprint_count: 1, footprint_area_sqft: 450, tier: 'review', facts: { building_value: 12500 } } });
+  if (url.pathname.endsWith('/vacancy')) return route.fulfill({ json: { available: true, dwelling_reported: false, footprint_count: 1, footprint_area_sqft: 450, tier: 'review', facts: { building_value: 12500, reported_av_year: 2026 } } });
   if (url.pathname.endsWith('/zoning')) return route.fulfill({ json: { available: false, freshness: { stale: true, reasons: ['source_unavailable'], source_fetched_at: null, refresh_failed_at: null } } });
   if (url.pathname.endsWith('/roads')) return route.fulfill({ status: 503, body: 'Unavailable' });
   if (url.pathname.endsWith('/flood')) return route.fulfill({ json: { status: 'no_release', release: null, parcel_number: 'FIRST' } });
@@ -62,6 +62,7 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
  await ownership.screenshot({ path: testInfo.outputPath('ownership-evidence.png') });
  const tax = panel.getByRole('region', { name: 'Tax and foreclosure' });
  await expect(tax).toContainText('Reported delinquent balanceNot recorded');
+ await expect(tax).toContainText('Absent years in this source do not prove taxes are paid.');
  await expect(tax).not.toContainText('Fetched Date not recorded');
  await expect(panel.getByRole('link', { name: 'Satellite view' })).toHaveCount(0);
  const screening = panel.getByRole('heading', { name: 'Vacancy screening' }).locator('..');
@@ -69,6 +70,8 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
  await expect(screening).toContainText('450 sq ft');
  await expect(screening).toContainText('$12,500.00');
  await expect(screening).toContainText('Mapped footprints1');
+ await screening.getByText('Contributing vacancy evidence').click();
+ await expect(screening).toContainText('reported av year: 2026');
  await screening.screenshot({ path: testInfo.outputPath('dwelling-evidence.png') });
  const evidenceRequests = requested.filter(path => path.startsWith('/api/v1/parcels/') && path.includes(first)).length;
  await panel.getByRole('tab', { name: 'Research' }).focus();
@@ -149,4 +152,45 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
  await expect(panel.getByRole('status').filter({ hasText: 'A parcel number is required to open county links.' })).toBeVisible();
  await expect(panel.getByRole('link', { name: 'County property record' })).toHaveCount(0);
  await expect(panel.getByRole('link', { name: 'County tax record (2026)' })).toHaveCount(0);
+});
+
+test('owner mailing caveat shows when owner_mailing is selected alone', async ({ page }, testInfo) => {
+ await page.emulateMedia({ reducedMotion: 'reduce' });
+ await page.route('**/*', route => {
+  const url = new URL(route.request().url());
+  if (url.origin !== origin || /^\/(api|auth)(\/|$)/.test(url.pathname)) return route.abort();
+  return route.continue();
+ });
+ await page.route('**/api/me', route => route.fulfill({ json: { id: first, email: 'fixture@example.test', name: 'Fixture' } }));
+ await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['owner_mailing', 'delinquent_total'] } }));
+ await page.route(`**/api/me/parcel-owner/${first}`, route => route.fulfill({ json: {
+  current_name_1: 'Fixture Owner', current_name_2: null,
+  estate_heirs_name_indicator: 'not_detected', estate_heirs_matched_term: null, estate_heirs_owner_line: null,
+  mailing_line_1: '100 Mailing Rd', mailing_line_2: null, mailing_city: 'Monroe', mailing_state: 'NC', mailing_postal_code: '28110',
+ } }));
+ await page.route(`**/api/v1/parcels/${first}`, route => route.fulfill({ json: {
+  location: null,
+  parcel: { parcel_number: '00123450', address: 'Fixture Way', mapped_acres: '2.50', updated_at: '2026-01-01' },
+  source: 'union_county_gis', source_parcel_id: 'fixture-id', owner_labels: null, sales: [],
+ } }));
+ await page.route(`**/api/v1/parcels/${first}/tax`, route => route.fulfill({ json: {
+  bills: [],
+  delinquent_balances: [{ year: 2024, balance_due: '250.00', fetched_at: '2026-02-01' }],
+  reported_delinquent_total: '250.00',
+  pipeline: [],
+  foreclosure_cases: [],
+  note: 'Not a payoff quote',
+ } }));
+ await page.goto(`/?parcel=${first}&tab=evidence`);
+ const panel = page.getByRole('region', { name: 'Parcel evidence' });
+ const ownership = panel.getByRole('region', { name: 'Ownership and sales' });
+ await expect(ownership).toContainText('100 Mailing Rd, Monroe, NC, 28110');
+ await expect(ownership).toContainText('County mailing addresses are not verified contacts or residences.');
+ await expect(ownership).not.toContainText('Name matches do not verify ownership');
+ await ownership.screenshot({ path: testInfo.outputPath('owner-mailing-caveat.png') });
+ const tax = panel.getByRole('region', { name: 'Tax and foreclosure' });
+ await expect(tax).toContainText('$250.00');
+ await expect(tax).toContainText('Not a payoff quote');
+ await expect(tax).toContainText('Absent years in this source do not prove taxes are paid.');
+ await tax.screenshot({ path: testInfo.outputPath('tax-caveats.png') });
 });

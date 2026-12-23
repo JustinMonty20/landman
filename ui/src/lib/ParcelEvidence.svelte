@@ -116,6 +116,7 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
   </dl>
   {#if has('sale_count') && facts.status === 'ready'}<details><summary>Stored sale records ({facts.data.sales.length})</summary>{#each facts.data.sales as sale}<p>{date(sale.date)} · {money(sale.amount)} · Deed {text(sale.deed_book)}/{text(sale.deed_page)}</p>{/each}<small>Stored sales may not be complete or reflect market value.</small></details>{/if}
   {#if (has('owner_name') && owner.status === 'ready') || (has('entity_indicator') && facts.status === 'ready')}<small>Name matches do not verify ownership{has('owner_name') && owner.status === 'ready' ? ' or probate' : ''}.</small>{/if}
+  {#if has('owner_mailing') && owner.status === 'ready'}<small>County mailing addresses are not verified contacts or residences.</small>{/if}
 </section>
 {/if}
 {#if has('delinquent_total') || has('tax_bill_count') || has('foreclosure_count')}
@@ -133,6 +134,7 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
       {/if}
     </dl>
     {#if has('delinquent_total') && tax.data.delinquent_balances?.length}<details><summary>Reported delinquent years</summary>{#each tax.data.delinquent_balances ?? [] as balance}<p>{balance.year} · {money(balance.balance_due)} · Fetched {date(balance.fetched_at)}</p>{/each}</details>{/if}
+    {#if has('delinquent_total')}<small>Absent years in this source do not prove taxes are paid.</small>{/if}
     {#if has('tax_bill_count')}
       {#if tax.data.bills.length}<details><summary>Tax bills ({tax.data.bills.length} stored)</summary>{#each tax.data.bills as bill}<p>{bill.year} · Billed {money(bill.total_taxes)} · Fetched {date(bill.fetched_at)}</p>{/each}<small>Billed amounts are not unpaid balances.</small></details>
       {:else}<p>No tax bills in this source.</p>{/if}
