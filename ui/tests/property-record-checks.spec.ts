@@ -46,6 +46,24 @@ await page.route(`**/api/me/favorites/${parcel}/records*`,r=>{if(r.request().met
 await page.goto(`/?parcel=${parcel}&tab=research`);const panel=page.getByRole('region',{name:'Private property records'});
 await expect(page.getByText('A parcel number is required to open county links.')).toBeVisible();await expect(page.getByRole('link',{name:'County property record'})).toHaveCount(0);await expect(panel.getByRole('button',{name:'Fetch property records'})).toBeDisabled();await expect(panel.getByRole('button',{name:'Enable or update'})).toBeDisabled();expect(posts).toBe(0);
 });
+test('Research does not flash missing parcel number message while parcel details are loading',async({page})=>{
+await base(page);
+let releaseParcel!:()=>void;
+const parcelReleased=new Promise<void>(resolve=>{releaseParcel=resolve;});
+await page.route(`**/api/v1/parcels/${parcel}`,async r=>{
+await parcelReleased;
+await r.fulfill({json:{parcel:{parcel_number:null,address:'1 Fixture Lane',mapped_acres:'1',updated_at:stamp},location:null,source:'Fixture',owner_labels:null,sales:[]}});
+});
+await page.route(`**/api/me/favorites/${parcel}/records*`,r=>r.fulfill({json:{settings:settings(),operation:null,attempts:[],snapshots:[],changes:[],unreviewed_changes:0,latest_change_id:0}}));
+await page.goto(`/?parcel=${parcel}&tab=research`);
+const panel=page.getByRole('region',{name:'Private property records'});
+await expect(page.getByText('Loading parcel details…')).toBeVisible();
+await expect(panel.getByRole('button',{name:'Fetch property records'})).toBeDisabled();
+await expect(panel.getByRole('button',{name:'Enable or update'})).toBeDisabled();
+await expect(panel.getByText('A parcel number is required to fetch or schedule property records.')).toBeHidden();
+releaseParcel();
+await expect(panel.getByText('A parcel number is required to fetch or schedule property records.')).toBeVisible();
+});
 test('global Tasks pages enabled rows, has no fetch button and handles conflict without deleting schedule',async({page},info)=>{
 await base(page);let pages=0,attempts=0;await page.route('**/api/me/records/checks*',r=>{pages++;const second=new URL(r.request().url()).searchParams.has('after');return r.fulfill({json:{items:[{parcel_id:second?'55555555-5555-4555-8555-555555555555':parcel,parcel_number:second?'00099999':'00012345',address:'1 Fixture Lane',enabled:true,revision:2,interval_minutes:1440,excluded:false,next_due:stamp,spatialest_paused:false,devnet_paused:false,latest_status:'partial',latest_at:stamp}],next:second?'':parcel}})});
 await page.route(`**/api/me/favorites/${parcel}/records/settings`,r=>{attempts++;return r.fulfill({status:409,json:{error:'conflict'}})});

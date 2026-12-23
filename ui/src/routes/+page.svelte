@@ -594,7 +594,7 @@ return () => { task.abort(); highlight.clear(); };
                 {#if !currentResearch}<p role="status">Loading parcel details…</p>
                 {:else if !currentResearch.parcelNumber}<p role="status">A parcel number is required to open county links.</p>{/if}
                 {#key parcelID}
-                  {#if evidenceTab==='research' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceAvailable={!!currentResearch?.parcelNumber} excluded={favorite.excluded}/>{/if}
+                  {#if evidenceTab==='research' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceAvailable={!!currentResearch?.parcelNumber} sourceLoading={!currentResearch} excluded={favorite.excluded}/>{/if}
                 {/key}
               </div>
               </Tabs.Content>
