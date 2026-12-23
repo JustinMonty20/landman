@@ -35,9 +35,25 @@ if [[ $build == true ]]; then
 fi
 
 "$docker" image inspect "$ingestion" "$records" > "$evidence/images.json"
-common=(--rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --cpus 2 --memory 1g --pids-limit 512 --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777)
-"$docker" run "${common[@]}" --network none --entrypoint /bin/sh "$ingestion" -ec 'test "$(id -u)" = 10001; ! test -w /usr/local/bin/landman; test -s /etc/ssl/certs/ca-certificates.crt; test -f /usr/share/zoneinfo/America/New_York; pdftotext -v'
-"$docker" run "${common[@]}" --network none --entrypoint /bin/sh "$records" -ec 'test "$(id -u)" = 10001; ! test -w /usr/local/bin/property-records; chromium --version'
+# Check image permissions without a read-only mount masking writable paths.
+for image in "$ingestion" "$records"; do
+  "$docker" run -i --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+    --entrypoint /bin/sh "$image" -es <<'CHECK'
+      test "$(id -u):$(id -g)" = 10001:10001
+      test "$PWD" = /work
+      test ! -w /work
+      test -w /tmp
+      test ! -w /usr/local/bin
+      for binary in /usr/local/bin/*; do
+        test "$(stat -c "%u:%g:%a" "$binary")" = 0:0:555
+      done
+      privileged=$(find /bin /sbin /usr /lib -type f -perm /6000)
+      test -z "$privileged"
+CHECK
+done
+common=(--rm --init --read-only --cap-drop ALL --security-opt no-new-privileges --cpus 2 --memory 1g --pids-limit 512 --tmpfs '/tmp:rw,nosuid,nodev,size=512m,mode=1777')
+"$docker" run "${common[@]}" --network none --entrypoint /bin/sh "$ingestion" -ec 'test -s /etc/ssl/certs/ca-certificates.crt; test -f /usr/share/zoneinfo/America/New_York; pdftotext -v'
+"$docker" run "${common[@]}" --network none --entrypoint /bin/sh "$records" -ec 'chromium --version'
 "$docker" run "${common[@]}" --network none "$records" --help
 if "$docker" run "${common[@]}" --network none "$records" > "$evidence/missing-config.log" 2>&1; then
   echo 'Worker accepted missing settings' >&2; exit 1
@@ -60,7 +76,7 @@ cp -R internal/connector/union/testdata "$evidence/fixtures/union/"
 mkdir -p "$evidence/fixtures/internal/connector/union" "$evidence/fixtures/cmd/landman"
 cp -R internal/connector/union/testdata "$evidence/fixtures/internal/connector/union/"
 printf '#!/bin/sh\nexec /usr/bin/chromium --no-sandbox "$@"\n' > "$evidence/fixtures/browser"
-printf '#!/bin/sh\nprintf '\''%%s\\n'\'' "$@" > "$TEST_BROWSER_ARGUMENTS_PATH"\nexit 1\n' > "$evidence/fixtures/argument-browser"
+printf '%s\n' '#!/bin/sh' "printf '%s\\n' \"\$@\" > \"\$TEST_BROWSER_ARGUMENTS_PATH\"" 'exit 1' > "$evidence/fixtures/argument-browser"
 chmod 755 "$evidence/fixtures/browser" "$evidence/fixtures/argument-browser"
 "$docker" run "${common[@]}" --network none -v "$evidence/bin:/checks:ro" -v "$evidence/fixtures:/fixtures:ro" -w /fixtures/union --entrypoint /checks/union.test "$ingestion" -test.v -test.run 'Test(Foreclosure|Pipeline)' -test.timeout 2m
 

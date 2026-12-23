@@ -11,4 +11,6 @@
 !internal/**/*.go
 !containers/
 !containers/Dockerfile
+!containers/install-runtime.sh
 !containers/*.apk.lock
+**/*_test.go
