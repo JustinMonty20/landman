@@ -119,7 +119,7 @@ make -s migrate-up
 make -s migrate-version
 ```
 
-The connection check waits for the final database listener, not the temporary server used during first initialization. Compose starts the maintenance database, `postgres`. `db-create` creates the application database, `landman`, if it does not exist. Migrations create the schema; they do not load parcel data. The 16 domain migrations are a [fresh-database baseline](docs/database-migrations.md), not an upgrade for databases that used the former 79-file chain. Baseline downgrades are blocked. Do not reset an existing database or edit Goose history to apply them. The API does not apply migrations automatically.
+The connection check waits for the final database listener, not the temporary server used during first initialization. Compose starts the maintenance database, `postgres`. `db-create` creates the application database, `landman`, if it does not exist. Migrations create the schema; they do not load parcel data. The 16 domain migrations are a [fresh-database baseline](docs/database-migrations.md), not an upgrade for databases that used the former 80-file chain. Baseline downgrades are blocked. Do not reset an existing database or edit Goose history to apply them. The API does not apply migrations automatically.
 
 The application and migration targets and Compose read the root `.env`. Migration targets run Goose, the SQL migration tool, in a Docker container that shares the PostGIS container's network. Only the verification suite needs a local Goose executable. Use `make -s` to suppress recipe output that can contain database connection settings.
 

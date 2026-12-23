@@ -2,7 +2,7 @@
 
 ## Supported setup
 
-The 16 Goose migrations create the final application schema on a new empty PostgreSQL database with PostGIS. Apply the whole chain before starting the application or a fixture import. They replace the former 79-file chain for fresh setup only. They do not change the application schema contract.
+The 16 Goose migrations create the final application schema on a new empty PostgreSQL database with PostGIS. Apply the whole chain before starting the application or a fixture import. They replace the former 80-file chain for fresh setup only. They do not change the application schema contract.
 
 There is no supported upgrade from the former chain. Do not run these files against an existing application database. Do not edit Goose versions, reset an existing database, or copy its data into a different schema to make the baseline apply. Preserve existing databases and saved verification inputs. Any replacement of an existing database needs a separate operator decision.
 
@@ -35,4 +35,4 @@ Every baseline Down section raises an exception before changing anything, even o
 
 `make check-db` uses new disposable PostGIS databases and local fixtures. It checks fresh imports, retained replay, rejected writes, privacy, spatial behavior, lock ordering, and downgrade refusal. `bash scripts/verification/parcel-replay.sh` runs the focused parcel A/B/C replay fence. Neither result proves a complete rebuild from earlier source captures. Source replay may need retained capture metadata and source-specific fixture setup.
 
-For consolidation review, compare the former chain from a Git archive with this baseline on two identically created disposable databases. Use Goose v3.30.0 and `postgis/postgis:18-3.6-alpine`. Compare schema-only and data-only dumps with a fixed `--restrict-key`, `--no-owner`, `--no-acl`, and `--exclude-table=public.goose_db_version`. Do not compare a Docker-initialized database with a separately created database: their extension setup can differ. Retain the commands, dumps, differences, and functional check logs outside Git. Do not use operator settings or existing databases for this check.
+For consolidation review, compare the former 80-file chain at `3a9004b` from a Git archive with this baseline on two identically created disposable databases. Use Goose v3.30.0 and `postgis/postgis:18-3.6-alpine`. Compare schema-only and data-only dumps with a fixed `--restrict-key`, `--no-owner`, `--no-acl`, and `--exclude-table=public.goose_db_version`. Do not compare a Docker-initialized database with a separately created database: their extension setup can differ. Retain the commands, dumps, differences, and functional check logs outside Git. Do not use operator settings or existing databases for this check.

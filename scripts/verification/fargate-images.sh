@@ -76,8 +76,7 @@ cp -R internal/connector/union/testdata "$evidence/fixtures/union/"
 mkdir -p "$evidence/fixtures/internal/connector/union" "$evidence/fixtures/cmd/landman"
 cp -R internal/connector/union/testdata "$evidence/fixtures/internal/connector/union/"
 printf '#!/bin/sh\nexec /usr/bin/chromium --no-sandbox "$@"\n' > "$evidence/fixtures/browser"
-printf '%s\n' '#!/bin/sh' "printf '%s\\n' \"\$@\" > \"\$TEST_BROWSER_ARGUMENTS_PATH\"" 'exit 1' > "$evidence/fixtures/argument-browser"
-chmod 755 "$evidence/fixtures/browser" "$evidence/fixtures/argument-browser"
+chmod 755 "$evidence/fixtures/browser"
 "$docker" run "${common[@]}" --network none -v "$evidence/bin:/checks:ro" -v "$evidence/fixtures:/fixtures:ro" -w /fixtures/union --entrypoint /checks/union.test "$ingestion" -test.v -test.run 'Test(Foreclosure|Pipeline)' -test.timeout 2m
 
 "$docker" network create --internal "$network" >/dev/null
@@ -92,7 +91,7 @@ container_dsn="postgres://postgres:disposable@$database:5432/landman_records_tes
 "$docker" run "${common[@]}" --network "$network" -e GOOSE_DRIVER=postgres -e GOOSE_DBSTRING="$container_dsn" -v "$evidence/bin:/checks:ro" -v "$root/db/migrations:/migrations:ro" --entrypoint /checks/goose "$ingestion" -dir /migrations up
 
 : > "$evidence/browser-stats.jsonl"
-"$docker" run -d --init --name "$check" --read-only --cap-drop ALL --security-opt no-new-privileges --cpus 2 --memory 1g --pids-limit 512 --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 --network "$network" -e RECORDS_TEST_DATABASE_URL="$container_dsn" -e TEST_CHROMIUM=/fixtures/browser -e TEST_BROWSER_ARGUMENTS_EXECUTABLE=/fixtures/argument-browser -v "$evidence/bin:/checks:ro" -v "$evidence/fixtures:/fixtures:ro" -w /fixtures/records --entrypoint /checks/records.test "$records" -test.v -test.timeout 5m >/dev/null
+"$docker" run -d --init --name "$check" --read-only --cap-drop ALL --security-opt no-new-privileges --cpus 2 --memory 1g --pids-limit 512 --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 --network "$network" -e RECORDS_TEST_DATABASE_URL="$container_dsn" -e TEST_CHROMIUM=/fixtures/browser -v "$evidence/bin:/checks:ro" -v "$evidence/fixtures:/fixtures:ro" -w /fixtures/records --entrypoint /checks/records.test "$records" -test.v -test.timeout 5m >/dev/null
 while [[ $("$docker" inspect -f '{{.State.Running}}' "$check") == true ]]; do
   "$docker" stats --no-stream --format '{{json .}}' "$check" >> "$evidence/browser-stats.jsonl"
 done

@@ -2,11 +2,11 @@
 import { onMount, tick } from 'svelte';
 import { page } from '$app/state';
 import { Tabs, Toast, createToaster } from '@skeletonlabs/skeleton-svelte';
-import ParcelEvidence from '../lib/ParcelEvidence.svelte';
+import ParcelEvidence, { type ParcelResearch } from '../lib/ParcelEvidence.svelte';
 import { EvidenceHighlight, type EvidenceState } from '../lib/evidenceHighlight';
 import ParcelNotes from '../lib/ParcelNotes.svelte';
 import ParcelTasks from '../lib/ParcelTasks.svelte';
-import ParcelRecords from '../lib/ParcelRecords.svelte';
+import ParcelRecords, { type SourceState } from '../lib/ParcelRecords.svelte';
 import ParcelRecordSchedule from '../lib/ParcelRecordSchedule.svelte';
 import { noteDrafts, noteEdits, noteRetries } from '../lib/notesState.svelte';
 import { detailGroups, detailFields, defaultDetailFields, parseDetailFields, type DetailField } from '../lib/detailGroups';
@@ -62,9 +62,9 @@ $effect(() => {
       ?.scrollIntoView({block:'nearest',inline:'nearest'});
   });
 });
-let research = $state<{ id: string; parcelNumber: string | null; coordinates: [number, number] | null }>();
-function updateResearch(id: string, parcelNumber: string | null, coordinates: [number, number] | null) {
-  if (id === parcelID) research = { id, parcelNumber, coordinates };
+let research = $state<ParcelResearch>();
+function updateResearch(next: ParcelResearch) {
+  if (next.id === parcelID) research = next;
 }
 let draftFilters = $state(emptyFilterDraft());
 const selected = $derived(counties.find((county) => county.id === selectedId)!);
@@ -132,7 +132,8 @@ async function toggleFavorite(){
  }catch(e){if(owned())favoriteStatus=String(e)}
  finally{if(owned())favoritePending=false}
 }
-const currentResearch = $derived(research?.id === parcelID ? research : undefined);
+const currentResearch = $derived<ParcelResearch>(research?.id === parcelID ? research : { id: parcelID, status: 'loading' });
+const researchSourceState = $derived<SourceState>(currentResearch.status === 'ready' ? (currentResearch.parcelNumber ? 'available' : 'missing') : currentResearch.status);
 type ParcelSuggestion = { id: string; parcel_number: string | null; address: string | null };
 let finderText = $state('');
 let finderOpen = $state(false);
@@ -583,18 +584,19 @@ return () => { task.abort(); highlight.clear(); };
               <Tabs.Content class="parcel-tab-content" value="research">
               <div class="research-content">
                 <ul aria-label="External research sites" class="research-sites">
-                  {#if currentResearch?.parcelNumber}
+                  {#if currentResearch.status === 'ready' && currentResearch.parcelNumber}
                     <li><a href={'https://property.spatialest.com/nc/union#/property/' + encodeURIComponent(currentResearch.parcelNumber)} target="_blank" rel="noopener noreferrer">County property record</a></li>
                     <li><a href={'https://unionnc.devnetwedge.com/parcel/view/' + encodeURIComponent(currentResearch.parcelNumber) + '/2026'} target="_blank" rel="noopener noreferrer">County tax record (2026)</a></li>
                   {/if}
-                  {#if currentResearch?.coordinates && currentResearch.coordinates.every(Number.isFinite)}
+                  {#if currentResearch.status === 'ready' && currentResearch.coordinates && currentResearch.coordinates.every(Number.isFinite)}
                     <li><a href={'https://earth.google.com/web/search/' + currentResearch.coordinates[1] + ',' + currentResearch.coordinates[0]} target="_blank" rel="noopener noreferrer">Satellite view</a> · Imagery can be out of date and does not show parcel boundaries.</li>
                   {/if}
                 </ul>
-                {#if !currentResearch}<p role="status">Loading parcel details…</p>
+                {#if currentResearch.status === 'loading'}<p role="status">Loading parcel details…</p>
+                {:else if currentResearch.status === 'unavailable'}<p role="status">Parcel details unavailable.</p>
                 {:else if !currentResearch.parcelNumber}<p role="status">A parcel number is required to open county links.</p>{/if}
                 {#key parcelID}
-                  {#if evidenceTab==='research' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceAvailable={!!currentResearch?.parcelNumber} excluded={favorite.excluded}/>{/if}
+                  {#if evidenceTab==='research' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecords parcel={parcelID} active={true} sourceState={researchSourceState} excluded={favorite.excluded}/>{/if}
                 {/key}
               </div>
               </Tabs.Content>
@@ -605,7 +607,7 @@ return () => { task.abort(); highlight.clear(); };
               </Tabs.Content>
               <Tabs.Content class="parcel-tab-content" value="tasks">
                 {#key parcelID}
-                  {#if evidenceTab==='tasks' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecordSchedule parcel={parcelID} parcelNumber={currentResearch?.parcelNumber??null} excluded={favorite.excluded}/>{/if}
+                  {#if evidenceTab==='tasks' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecordSchedule parcel={parcelID} parcelNumber={currentResearch.status === 'ready' ? currentResearch.parcelNumber : null} excluded={favorite.excluded}/>{/if}
                   <ParcelTasks parcel={parcelID} editable={favoriteRead==='ready' && !favorite?.excluded} oncreated={taskCreated}/>
                 {/key}
               </Tabs.Content>

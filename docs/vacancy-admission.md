@@ -4,7 +4,7 @@
 
 Use the full [fresh-database baseline](database-migrations.md). Vacancy evidence, validation, and revision triggers are in domain migrations 11–13. The final schema uses MultiPolygon footprints and parser-bound admission. It includes automatic policies, validation results, reported appraisal-year selection, and revision lock ordering.
 
-The baseline is for new empty databases only. It does not upgrade the former 79-file chain. Never edit Goose history or discard an existing database to apply it. Every baseline downgrade is blocked. Existing source captures and saved verification records remain separate from fresh setup.
+The baseline is for new empty databases only. It does not upgrade the former 80-file chain. Never edit Goose history or discard an existing database to apply it. Every baseline downgrade is blocked. Existing source captures and saved verification records remain separate from fresh setup.
 
 The footprint parser rejects invalid, nonnumeric, touching, crossing, ambiguous, unsupported-CRS, and empty rings. These shapes keep assessments unknown rather than implying absence. A geometry-only scan does not establish county coverage.
 

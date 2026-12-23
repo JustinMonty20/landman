@@ -185,9 +185,7 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE FUNCTION vacancy_invalidate_changed_structure_rows() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
+CREATE FUNCTION vacancy_invalidate_changed_structure_rows() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE changed uuid[]; admitted uuid[];
 BEGIN
  IF TG_OP='INSERT' THEN
@@ -202,6 +200,7 @@ BEGIN
  IF changed IS NULL THEN
   RETURN NULL;
  END IF;
+ DELETE FROM vacancy_live_shapes WHERE generation_id=ANY(changed);
  SELECT array_agg(v.generation_id) INTO admitted
  FROM unnest(changed) AS changed_generation(generation_id)
  JOIN vacancy_live_validation v USING (generation_id)
@@ -234,11 +233,10 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE FUNCTION vacancy_invalidate_truncated_structure_rows() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
+CREATE FUNCTION vacancy_invalidate_truncated_structure_rows() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE admitted uuid[];
 BEGIN
+ DELETE FROM vacancy_live_shapes;
  SELECT array_agg(v.generation_id) INTO admitted
  FROM vacancy_live_validation v
  WHERE v.source_name='union_structures_171';
