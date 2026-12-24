@@ -472,7 +472,7 @@ func CheckSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return errors.New("missing parcel detail preferences migration")
 	}
 	if err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('app_users') AND attname='profile_image_url' AND NOT attisdropped)").Scan(&column); err != nil || !column {
-		return errors.New("missing profile_image_url on app_users; apply migration 49 before starting the API")
+		return errors.New("missing profile_image_url on app_users; apply the authentication baseline before starting the API")
 	}
 	return nil
 }

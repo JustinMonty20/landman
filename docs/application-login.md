@@ -45,7 +45,7 @@ In Google Cloud, select a Web application client. Use `http://127.0.0.1:5173` as
 
 ## Database
 
-Migration `db/migrations/000019_auth.sql` adds:
+Migration `db/migrations/000014_auth.sql` adds:
 
 - `app_users`: a stable UUID and unique Google subject, with the last verified email and display name.
 - `auth_login_attempts`: hashed state and nonce, a temporary PKCE verifier, and a ten-minute expiry.
@@ -53,7 +53,7 @@ Migration `db/migrations/000019_auth.sql` adds:
 
 PKCE means Proof Key for Code Exchange. It binds the Google authorization code to the application that started login.
 
-Apply pending migrations only after reviewing them:
+For a new empty database, review the [fresh-only baseline](database-migrations.md) before applying it:
 
 ```sh
 make -s migrate-status
@@ -116,6 +116,6 @@ make -s migrate-up DATABASE_URL="$AUTH_TEST_DATABASE_URL"
 go test -race -tags postgres ./internal/auth -count=1
 ```
 
-The database tests clear only authentication tables in that explicitly disposable database. They use a local signed-token provider, not Google. They verify separate user identities, stable identity, restart persistence, token hashing, session rotation, expiry, revocation, allowlist removal, rejected claims and signatures, callback replay, origin checks, and migration rollback.
+The database tests clear only authentication tables in that explicitly disposable database. They use a local signed-token provider, not Google. They verify separate user identities, stable identity, restart persistence, token hashing, session rotation, expiry, revocation, allowlist removal, rejected claims and signatures, callback replay, origin checks, and refusal of destructive baseline rollback.
 
 Browser tests use explicit API fixtures. They verify the signed-out screen, provider errors, unavailable service, logout, and the approved discovery layout. They do not bypass authentication in the application build. A real Google consent and callback check still requires an operator-approved account in a browser.

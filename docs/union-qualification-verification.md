@@ -12,7 +12,7 @@ The following checks ran on the task worktree after the host-lock, road-boundary
 - `go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...`, `go vet ./...`, and `go build ./...` passed.
 - `python3 -m unittest discover -s .github/scripts -p 'test_verify_review.py'` passed all six tests.
 - `go test -p 1 -race -tags postgres ./cmd/landman ./internal/parcelstore ./internal/taxstore ./internal/qualification -count=1` passed on the task-owned tax-compatible PostGIS database. The taxstore tests reject the separate qualification database by design.
-- The qualification database passed focused PostGIS tests for lock-session loss, road boundary freshness, failed-group independence, publication, holes, and stale assessments. A fresh disposable database passed Goose migration up, down of migration 20, and up to migration 20. The fresh database was removed after the check. Current qualification imports also require migration 21 for generation attempt ordering and stored conflict classification.
+- The qualification database passed focused PostGIS tests for lock-session loss, road boundary freshness, failed-group independence, publication, holes, and stale assessments. A fresh disposable database passed Goose migration up, down of migration 20, and up to migration 20. The fresh database was removed after the check. Those version numbers describe the historical check, not current setup. New databases require the full [fresh-only baseline](database-migrations.md).
 
 Test logs are in ignored `artifacts/verify/union-qualification/`. The task-owned PostGIS container and both disposable task database connections remain available to the operator. Source fixtures check selected real attributes and geometry, not county-wide completeness or current legal authority.
 

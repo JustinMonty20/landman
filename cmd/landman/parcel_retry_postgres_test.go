@@ -18,7 +18,7 @@ func TestParcelEvidenceMigrationRejectsLossyRollback(t *testing.T) {
 	if _, _, err := runParcelFixture(ctx, pool, dsn, f.source(t, 1), false, 0); err != nil {
 		t.Fatal(err)
 	}
-	migration, err := os.ReadFile("db/migrations/000024_parcel_evidence.sql")
+	migration, err := os.ReadFile("db/migrations/000005_parcel_evidence.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

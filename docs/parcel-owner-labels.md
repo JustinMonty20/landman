@@ -2,9 +2,9 @@
 
 The Union GIS parcel publisher writes name-based indicators and mailing-state labels in the same transaction as the parcel. The labels do not establish the owner's residence, identity, or corporate registration. `not_detected` does not mean that the owner is a person.
 
-**Migration order.** The earlier base-label delivery required FEMA migration `000036` before owner-label migration `000037`; that dependency is historical. This extension adds `000073` after existing applied migrations through `000072`. Do not edit applied migrations or run out-of-order migration mode. Apply and test migrations on named disposable PostGIS databases before any separately authorized operator maintenance.
+**Database setup.** Apply all 16 migrations in the [fresh database baseline](database-migrations.md) to a new, empty database. `000006_parcel_owner_labels.sql` creates the owner labels, including the estate and heirs fields. The former migration numbers apply only to historical records. Do not use the baseline to upgrade an existing database.
 
-After migration, classify existing stored Union GIS parcels without contacting the county:
+**Label maintenance.** An empty database needs no backfill. A backfill classifies stored Union GIS parcels without contacting the county. Get separate approval before you run this command on an operator database. Use only disposable PostGIS databases for verification:
 
 ```sh
 DATABASE_URL='postgres://…' go run ./cmd/owner-label-backfill
@@ -19,6 +19,6 @@ The authenticated `GET /api/v1/parcels` and `GET /api/v1/parcels/map` endpoints 
 No source-record false-positive review was performed without approved access. Do not use these labels for outreach before inspecting the required positive and negative samples against source evidence.
 
 ## Estate / heirs extension
-After migration `000073`, run `DATABASE_URL='<explicit operator database URL>' go run ./cmd/owner-label-backfill` as a separate authorized maintenance action. It uses stored Union GIS parcel names only, batches 500, and reclassifies old version-0 labels as well as missing rows. Restarting skips completed version-1 rows. New and changed parcel publications classify immediately; unchanged legacy version-0 rows require this separate stored-data backfill. Do not run this command against the operator database during feature verification.
+The parcel publisher classifies new and changed parcels immediately. For unchanged parcels with version-0 labels, use the label maintenance procedure above. No separate migration is necessary for estate and heirs labels.
 
 The authenticated list and map accept `estate_heirs_name_indicator=matched|not_detected|unknown` and combine it with other filters using AND. The browser offers one **Estate / heirs** checkbox for matched only. Detail `owner_labels` includes the indicator, nullable matched term (`ESTATE OF`, `ESTATE`, `HEIR`, `HEIRS`), and current owner line (1 or 2). A null label row or null estate/heirs indicator is not yet classified; the `unknown` estate/heirs indicator applies only after version-1 classification and means both current names are absent. This is current-name text evidence, not verified estate, heirship, probate, death, acquisition, residence, or seller motivation. Trust-only names and `REAL ESTATE` alone are not matches.

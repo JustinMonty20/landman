@@ -76,7 +76,7 @@ Start with the CloudFront address. The operator plans to purchase `landmangis.co
 
 ## First environment: fresh ingestion
 
-**First launch requires a migration exception.** [Migration 000063](../db/migrations/000063_vacancy_admission_protocol.sql) rejects every downgrade. The full initial schema cannot pass the [lossless rollback check](#migration-approval-and-recovery). Before applying it, obtain explicit operator approval for an exception and a separate recovery procedure. Do not attempt an automatic downgrade across this migration.
+**First launch requires a migration exception.** Every [fresh-baseline migration](database-migrations.md) rejects downgrade. The initial schema cannot pass the [lossless rollback check](#migration-approval-and-recovery). Before applying it, obtain explicit operator approval for an exception and a separate recovery procedure. Never attempt automatic baseline downgrade. The baseline does not upgrade an existing database from the former migration chain.
 
 Start with an empty PostgreSQL database. Apply the approved schema migrations. Do not restore a workstation backup, replay earlier captures, or copy private user data. Use only the reference data that migrations require. Verify that no imported parcels, source history or user records exist before the first job.
 

@@ -206,7 +206,7 @@ WHERE generation_id=(SELECT id FROM vacancy_live_generations WHERE source_name='
 			t.Fatalf("after %s: current=%t, error=%v", status, current, err)
 		}
 	}
-	migration, err := os.ReadFile("../../db/migrations/000076_vacancy_automatic_validation.sql")
+	migration, err := os.ReadFile("../../db/migrations/000012_vacancy_validation.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ WHERE generation_id=(SELECT id FROM vacancy_live_generations WHERE source_name='
 	if rollbackErr := downgrade.Rollback(ctx); rollbackErr != nil {
 		t.Fatal(rollbackErr)
 	}
-	if err == nil || !strings.Contains(err.Error(), "cannot downgrade after automatic vacancy policy installation") {
+	if err == nil || !strings.Contains(err.Error(), "fresh database baseline cannot be downgraded") {
 		t.Fatalf("downgrade could expose unchecked tiers: %v", err)
 	}
 	policyData, err := os.ReadFile("testdata/source_policy.json")

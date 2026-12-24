@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func TestYearBuiltZeroMigrationRollback(t *testing.T) {
+func TestYearBuiltBaselineAndRollback(t *testing.T) {
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
@@ -23,70 +23,46 @@ func TestYearBuiltZeroMigrationRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx)
-
-	_, err = tx.Exec(ctx, `CREATE TEMP TABLE parcels (
-		id integer PRIMARY KEY,
-		year_built smallint,
-		label text NOT NULL,
-		CONSTRAINT parcels_year_built_check CHECK (year_built IS NULL OR year_built BETWEEN 1600 AND 2200)
-	) ON COMMIT DROP`)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE parcels (LIKE public.parcels INCLUDING ALL) ON COMMIT DROP`); err != nil {
 		t.Fatal(err)
 	}
-	migration, err := os.ReadFile("../../db/migrations/000008_parcels_year_built_zero.sql")
-	if err != nil {
-		t.Fatal(err)
+	if _, err := tx.Exec(ctx, `INSERT INTO parcels(county_id,county_code,source_name,source_parcel_id,year_built) VALUES
+('union','179','fixture','zero',0),('union','179','fixture','lower',1600),
+('union','179','fixture','upper',2200),('union','179','fixture','unknown',NULL)`); err != nil {
+		t.Fatalf("insert supported years: %v", err)
 	}
-	up, down, ok := strings.Cut(string(migration), "-- +goose Down")
-	if !ok {
-		t.Fatal("migration has no Down section")
-	}
-	up = strings.TrimPrefix(up, "-- +goose Up")
-	if _, err := tx.Exec(ctx, up); err != nil {
-		t.Fatalf("apply Up: %v", err)
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO parcels (id, year_built, label) VALUES
-		(1, 0, 'imported zero'), (2, 1600, 'lower bound'),
-		(3, 2200, 'upper bound'), (4, NULL, 'unknown')`); err != nil {
-		t.Fatalf("insert rows permitted by Up: %v", err)
-	}
-	if _, err := tx.Exec(ctx, down); err != nil {
-		t.Fatalf("apply Down with imported zero: %v", err)
-	}
-	rows, err := tx.Query(ctx, `SELECT id, year_built, label FROM parcels ORDER BY id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ids []int
-	var years []*int16
-	var labels []string
-	for rows.Next() {
-		var id int
-		var year *int16
-		var label string
-		if err := rows.Scan(&id, &year, &label); err != nil {
+	for _, year := range []int{-1, 1599, 2201} {
+		if _, err := tx.Exec(ctx, "SAVEPOINT invalid_year"); err != nil {
 			t.Fatal(err)
 		}
-		ids, years, labels = append(ids, id), append(years, year), append(labels, label)
+		if _, err := tx.Exec(ctx, `INSERT INTO parcels(county_id,county_code,source_name,source_parcel_id,year_built)
+VALUES('union','179','fixture','invalid',$1)`, year); err == nil {
+			t.Fatalf("accepted invalid year %d", year)
+		}
+		if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT invalid_year"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := rows.Err(); err != nil {
+	migration, err := os.ReadFile("../../db/migrations/000004_parcels.sql")
+	if err != nil {
 		t.Fatal(err)
 	}
-	rows.Close()
-	if len(ids) != 4 || ids[0] != 1 || ids[1] != 2 || ids[2] != 3 || ids[3] != 4 ||
-		years[0] != nil || years[1] == nil || *years[1] != 1600 ||
-		years[2] == nil || *years[2] != 2200 || years[3] != nil ||
-		labels[0] != "imported zero" || labels[1] != "lower bound" ||
-		labels[2] != "upper bound" || labels[3] != "unknown" {
-		t.Fatalf("rolled-back rows: ids=%v years=%v labels=%v", ids, years, labels)
+	_, down, ok := strings.Cut(string(migration), "-- +goose Down")
+	if !ok {
+		t.Fatal("missing baseline downgrade")
 	}
-	if _, err := tx.Exec(ctx, `SAVEPOINT before_invalid_year`); err != nil {
+	if _, err := tx.Exec(ctx, "SAVEPOINT baseline_rollback"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO parcels (id, year_built, label) VALUES (5, 0, 'invalid')`); err == nil {
-		t.Fatal("rolled-back constraint accepted zero")
+	if _, err := tx.Exec(ctx, down); err == nil {
+		t.Fatal("baseline downgrade discarded parcel records")
 	}
-	if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT before_invalid_year`); err != nil {
+	if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT baseline_rollback"); err != nil {
 		t.Fatal(err)
+	}
+	var preserved bool
+	if err := tx.QueryRow(ctx, `SELECT count(*)=4 AND count(*) FILTER (WHERE year_built=0)=1
+AND count(*) FILTER (WHERE year_built IS NULL)=1 AND min(year_built)=0 AND max(year_built)=2200 FROM parcels`).Scan(&preserved); err != nil || !preserved {
+		t.Fatalf("refused rollback changed years: preserved=%t error=%v", preserved, err)
 	}
 }

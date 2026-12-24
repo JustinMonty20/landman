@@ -236,14 +236,14 @@ func TestCheckSchemaResolvedUsersColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shadow.Close()
-	if err := CheckSchema(ctx, shadow); err == nil || !strings.Contains(err.Error(), "migration 49") {
-		t.Fatalf("migration 48 shadow should fail before serving auth: %v", err)
+	if err := CheckSchema(ctx, shadow); err == nil || !strings.Contains(err.Error(), "authentication baseline") {
+		t.Fatalf("missing-column shadow should fail before serving auth: %v", err)
 	}
 	if _, err := f.pool.Exec(ctx, "ALTER TABLE "+schema+".app_users ADD COLUMN profile_image_url text"); err != nil {
 		t.Fatal(err)
 	}
 	if err := CheckSchema(ctx, shadow); err != nil {
-		t.Fatalf("restored migration 49 column rejected: %v", err)
+		t.Fatalf("restored profile image column rejected: %v", err)
 	}
 }
 
@@ -442,7 +442,7 @@ func TestLoginStateAndLogoutBoundaries(t *testing.T) {
 
 func TestAuthMigration(t *testing.T) {
 	f := setup(t)
-	migration, err := os.ReadFile("../../db/migrations/000019_auth.sql")
+	migration, err := os.ReadFile("../../db/migrations/000014_auth.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,10 +471,13 @@ func TestAuthMigration(t *testing.T) {
 	if _, err := tx.Exec(ctx, up); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, parts[1]); err != nil {
+	if _, err := tx.Exec(ctx, "SAVEPOINT baseline_rollback"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, up); err != nil {
+	if _, err := tx.Exec(ctx, parts[1]); err == nil {
+		t.Fatal("baseline rollback discarded account schema")
+	}
+	if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT baseline_rollback"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(ctx, "INSERT INTO app_users(google_subject,email,display_name) VALUES('subject','buyer@example.test','Buyer')"); err != nil {

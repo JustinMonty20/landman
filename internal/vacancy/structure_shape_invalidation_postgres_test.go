@@ -67,7 +67,7 @@ func TestStructureShapeInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollbackUpgradeTest(t, ctx, tx)
+	defer rollbackHistoryTest(t, ctx, tx)
 	if _, err = tx.Exec(ctx, fixture); err != nil {
 		t.Fatal("seed structure shape fixture: ", err)
 	}
@@ -163,7 +163,7 @@ func TestStructureShapeInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rollbackUpgradeTest(t, ctx, guard)
+	defer rollbackHistoryTest(t, ctx, guard)
 	var unadmittedGen string
 	if err = guard.QueryRow(ctx, `WITH c AS (
 INSERT INTO ingest_captures(source_name,observed_at,manifest,manifest_sha256,storage_mode,published_at)
@@ -202,7 +202,7 @@ VALUES($1::uuid,1,'unadmitted-1','vacancy-shape-a','existing',3857,'{"rings":[[[
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer rollbackUpgradeTest(t, ctx, checkTx)
+			defer rollbackHistoryTest(t, ctx, checkTx)
 			if tc.name == "truncate" {
 				if _, err = checkTx.Exec(ctx, tc.sql); err != nil {
 					t.Fatal(err)
@@ -232,7 +232,7 @@ VALUES($1::uuid,1,'unadmitted-1','vacancy-shape-a','existing',3857,'{"rings":[[[
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer rollbackUpgradeTest(t, ctx, checkTx)
+		defer rollbackHistoryTest(t, ctx, checkTx)
 		var otherGen string
 		if err = checkTx.QueryRow(ctx, `WITH c AS (
 INSERT INTO ingest_captures(source_name,observed_at,manifest,manifest_sha256,storage_mode,published_at)

@@ -4,7 +4,7 @@ Signed-in buyers fetch and inspect private website observations, review changes,
 
 ## Deployment and lifecycle
 
-Apply `000053_private_property_records.sql` and `000054_record_operation_history.sql` after the owner-contact migration before starting the API. Account-owned settings, operations, attempts, bounded response evidence, immutable observations, and reviewed changes reside in PostgreSQL, not S3. Protect database backups accordingly. Account or tracking-row deletion cascades the private data. Removing a favorite invalidates scheduled or in-flight work but retains saved observations; re-favoriting does not re-enable its schedule.
+Apply the full [fresh-database baseline](database-migrations.md), including `000016_private_property_records.sql`, before starting the API. The baseline does not upgrade an existing database from the former chain. Account-owned settings, operations, attempts, bounded response evidence, immutable observations, and reviewed changes reside in PostgreSQL, not S3. Protect database backups accordingly. Account or tracking-row deletion cascades the private data. Removing a favorite invalidates scheduled or in-flight work but retains saved observations; re-favoriting does not re-enable its schedule.
 
 Set `PROPERTY_RECORDS_ENABLED=true` on the API to enable private record requests and reads. The API only saves requests; it does not start Chromium or process the queue. Without this setting, these routes return 503. The former API setting `PROPERTY_RECORDS_CHROMIUM` no longer starts a worker.
 
