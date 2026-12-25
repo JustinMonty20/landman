@@ -129,3 +129,49 @@ await page.goBack();await expect(tabs.getByRole('tab',{name:'Tasks'})).toHaveAtt
 await page.getByRole('region',{name:'Private property records'}).getByRole('button',{name:'Resume paused sources'}).click();await expect(page.getByRole('region',{name:'Private property records'}).getByRole('button',{name:'Resume paused sources'})).toHaveCount(0);
 await tabs.getByRole('tab',{name:'Tasks'}).click();await expect(row.getByText('Source paused',{exact:false})).toHaveCount(0);expect(puts).toBe(1);expect(posts).toBe(0);
 });
+
+test('parcel Tasks does not flash Parcel number unavailable while parcel details are loading',async({page},info)=>{
+await base(page);
+let releaseParcel!:()=>void;
+const parcelReleased=new Promise<void>(resolve=>{releaseParcel=resolve;});
+await page.route(`**/api/v1/parcels/${parcel}`,async r=>{
+await parcelReleased;
+await r.fulfill({json:{parcel:{parcel_number:'00012345',address:'1 Fixture Lane',mapped_acres:'1',updated_at:stamp},location:null,source:'Fixture',owner_labels:null,sales:[]}});
+});
+await page.route(`**/api/me/favorites/${parcel}/records*`,r=>r.fulfill({json:{settings:{...settings(),enabled:true,interval_minutes:1440,next_due:'2026-12-01T12:00:00Z'},operation:null,attempts:[],snapshots:[],changes:[],unreviewed_changes:0,latest_change_id:0}}));
+await page.goto(`/?parcel=${parcel}&tab=tasks`);
+await expect(page.getByRole('tab',{name:'Tasks'})).toHaveAttribute('aria-selected','true');
+const row=page.getByRole('region',{name:'Parcel property record schedule'});
+await expect(row).toBeVisible();
+await expect(row.getByRole('status').filter({hasText:'Loading parcel details…'})).toBeVisible();
+await expect(row.getByText('Parcel number unavailable')).toBeHidden();
+await row.screenshot({path:info.outputPath('09-parcel-tasks-loading.png')});
+releaseParcel();
+await expect(row.getByText('Loading parcel details…')).toBeHidden();
+await expect(row.getByText('Parcel 00012345')).toBeVisible();
+await expect(row.getByText('Parcel number unavailable')).toBeHidden();
+await row.screenshot({path:info.outputPath('10-parcel-tasks-loaded.png')});
+});
+
+test('parcel Tasks shows unavailable state instead of Parcel number unavailable when parcel details fail',async({page},info)=>{
+await base(page);
+let releaseParcel!:()=>void;
+const parcelReleased=new Promise<void>(resolve=>{releaseParcel=resolve;});
+await page.route(`**/api/v1/parcels/${parcel}`,async r=>{
+await parcelReleased;
+await r.fulfill({status:503,json:{error:'parcel details unavailable'}});
+});
+await page.route(`**/api/me/favorites/${parcel}/records*`,r=>r.fulfill({json:{settings:{...settings(),enabled:true,interval_minutes:1440,next_due:'2026-12-01T12:00:00Z'},operation:null,attempts:[],snapshots:[],changes:[],unreviewed_changes:0,latest_change_id:0}}));
+await page.goto(`/?parcel=${parcel}&tab=tasks`);
+await expect(page.getByRole('tab',{name:'Tasks'})).toHaveAttribute('aria-selected','true');
+const row=page.getByRole('region',{name:'Parcel property record schedule'});
+await expect(row).toBeVisible();
+await expect(row.getByRole('status').filter({hasText:'Loading parcel details…'})).toBeVisible();
+releaseParcel();
+await expect(row.getByText('Loading parcel details…')).toBeHidden();
+await expect(row.getByRole('status').filter({hasText:'Parcel details unavailable'})).toBeVisible();
+await expect(row.getByText('Parcel number unavailable')).toBeHidden();
+await expect(row.getByRole('link',{name:'Open Research'})).toHaveAttribute('href',`/?parcel=${parcel}&tab=research`);
+await expect(row.getByRole('button',{name:'Turn off schedule'})).toBeVisible();
+await row.screenshot({path:info.outputPath('11-parcel-tasks-unavailable.png')});
+});
