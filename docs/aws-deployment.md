@@ -2,7 +2,23 @@
 
 Landman will use one persistent AWS environment named `dev` for development and testing. Production will be separate. This document records the target design. See [application architecture](ARCHITECTURE.md) for current behavior.
 
-**Deployment status.** The [Terraform state bucket](../infra/terraform/bootstrap/README.md) is active. State migration and lock checks passed. Recovery from a previous state version remains unverified. The application root defines a project-wide billing budget but no hosting resources. The [container checks](../containers/VERIFICATION.md) cover local execution only.
+**Deployment status.** The [Terraform state bucket](../infra/terraform/bootstrap/README.md) is active. State migration and lock checks passed. Recovery from a previous state version remains unverified. The [application Terraform root](../infra/terraform/README.md) manages the project budget, two private S3 buckets and the private `landman` container registry repository. The workers have not run on Fargate.
+
+## Dev storage and worker images
+
+The two application buckets use short names in the global namespace. Both store data in `us-east-2`. Live checks confirmed public access blocking, bucket owner control, HTTPS enforcement, S3-managed encryption and versioning. The two empty application buckets with longer names were removed. The state bucket retained its original name.
+
+- **`landman-dev-frontend`** is for the static Svelte build and offline page. The bucket does not serve the application yet. CloudFront access remains pending.
+- **`landman-dev-data`** is for county files. Reserve `tax-input/union/<batch-id>/` for the [planned tax trigger](../plans/tax-data-ingest.md#approved-aws-upload-triggered-tax-ingestion). Keep FEMA files and retained evidence outside that prefix. Tax and FEMA commands still require local paths. No upload starts an import.
+
+The private Amazon Elastic Container Registry (ECR) repository `landman` contains these `linux/amd64` images. Tags are immutable. The tag suffix identifies the local image, not a Git commit. Use the registry digest to select exact image content.
+
+| Worker image tag | ECR digest |
+| --- | --- |
+| `ingestion-8d69a239fc83` | `sha256:216c01ac8ad430ad76dd5ffb349a36cc930c74e81fe65c61f8b9409bd113da6f` |
+| `property-records-ac2cd6e948c5` | `sha256:eba6e90a0ebf2719d669c34e98533e80b0a0e44ea7935dadec473ee476a30101` |
+
+Local scans found no secrets or known vulnerabilities. Both ECR scans completed without findings at publication. The [earlier local verification report](../containers/VERIFICATION.md) lists different image IDs. The published browser worker predates a browser process change on `main`. Verify the selected revision before release. Publication does not verify task permissions, network access, image downloads on Fargate or job completion.
 
 ## Infrastructure controls
 
