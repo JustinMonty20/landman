@@ -38,6 +38,40 @@ func TestSourceCanonicalContract(t *testing.T) {
 		seen[h] = true
 	}
 }
+func TestSourceHashRejectsMalformedRings(t *testing.T) {
+	tests := []struct {
+		name    string
+		feature string
+	}{
+		{"null ring", `{"geometry":{"rings":[null]}}`},
+		{"object instead of ring", `{"geometry":{"rings":[{}]}}`},
+		{"closed ring with too few points", `{"geometry":{"rings":[[[0,0],[1,0],[0,0]]]}}`},
+		{"unclosed ring", `{"geometry":{"rings":[[[0,0],[1,0],[0,1],[1,1]]]}}`},
+		{"valid ring followed by unclosed ring", `{"geometry":{"rings":[[[0,0],[1,0],[0,1],[0,0]],[[2,2],[3,2],[2,3],[3,3]]]}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hash, err := parcelevidence.SourceHash([]byte(tt.feature))
+			if err == nil {
+				t.Fatal("SourceHash accepted malformed ring")
+			}
+			if hash != "" {
+				t.Fatalf("SourceHash returned %q with an error; want an empty hash", hash)
+			}
+		})
+	}
+}
+
+func TestSourceHashAcceptsClosedTriangle(t *testing.T) {
+	hash, err := parcelevidence.SourceHash([]byte(`{"geometry":{"rings":[[[0,0],[1,0],[0,1],[0,0]]]}}`))
+	if err != nil {
+		t.Fatalf("SourceHash rejected closed triangle: %v", err)
+	}
+	if hash == "" {
+		t.Fatal("SourceHash returned an empty hash for closed triangle")
+	}
+}
+
 func TestArcGISRingDirectionChangesSourceHash(t *testing.T) {
 	a := []byte(`{"geometry":{"rings":[[[0,0],[0,4],[4,4],[4,0],[0,0]],[[1,1],[2,1],[2,2],[1,2],[1,1]]]}}`)
 	b := []byte(`{"geometry":{"rings":[[[0,0],[0,4],[4,4],[4,0],[0,0]],[[1,1],[1,2],[2,2],[2,1],[1,1]]]}}`)
