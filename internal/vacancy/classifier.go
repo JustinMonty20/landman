@@ -39,10 +39,11 @@ type AssessmentEvidence struct {
 }
 
 type StructureEvidence struct {
-	Footprint    *bool
-	IdentitySafe bool
-	Uncertain    bool
-	Incomplete   bool
+	Footprint        *bool
+	IdentitySafe     bool
+	Uncertain        bool
+	Incomplete       bool
+	CoverageVerified bool
 }
 
 type Result struct {
@@ -105,6 +106,8 @@ func structureVote(e StructureEvidence) Vote {
 		return Vote{Unused, "footprint_evidence_ambiguous"}
 	case *e.Footprint:
 		return Vote{Opposes, "overlapping_footprint"}
+	case !e.CoverageVerified:
+		return Vote{Unused, "structure_coverage_unverified"}
 	default:
 		return Vote{Supports, "no_overlapping_footprint"}
 	}

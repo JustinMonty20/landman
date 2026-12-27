@@ -57,7 +57,7 @@ $effect(() => { if (id && (has('road_distance') || has('road_name') || has('road
 const text = (value: unknown) => value == null || value === '' ? 'Not recorded' : String(value);
 const yesNo = (value: boolean | null | undefined) => value == null ? 'Not recorded' : value ? 'Yes' : 'No';
 const vacancyReasons: Record<string, string> = {
-    multiple_supporting_categories_without_opposition: 'At least two sources support vacancy. None report a building.',
+    multiple_supporting_categories_without_opposition: 'At least two sources support vacancy. No usable signal indicates a building.',
     building_evidence_outweighs_vacancy_evidence: 'More sources indicate a building than support vacancy.',
     no_usable_building_evidence: 'No source has usable building evidence.',
     one_supporting_category_without_opposition: 'One source supports vacancy. The others have no usable evidence.',
@@ -76,6 +76,7 @@ const vacancyReasons: Record<string, string> = {
     structure_source_or_parcel_boundary_unavailable: 'The structure map or parcel boundary is unavailable.',
     footprint_evidence_ambiguous: 'The mapped structures cannot be matched reliably to this parcel.',
     overlapping_footprint: 'A mapped building overlaps this parcel.',
+    structure_coverage_unverified: 'No mapped building overlaps this parcel. Map coverage is unverified, so this did not affect the result.',
     no_overlapping_footprint: 'No mapped building overlaps this parcel.',
   };
   const vacancyReason = (value: string) => vacancyReasons[value] ?? 'No explanation is available.';

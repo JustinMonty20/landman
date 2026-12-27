@@ -299,14 +299,18 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 		if err := Publish(ctx, pool); err != nil {
 			t.Fatal("accepted numeric spelling aborted publication: ", err)
 		}
-		if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "high" || got["facts"].(map[string]any)["parcel_signal"] != sample.signal {
-			t.Fatalf("source %s want high with parcel signal %s, got %v", sample.raw, sample.signal, got)
+		want := "high"
+		if sample.signal == "unused" {
+			want = "medium"
+		}
+		if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != want || got["facts"].(map[string]any)["parcel_signal"] != sample.signal {
+			t.Fatalf("source %s want %s with parcel signal %s, got %v", sample.raw, want, sample.signal, got)
 		}
 	}
 	for _, sample := range []struct{ features, tier string }{
 		{`[{"attributes":{"OBJECTID":1,"PID":"","YEARBLT":0,"SQFT":0}}]`, "unknown"},
 		{`[{"attributes":{"OBJECTID":1,"PID":"vacancy-test-a","YEARBLT":2001,"SQFT":100}},
-		  {"attributes":{"OBJECTID":2,"PID":"vacancy-test-a","YEARBLT":0,"SQFT":0}}]`, "high"},
+		  {"attributes":{"OBJECTID":2,"PID":"vacancy-test-a","YEARBLT":0,"SQFT":0}}]`, "medium"},
 	} {
 		if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=$1::jsonb WHERE source_parcel_id='vacancy-test-a'`, sample.features); err != nil {
 			t.Fatal(err)
@@ -476,7 +480,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal("reassess changed parcel without a new parcel observation: ", err)
 	}
-	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "high" || got["facts"].(map[string]any)["parcel_signal"] != "unused" {
+	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "medium" || got["facts"].(map[string]any)["parcel_signal"] != "unused" {
 		t.Fatalf("changed parcel must not vote until a new parcel observation: %v", got)
 	}
 	if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current c SET parcel_row_version=p.xmin::text FROM parcels p WHERE c.source_parcel_id=p.source_parcel_id AND p.id=$1::uuid`, id); err != nil {
@@ -612,7 +616,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	}
 	got := request("/api/v1/parcels/" + formerID + "/vacancy")
 	facts := got["facts"].(map[string]any)
-	if got["tier"] != "high" || facts["building_value"] != nil || facts["assessment_signal"] != "unused" || facts["assessment_reason"] != "reported_av_values_ambiguous" {
+	if got["tier"] != "medium" || facts["building_value"] != nil || facts["assessment_signal"] != "unused" || facts["assessment_reason"] != "reported_av_values_ambiguous" {
 		t.Fatalf("competing latest AV values must not vote or present a selected value: %v", got)
 	}
 	var assessedCapture, structureCapture string
@@ -627,8 +631,11 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if got := request("/api/v1/parcels/" + formerID + "/vacancy"); got["tier"] != "high" || got["assessment_generation"] != nil {
-		t.Fatalf("parcel and geometry must be able to publish without assessed values: %v", got)
+	got = request("/api/v1/parcels/" + formerID + "/vacancy")
+	facts = got["facts"].(map[string]any)
+	if got["tier"] != "medium" || got["assessment_generation"] != nil || facts["structure_signal"] != "unused" ||
+		facts["structure_reason"] != "structure_coverage_unverified" || facts["overlapping_footprint"] != false || got["footprint_count"] != float64(0) {
+		t.Fatalf("a map without verified coverage must show the observation without raising likelihood: %v", got)
 	}
 	if _, err = pool.Exec(ctx, `DELETE FROM vacancy_latest_observations WHERE source_name='union_structures_171'`); err != nil {
 		t.Fatal(err)

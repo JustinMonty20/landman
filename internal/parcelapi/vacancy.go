@@ -48,7 +48,8 @@ const vacancyTierSQL = `COALESCE((SELECT a.tier FROM vacancy_assessments a` + va
  WHERE ` + vacancyFreshSQL + `),'unknown')`
 
 const reliableFootprintsSQL = `sh.capture_id IS NOT NULL AND parcel_boundary_usable(p.shape)
- AND a.facts->>'structure_signal' IN ('supports','opposes')
+ AND (a.facts->>'structure_signal' IN ('supports','opposes')
+      OR a.facts @> '{"structure_reason":"structure_coverage_unverified","overlapping_footprint":false}')
  AND a.facts @> '{"uncertain_footprint": false, "source_shape_incomplete": false}'`
 const noMappedStructuresSQL = `SELECT NOT (a.facts->>'overlapping_footprint')::boolean
  FROM vacancy_assessments a` + vacancyParcelJoinSQL + vacancyStructureJoinSQL + `

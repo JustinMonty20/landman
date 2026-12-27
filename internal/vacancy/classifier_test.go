@@ -18,7 +18,7 @@ func TestAssessIndependentEvidence(t *testing.T) {
 		vacancy.Opposes:  {BuildingValue: ref(1800.0), Available: true, IdentitySafe: true},
 	}
 	structure := map[vacancy.Signal]vacancy.StructureEvidence{
-		vacancy.Supports: {Footprint: ref(false), IdentitySafe: true},
+		vacancy.Supports: {Footprint: ref(false), IdentitySafe: true, CoverageVerified: true},
 		vacancy.Opposes:  {Footprint: ref(true), IdentitySafe: true},
 	}
 	const (

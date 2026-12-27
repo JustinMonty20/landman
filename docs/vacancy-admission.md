@@ -20,9 +20,9 @@ Each category gives at most one signal. A signal supports vacancy, opposes vacan
 | --- | --- | --- | --- |
 | Parcel | Year built and square footage are both zero | Either value is positive | Incomplete zero values or an ambiguous parcel record |
 | Appraisal | The reported building value is zero | The reported building value is positive | No matching appraisal, missing value, or conflicting amounts |
-| Mapped structures | No mapped footprint overlaps the parcel in usable data | A current footprint overlaps the parcel | Missing layer, uncertain status, or ambiguous geometry |
+| Mapped structures | No footprint overlaps the parcel and the source covers the parcel | A current footprint overlaps the parcel | Missing layer, uncertain status, or ambiguous geometry |
 
-A footprint is the mapped outline of a structure. A shared edge is not an overlap. The spatial check requires a shared area. A missing footprint layer does not qualify a parcel for the **No mapped structures** filter.
+A footprint is the mapped outline of a structure. Union captures do not establish coverage for each parcel. The map can show zero overlaps, but this observation does not increase likelihood without coverage evidence. A shared edge is not an overlap. The spatial check requires a shared area. A missing footprint layer does not qualify a parcel for the **No mapped structures** filter.
 
 | Signals for vacancy | Signals against vacancy | Likelihood |
 | --- | --- | --- |
