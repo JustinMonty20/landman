@@ -1,6 +1,7 @@
 package parcelevidence_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/JustinMonty20/landman/internal/parcelevidence"
@@ -38,6 +39,7 @@ func TestSourceCanonicalContract(t *testing.T) {
 		seen[h] = true
 	}
 }
+
 func TestSourceHashRejectsMalformedRings(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -51,6 +53,9 @@ func TestSourceHashRejectsMalformedRings(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if !json.Valid([]byte(tt.feature)) {
+				t.Fatal("test fixture is not valid JSON")
+			}
 			hash, err := parcelevidence.SourceHash([]byte(tt.feature))
 			if err == nil {
 				t.Fatal("SourceHash accepted malformed ring")
