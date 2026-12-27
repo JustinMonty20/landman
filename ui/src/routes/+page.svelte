@@ -607,7 +607,7 @@ return () => { task.abort(); highlight.clear(); };
               </Tabs.Content>
               <Tabs.Content class="parcel-tab-content" value="tasks">
                 {#key parcelID}
-                  {#if evidenceTab==='tasks' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecordSchedule parcel={parcelID} parcelNumber={currentResearch.status === 'ready' ? currentResearch.parcelNumber : null} excluded={favorite.excluded}/>{/if}
+                  {#if evidenceTab==='tasks' && favoriteRead==='ready' && favorite?.favorite}<ParcelRecordSchedule parcel={parcelID} parcelNumber={currentResearch.status === 'ready' ? currentResearch.parcelNumber : null} sourceState={researchSourceState} excluded={favorite.excluded}/>{/if}
                   <ParcelTasks parcel={parcelID} editable={favoriteRead==='ready' && !favorite?.excluded} oncreated={taskCreated}/>
                 {/key}
               </Tabs.Content>
