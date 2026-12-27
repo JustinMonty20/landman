@@ -79,7 +79,8 @@ func (h *Handler) vacancy(w http.ResponseWriter, r *http.Request, id string) {
 	var count *int
 	var area *float64
 	var ruleVersion int
-	err = tx.QueryRow(r.Context(), `SELECT a.tier,a.reason,a.rule_version,a.parcel_generation,
+	var fresh bool
+	err = tx.QueryRow(r.Context(), `SELECT `+vacancyFreshSQL+`,a.tier,a.reason,a.rule_version,a.parcel_generation,
  a.structure_generation::text,a.assessment_generation::text,a.facts,
  sv.source_as_of::text,av.source_as_of::text,sg.retrieved_at,ag.retrieved_at,mapped.n,mapped.sqft
  FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id`+vacancyParcelJoinSQL+vacancyStructureJoinSQL+vacancyAssessmentJoinSQL+`
@@ -88,7 +89,7 @@ func (h *Handler) vacancy(w http.ResponseWriter, r *http.Request, id string) {
    FROM vacancy_live_shapes s WHERE s.generation_id=a.structure_generation AND s.shape && p.shape
    AND CASE WHEN parcel_boundary_usable(p.shape) THEN ST_Relate(p.shape,s.shape,'2********') ELSE false END
  ) mapped ON `+reliableFootprintsSQL+` AND (mapped.n>0)=(a.facts->>'overlapping_footprint')::boolean
- WHERE p.id=$1 AND `+vacancyFreshSQL, id).Scan(&tier, &reason, &ruleVersion, &parcelGeneration, &structureGeneration, &assessmentGeneration, &facts, &structureAsOf, &assessmentAsOf, &structureRetrieved, &assessmentRetrieved, &count, &area)
+ WHERE p.id=$1 AND `+vacancyParcelFreshSQL, id).Scan(&fresh, &tier, &reason, &ruleVersion, &parcelGeneration, &structureGeneration, &assessmentGeneration, &facts, &structureAsOf, &assessmentAsOf, &structureRetrieved, &assessmentRetrieved, &count, &area)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err = tx.Commit(r.Context()); err != nil {
 			unavailable(w)
@@ -103,6 +104,14 @@ func (h *Handler) vacancy(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	if err = tx.Commit(r.Context()); err != nil {
 		unavailable(w)
+		return
+	}
+	if !fresh {
+		partial := map[string]any{"dwelling_reported": dwelling, "footprint_count": count, "footprint_area_sqft": area, "tier": "unknown", "reason": "validated_evidence_not_published", "available": false}
+		if count != nil {
+			partial["structure_generation"], partial["structure_source_as_of"], partial["structures_retrieved_at"] = structureGeneration, structureAsOf, structureRetrieved
+		}
+		respond(w, partial)
 		return
 	}
 	respond(w, map[string]any{"dwelling_reported": dwelling, "footprint_count": count, "footprint_area_sqft": area, "tier": tier, "reason": reason, "available": true, "rule_version": ruleVersion, "parcel_generation": parcelGeneration, "structure_generation": structureGeneration, "assessment_generation": assessmentGeneration, "structure_source_as_of": structureAsOf, "assessment_source_as_of": assessmentAsOf, "structures_retrieved_at": structureRetrieved, "assessment_retrieved_at": assessmentRetrieved, "facts": json.RawMessage(facts)})

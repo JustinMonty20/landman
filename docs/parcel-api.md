@@ -20,7 +20,9 @@ Discovery accepts `min_acres`, `max_acres`, `vacancy_tier`, and `delinquent`. Ac
 Use the following boolean filters separately or together. They do not change the vacancy tier.
 
 - `no_reported_dwelling=true` excludes parcels with a county structure type of Site Built Housing or Manufactured Housing. A housing report on any current parcel part counts. Missing or unidentified types remain in the results. A match does not prove that there is no home.
-- `no_mapped_structures=true` requires current validated vacancy evidence with no overlapping footprint and no unresolved footprint data. A footprint is a mapped building outline. The filter excludes missing and uncertain evidence for both true and false. The area measures the union of the footprints inside the parcel, not floor space. A shared edge does not count as an overlap.
+- `no_mapped_structures=true` requires current validated structure evidence with no overlapping footprint and no unresolved footprint data. A footprint is a mapped building outline. The filter excludes missing and uncertain evidence for both true and false. The area measures the union of the footprints inside the parcel, not floor space. A shared edge does not count as an overlap.
+
+An appraisal refresh can make the vacancy tier unavailable while structure evidence remains current. The vacancy detail then returns `tier: unknown` and `available: false`, without stale classification facts. It retains current footprint measurements and their source generation and retrieval time. These measurements agree with `no_mapped_structures` until the structure or parcel evidence changes.
 
 Each list or map response reads one database snapshot. A cursor binds to its filters and source stamp. A different stamp returns 400. The stamp is a refresh hint, not a retained snapshot between requests; separately fetched soil evidence has its own revision and freshness fields. The service caps serialized responses at 1 MiB and request work at eight seconds.
 

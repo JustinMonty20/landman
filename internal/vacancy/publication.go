@@ -251,17 +251,18 @@ func publishBatch(ctx context.Context, tx pgx.Tx, s publicationSources, topology
 }
 
 const parcelEvidenceSQL = `WITH page AS MATERIALIZED (
- SELECT id,source_parcel_id,shape,year_built,sqft,structure,structure_style,xmin::text AS row_version
+ SELECT id,source_parcel_id,shape,structure,structure_style,xmin::text AS row_version
  FROM parcels WHERE county_id='union' AND source_name='union_county_gis'
  AND id>=coalesce($4::uuid,'00000000-0000-0000-0000-000000000000') AND id IS DISTINCT FROM $4::uuid
  ORDER BY id LIMIT $5
 ), evidence AS (
- SELECT p.*,parcel_boundary_usable(p.shape) AS boundary_usable,
+ SELECT p.*,building.year_built AS evidence_year_built,building.sqft AS evidence_sqft,
+ parcel_boundary_usable(p.shape) AS boundary_usable,
  coalesce(c.parcel_row_version=p.row_version,false) AS parcel_current,
  coalesce(CASE WHEN c.parcel_row_version=p.row_version THEN
  c.observation_id::text || ':' || c.normalized_hash || ':' || c.geometry_hash || ':' || p.row_version END,
  'missing:' || p.row_version) AS parcel_generation,
- NOT (EXISTS (SELECT 1 FROM parcels other WHERE other.id<>p.id AND other.county_id='union'
+ coalesce(jsonb_array_length(c.source_features)>0,false) AND NOT (EXISTS (SELECT 1 FROM parcels other WHERE other.id<>p.id AND other.county_id='union'
  AND other.source_name='union_county_gis' AND other.source_parcel_id=p.source_parcel_id)
  OR EXISTS (SELECT 1 FROM jsonb_array_elements(c.source_features) part
  WHERE nullif(part->'attributes'->>'PID','') IS DISTINCT FROM p.source_parcel_id)) AS identity_safe,
@@ -273,9 +274,22 @@ const parcelEvidenceSQL = `WITH page AS MATERIALIZED (
  OR (part->'attributes'->>'SQFT') !~ '^[[:space:]]*[+-]?(0+(\.0*)?|\.0+)([eE][+-]?[0-9]+)?[[:space:]]*$') AS zeros_confirmed
  FROM page p LEFT JOIN parcel_evidence_current c ON c.county_id='union' AND c.source_name='union_county_gis'
  AND c.source_parcel_id=p.source_parcel_id
+ -- Any retained part can report building evidence; the last-part projection cannot decide the vote.
+ CROSS JOIN LATERAL (
+ SELECT (max(parsed.value) FILTER (WHERE name='YEARBLT' AND (parsed.value=0 OR
+ (parsed.value>=1600 AND parsed.value<2201 AND trunc(parsed.value)=parsed.value))))::int AS year_built,
+ max(parsed.value) FILTER (WHERE name='SQFT' AND parsed.value>=0 AND parsed.value<999999999999.995) AS sqft
+ FROM jsonb_array_elements(c.source_features) part
+ CROSS JOIN LATERAL (VALUES ('YEARBLT',part->'attributes'->>'YEARBLT'),
+ ('SQFT',part->'attributes'->>'SQFT')) raw(name,text)
+ CROSS JOIN LATERAL (SELECT CASE
+ WHEN raw.text ~ '^[[:space:]]*[+-]?(0+(\.0*)?|\.0+)([eE][+-]?[0-9]+)?[[:space:]]*$' THEN 0
+ WHEN raw.text ~ '^[[:space:]]*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?[[:space:]]*$'
+ AND pg_input_is_valid(raw.text,'numeric') THEN raw.text::numeric END AS value) parsed
+ ) building
 )
  SELECT p.id::text,p.parcel_generation,p.parcel_current,p.identity_safe,p.zeros_confirmed,a.ambiguous,
- p.year_built,p.sqft,p.structure,p.structure_style,CASE WHEN p.identity_safe THEN a.building_value END,
+ p.evidence_year_built,p.evidence_sqft,p.structure,p.structure_style,CASE WHEN p.identity_safe THEN a.building_value END,
  CASE WHEN $1::uuid IS NOT NULL AND p.boundary_usable THEN EXISTS (
  SELECT 1 FROM vacancy_live_shapes sh WHERE sh.generation_id=$1::uuid AND p.shape && sh.shape
  AND ST_Relate(p.shape,sh.shape,'2********')) END AS footprint,

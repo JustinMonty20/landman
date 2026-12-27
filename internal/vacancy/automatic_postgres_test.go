@@ -158,6 +158,20 @@ func TestAutomaticValidationAndReplayFence(t *testing.T) {
 		}
 	}
 
+	// A worker clock ahead of PostgreSQL must refuse only its source.
+	exec(`UPDATE vacancy_live_generations SET retrieved_at=now()+interval '5 minutes' WHERE id=$1::uuid`, assessGenID)
+	if result, err := Run(ctx, pool); err != nil || result.Processed < 3 {
+		t.Fatalf("clock skew blocked independent publication: result=%+v error=%v", result, err)
+	}
+	assertCurrent(true, false)
+	assertRefusal(assessCaptureID, "vacancy validation must bind an unchanged live generation")
+	var parcelOnly, siblingFootprint bool
+	if err = pool.QueryRow(ctx, `SELECT
+EXISTS(SELECT 1 FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id='auto-vacancy-test-a' AND a.facts->>'parcel_signal'='supports' AND a.assessment_generation IS NULL),
+EXISTS(SELECT 1 FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id='auto-vacancy-test-b' AND a.structure_generation=$1::uuid AND a.facts->>'structure_signal'='opposes')`, structGenID).Scan(&parcelOnly, &siblingFootprint); err != nil || !parcelOnly || !siblingFootprint {
+		t.Fatalf("refused source suppressed parcel or sibling evidence: parcel=%t sibling=%t: %v", parcelOnly, siblingFootprint, err)
+	}
+	exec(`UPDATE vacancy_live_generations SET retrieved_at=now()-interval '1 minute' WHERE id=$1::uuid`, assessGenID)
 	exec(`DELETE FROM vacancy_latest_observations WHERE capture_id=$1::uuid`, structCaptureID)
 	publish()
 	assertCurrent(false, true)

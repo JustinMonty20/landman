@@ -309,8 +309,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	}
 	for _, sample := range []struct{ features, tier string }{
 		{`[{"attributes":{"OBJECTID":1,"PID":"","YEARBLT":0,"SQFT":0}}]`, "unknown"},
-		{`[{"attributes":{"OBJECTID":1,"PID":"vacancy-test-a","YEARBLT":2001,"SQFT":100}},
-		  {"attributes":{"OBJECTID":2,"PID":"vacancy-test-a","YEARBLT":0,"SQFT":0}}]`, "medium"},
+		{`[]`, "unknown"},
 	} {
 		if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=$1::jsonb WHERE source_parcel_id='vacancy-test-a'`, sample.features); err != nil {
 			t.Fatal(err)
@@ -323,6 +322,54 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 		}
 	}
 	if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=jsonb_build_array(jsonb_build_object('attributes',jsonb_build_object('PID','vacancy-test-a','YEARBLT',0,'SQFT',0))) WHERE source_parcel_id='vacancy-test-a'`); err != nil {
+		t.Fatal(err)
+	}
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	// The projection follows the last source part. Vacancy must not depend on it.
+	for _, positiveLast := range []bool{false, true} {
+		year, sqft := 0, 0
+		parts := `[{"attributes":{"OBJECTID":1,"PID":"vacancy-test-a","YEARBLT":2001,"SQFT":100}},{"attributes":{"OBJECTID":2,"PID":"vacancy-test-a","YEARBLT":0,"SQFT":0}}]`
+		if positiveLast {
+			year, sqft = 2001, 100
+			parts = `[{"attributes":{"OBJECTID":1,"PID":"vacancy-test-a","YEARBLT":0,"SQFT":0}},{"attributes":{"OBJECTID":2,"PID":"vacancy-test-a","YEARBLT":2001,"SQFT":100}}]`
+		}
+		if _, err = pool.Exec(ctx, `UPDATE parcels SET year_built=$1,sqft=$2 WHERE id=$3::uuid`, year, sqft, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current c SET source_features=$1::jsonb,parcel_row_version=p.xmin::text FROM parcels p WHERE p.id=$2::uuid AND c.source_parcel_id=p.source_parcel_id`, parts, id); err != nil {
+			t.Fatal(err)
+		}
+		if err = Publish(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+		got := request("/api/v1/parcels/" + id + "/vacancy")
+		facts := got["facts"].(map[string]any)
+		if got["tier"] != "medium" || facts["parcel_signal"] != "opposes" || facts["year_built"] != float64(2001) || facts["sqft"] != float64(100) {
+			t.Fatalf("multipart positive last=%t: %v", positiveLast, got)
+		}
+	}
+	var savedEvidence []byte
+	if err = pool.QueryRow(ctx, `SELECT to_jsonb(c) FROM parcel_evidence_current c WHERE source_parcel_id='vacancy-test-a'`).Scan(&savedEvidence); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `DELETE FROM parcel_evidence_current WHERE source_parcel_id='vacancy-test-a'`); err != nil {
+		t.Fatal(err)
+	}
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" || got["facts"].(map[string]any)["assessment_reason"] != "parcel_identity_ambiguous" || got["facts"].(map[string]any)["structure_reason"] != "parcel_identity_ambiguous" {
+		t.Fatalf("missing identity evidence matched other sources: %v", got)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO parcel_evidence_current SELECT * FROM jsonb_populate_record(NULL::parcel_evidence_current,$1::jsonb)`, savedEvidence); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE parcels SET year_built=0,sqft=0 WHERE id=$1::uuid`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current c SET source_features='[{"attributes":{"PID":"vacancy-test-a","YEARBLT":0,"SQFT":0}}]',parcel_row_version=p.xmin::text FROM parcels p WHERE p.id=$1::uuid AND c.source_parcel_id=p.source_parcel_id`, id); err != nil {
 		t.Fatal(err)
 	}
 	if err = Publish(ctx, pool); err != nil {
@@ -430,6 +477,37 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	checkB("low", true)
 	if err = pool.QueryRow(ctx, `SELECT xmin::text FROM parcels WHERE id=$1::uuid`, assessedID).Scan(&assessedRowAfter); err != nil || assessedRowAfter != assessedRowBefore {
 		t.Fatalf("assessed parcel changed while neighbor changed: %s / %s: %v", assessedRowBefore, assessedRowAfter, err)
+	}
+	// Appraisal refresh invalidates the tier, not the independent footprint facts.
+	var priorAssessment, newerAssessment string
+	if err = pool.QueryRow(ctx, `SELECT capture_id::text FROM vacancy_latest_observations WHERE source_name='union_assessed_value_0'`).Scan(&priorAssessment); err != nil {
+		t.Fatal(err)
+	}
+	if err = pool.QueryRow(ctx, `INSERT INTO ingest_captures(source_name,observed_at,manifest,manifest_sha256,storage_mode,published_at)
+ VALUES('union_assessed_value_0',now(),convert_to('{}','UTF8'),decode(repeat('a',64),'hex'),'local',now()) RETURNING id::text`).Scan(&newerAssessment); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE vacancy_latest_observations SET capture_id=$1::uuid,observed_at=now() WHERE source_name='union_assessed_value_0'`, newerAssessment); err != nil {
+		t.Fatal(err)
+	}
+	checkMatches("no_mapped_structures=true", 2)
+	checkMatches("no_mapped_structures=false", 1)
+	checkMatches("vacancy_tier=unknown", 3)
+	for parcel, want := range map[string]float64{id: 0, building: 1} {
+		wantArea := float64(0)
+		if parcel == building {
+			wantArea = detail["footprint_area_sqft"].(float64)
+		}
+		got := request("/api/v1/parcels/" + parcel + "/vacancy")
+		if got["available"] != false || got["tier"] != "unknown" || got["facts"] != nil || got["footprint_count"] != want || got["footprint_area_sqft"] != wantArea || got["structure_generation"] == nil || got["structures_retrieved_at"] == nil || got["assessment_generation"] != nil {
+			t.Fatalf("appraisal refresh lost independent footprints or retained stale tier: %v", got)
+		}
+	}
+	if _, err = pool.Exec(ctx, `UPDATE vacancy_latest_observations SET capture_id=$1::uuid WHERE source_name='union_assessed_value_0'`, priorAssessment); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `DELETE FROM ingest_captures WHERE id=$1::uuid`, newerAssessment); err != nil {
+		t.Fatal(err)
 	}
 	var priorCapture, newerCapture string
 	if err = pool.QueryRow(ctx, `SELECT capture_id::text FROM vacancy_latest_observations WHERE source_name='union_structures_171'`).Scan(&priorCapture); err != nil {
@@ -618,6 +696,22 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	facts := got["facts"].(map[string]any)
 	if got["tier"] != "medium" || facts["building_value"] != nil || facts["assessment_signal"] != "unused" || facts["assessment_reason"] != "reported_av_values_ambiguous" {
 		t.Fatalf("competing latest AV values must not vote or present a selected value: %v", got)
+	}
+	for _, missing := range []string{
+		`UPDATE vacancy_live_assessments SET market_building=NULL WHERE parcel_number='vacancy-status-a'`,
+		`UPDATE vacancy_live_assessments SET parcel_number='vacancy-unmatched' WHERE parcel_number='vacancy-status-a'`,
+	} {
+		if _, err = pool.Exec(ctx, missing); err != nil {
+			t.Fatal(err)
+		}
+		if err = Publish(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+		got := request("/api/v1/parcels/" + formerID + "/vacancy")
+		facts := got["facts"].(map[string]any)
+		if facts["assessment_signal"] != "unused" || facts["assessment_reason"] != "usable_reported_av_value_missing" || facts["building_value"] != nil {
+			t.Fatalf("missing appraisal values became ambiguous or zero: %v", got)
+		}
 	}
 	var assessedCapture, structureCapture string
 	if err = pool.QueryRow(ctx, `SELECT

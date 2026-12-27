@@ -37,6 +37,8 @@ For example, a parcel with zero year built, zero square footage, and zero assess
 
 ## Union County source checks
 
+A multipart parcel has more than one retained source feature. Its vacancy facts use the maximum valid reported year and square footage across those features. Any positive value opposes vacancy. Both fields must be zero on every feature to support vacancy. Missing or empty source features cannot establish parcel identity.
+
 The parcel fields are `YEARBLT` and `SQFT`. The appraisal signal uses the newest usable `AV` year in the current capture. It excludes `PY` rows and does not use an older year for an individual parcel. Identical reported amounts count once. Land value and unpaid taxes do not contribute. The reported year is not necessarily the official effective year.
 
 The structures and appraisal checks are independent. Inspect `vacancy_validation_result` for the source, capture, generation, decision, and reason. A rejected source cannot supply a signal. A capture that is not current cannot replace the current observation. A change to a source or parcel can invalidate a result before the next calculation.

@@ -127,7 +127,7 @@ func (r *validationResult) validate(ctx context.Context, tx pgx.Tx) error {
 		reportedAVYear = &year
 	}
 
-	// A known receipt refusal can be audited without committing any deletion of
+	// A source validation refusal can be audited without committing any deletion of
 	// the obsolete admission or losing the other source's validation.
 	admission, err := tx.Begin(ctx)
 	if err != nil {
@@ -147,16 +147,18 @@ func (r *validationResult) validate(ctx context.Context, tx pgx.Tx) error {
  'Capture reconciles exposed layer rows, not coverage of all properties or structures',$6,
  'Retained capture is an observation, not proof of a dated source snapshot',$7,$8,$9)`,
 		r.generation, r.capture, r.source, r.hash, sourceURL, fmt.Sprintf("normalized and retained capture row count: %d", count), statusEvidence, statuses, reportedAVYear)
+	if err == nil {
+		_, err = admission.Exec(ctx, `SET CONSTRAINTS vacancy_validate_reported_av_year_trigger IMMEDIATE`)
+	}
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "P0001" && pgErr.Message == "vacancy admission requires current capture protocol and complete live HTTP receipts" {
-			r.refusal = pgErr.Message
+		if reason := captureValidationRefusal(err); reason != "" {
+			r.refusal = reason
 			if err = admission.Rollback(ctx); err == nil {
 				return nil
 			}
 			return fmt.Errorf("roll back refused capture admission: %w", err)
 		}
-		return fmt.Errorf("admit capture receipts: %w", err)
+		return fmt.Errorf("admit capture validation: %w", err)
 	}
 	_, err = admission.Exec(ctx, `INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,policy_version,accepted,reason,proof)
  VALUES($1,$2::uuid,$3::uuid,$4,$5,true,'accepted',jsonb_strip_nulls(jsonb_build_object('observed_count',$6::int,'contract_version',1,'selected_reported_av_year',$7::int)))`,
@@ -168,6 +170,25 @@ func (r *validationResult) validate(ctx context.Context, tx pgx.Tx) error {
 		return fmt.Errorf("finish capture admission: %w", err)
 	}
 	return nil
+}
+
+func captureValidationRefusal(err error) string {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "P0001" {
+		return ""
+	}
+	switch pgErr.Message {
+	case "vacancy admission requires current capture protocol and complete live HTTP receipts",
+		"vacancy validation must bind an unchanged live generation",
+		"vacancy validation requires latest accepted capture",
+		"vacancy validation requires published complete live HTTP receipts",
+		"assessment admission requires parser proof bound to the exact retained capture",
+		"selected reported AV year must be the newest usable AV year in the retained generation",
+		"future assessment year cannot be admitted":
+		return pgErr.Message
+	default:
+		return ""
+	}
 }
 
 func captureSourceURL(raw []byte, source string, count int) string {
