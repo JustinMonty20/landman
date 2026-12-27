@@ -143,14 +143,14 @@ test('dwelling and footprint filters work independently on the list and map', as
 test('all vacancy tiers request the same list and map filter', async ({ page }, testInfo) => {
   const panel = page.getByRole('complementary', { name: 'Parcel filters' });
   await panel.getByRole('button', { name: 'Parcel filters', exact: true }).click();
-  const tier = panel.getByRole('combobox', { name: 'Vacancy tier' });
+  const tier = panel.getByRole('combobox', { name: 'Vacancy likelihood' });
   const paths: string[] = [];
   page.on('request', request => {
     if (request.url().includes('/api/v1/parcels')) paths.push(request.url());
   });
-  for (const [value, label] of [['strong_candidate', 'Strong candidate'], ['review', 'Review'], ['conflict', 'Conflict'], ['unknown', 'Unknown']]) {
+  for (const [value, label] of [['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['unknown', 'Unknown']]) {
     await tier.selectOption(value);
-    await expect(panel.getByRole('button', { name: `Remove Vacancy: ${label.toLowerCase()}` })).toBeVisible();
+    await expect(panel.getByRole('button', { name: `Remove Vacancy likelihood: ${label.toLowerCase()}` })).toBeVisible();
     await expect.poll(() => paths.some(path => path.includes('/api/v1/parcels?') && path.includes(`vacancy_tier=${value}`))).toBe(true);
     await expect.poll(() => paths.some(path => path.includes('/api/v1/parcels/map?') && path.includes(`vacancy_tier=${value}`))).toBe(true);
     if (value === 'unknown') {
@@ -159,7 +159,7 @@ test('all vacancy tiers request the same list and map filter', async ({ page }, 
       await page.screenshot({ path: testInfo.outputPath('unknown-vacancy-tier.png') });
     }
   }
-  await panel.getByRole('button', { name: 'Remove Vacancy: unknown' }).click();
+  await panel.getByRole('button', { name: 'Remove Vacancy likelihood: unknown' }).click();
   await expect(tier).toHaveValue('');
 });
 

@@ -18,7 +18,6 @@ import (
 )
 
 func TestPublicationAndGenerationInvalidation(t *testing.T) {
-	t.Setenv("VACANCY_SOURCE_POLICY_PATH", "testdata/source_policy.json")
 	ctx := context.Background()
 	dsn := os.Getenv("API_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -33,8 +32,8 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = pool.QueryRow(ctx, `SELECT current_database()`).Scan(&db); err != nil || !strings.HasPrefix(db, "landman_api_test_") {
 		t.Fatal("requires disposable database", err)
 	}
-	if err = Publish(ctx, pool); err == nil {
-		t.Fatal("published without reviewed live generations")
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatal("publish without eligible live generations: ", err)
 	}
 	raw, err := os.ReadFile("testdata/publication.sql")
 	if err != nil {
@@ -45,7 +44,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if len(spans) != 4 {
 		t.Fatal("expected both fixture receipt tapes and their digests")
 	}
-	impossible := string(raw[:spans[2][0]]) + `"receipts":[{"http_status":200,"response_complete":true,"revision":"assessment-count-first-v1","request":"https://example.test/0/query?f=json&returnCountOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"revision":"assessment-count-first-v1","request":"https://example.test/0/query?f=json&returnCountOnly=true&where=OBJECTID"},{"http_status":200,"response_complete":true,"revision":"assessment-count-first-v1","request":"https://example.test/0/query?f=json&outFields=%2A&where=OBJECTID"}]` + string(raw[spans[2][1]:])
+	impossible := string(raw[:spans[2][0]]) + `"receipts":[{"http_status":200,"response_complete":true,"revision":"assessment-count-first-v1","request":"https://atlas.unioncountync.gov/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query?f=json&returnCountOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"revision":"assessment-count-first-v1","request":"https://atlas.unioncountync.gov/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query?f=json&returnCountOnly=true&where=OBJECTID"},{"http_status":200,"response_complete":true,"revision":"assessment-count-first-v1","request":"https://atlas.unioncountync.gov/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query?f=json&outFields=%2A&where=OBJECTID"}]` + string(raw[spans[2][1]:])
 	denied, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +56,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err := denied.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	wrongSource := strings.Replace(string(raw), "'https://example.test/171/query','synthetic terms'", "'https://example.test/wrong/query','synthetic terms'", 1)
+	wrongSource := strings.Replace(string(raw), "'https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/171/query','synthetic terms'", "'https://example.test/wrong/query','synthetic terms'", 1)
 	if wrongSource == string(raw) {
 		t.Fatal("source URL rejection fixture was not changed")
 	}
@@ -93,7 +92,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if location == nil {
 		t.Fatal("no retained receipt fixture")
 	}
-	legacy = legacy[:location[0]] + `"receipts":[{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?where=1%3D1"}]` + legacy[location[1]:]
+	legacy = legacy[:location[0]] + `"receipts":[{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/171/query?where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/171/query?where=1%3D1"}]` + legacy[location[1]:]
 	refusal, err = pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -130,28 +129,28 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 		usable       bool
 	}
 	samples := []footprint{
-		{"web mercator alias", `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, 102100, "vacancy-test-b", "review", 1, true},
-		{"null ordinate", `[[[null,1],[15,1],[15,5],[0,5],[null,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"false ordinate", `[[[false,1],[15,1],[15,5],[0,5],[false,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"string ordinate", `[[["bad",1],[15,1],[15,5],[0,5],["bad",1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"non-numeric y", `[[[0,"bad"],[15,0],[15,5],[0,5],[0,"bad"]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"extra ordinate", `[[[0,0,9],[15,0],[15,5],[0,5],[0,0,9]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"hole does not cover parcel", `[[[-1,-1],[11,-1],[11,11],[-1,11],[-1,-1]],[[0,0],[0,10],[10,10],[10,0],[0,0]]]`, 102100, "vacancy-test-a", "strong_candidate", 1, true},
-		{"detached shell overlaps", `[[[10,1],[15,1],[15,5],[10,5],[10,1]],[[21,1],[24,1],[24,4],[21,4],[21,1]]]`, 3857, "vacancy-test-c", "unknown", 2, true},
-		{"nested island", `[[[10,0],[20,0],[20,10],[10,10],[10,0]],[[11,1],[11,9],[19,9],[19,1],[11,1]],[[12,2],[18,2],[18,8],[12,8],[12,2]]]`, 3857, "vacancy-test-b", "review", 2, true},
-		{"self crossing", `[[[10,1],[15,5],[10,5],[15,1],[10,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"overlapping shells", `[[[10,0],[15,0],[15,5],[10,5],[10,0]],[[14,1],[18,1],[18,6],[14,6],[14,1]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"concave crossing hole", `[[[10,0],[20,0],[20,10],[17,10],[17,3],[13,3],[13,10],[10,10],[10,0]],[[12,8],[18,8],[18,9],[12,9],[12,8]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"touching rings", `[[[10,0],[20,0],[20,10],[10,10],[10,0]],[[10,2],[12,2],[12,4],[10,4],[10,2]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"open ring", `[[[10,1],[15,1],[15,5],[10,5]]]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"empty rings", `[]`, 3857, "vacancy-test-a", "unknown", 0, false},
-		{"parcel boundary contact", `[[[30,0],[32,0],[32,10],[30,10],[30,0]]]`, 3857, "vacancy-test-c", "conflict", 1, true},
-		{"unknown crs", `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, 4326, "vacancy-test-a", "unknown", 0, false},
+		{"web mercator alias", `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, 102100, "vacancy-test-b", "low", 1, true},
+		{"null ordinate", `[[[null,1],[15,1],[15,5],[0,5],[null,1]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"false ordinate", `[[[false,1],[15,1],[15,5],[0,5],[false,1]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"string ordinate", `[[["bad",1],[15,1],[15,5],[0,5],["bad",1]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"non-numeric y", `[[[0,"bad"],[15,0],[15,5],[0,5],[0,"bad"]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"extra ordinate", `[[[0,0,9],[15,0],[15,5],[0,5],[0,0,9]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"hole does not cover parcel", `[[[-1,-1],[11,-1],[11,11],[-1,11],[-1,-1]],[[0,0],[0,10],[10,10],[10,0],[0,0]]]`, 102100, "vacancy-test-a", "high", 1, true},
+		{"detached shell overlaps", `[[[10,1],[15,1],[15,5],[10,5],[10,1]],[[21,1],[24,1],[24,4],[21,4],[21,1]]]`, 3857, "vacancy-test-c", "medium", 2, true},
+		{"nested island", `[[[10,0],[20,0],[20,10],[10,10],[10,0]],[[11,1],[11,9],[19,9],[19,1],[11,1]],[[12,2],[18,2],[18,8],[12,8],[12,2]]]`, 3857, "vacancy-test-b", "low", 2, true},
+		{"self crossing", `[[[10,1],[15,5],[10,5],[15,1],[10,1]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"overlapping shells", `[[[10,0],[15,0],[15,5],[10,5],[10,0]],[[14,1],[18,1],[18,6],[14,6],[14,1]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"concave crossing hole", `[[[10,0],[20,0],[20,10],[17,10],[17,3],[13,3],[13,10],[10,10],[10,0]],[[12,8],[18,8],[18,9],[12,9],[12,8]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"touching rings", `[[[10,0],[20,0],[20,10],[10,10],[10,0]],[[10,2],[12,2],[12,4],[10,4],[10,2]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"open ring", `[[[10,1],[15,1],[15,5],[10,5]]]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"empty rings", `[]`, 3857, "vacancy-test-a", "high", 0, false},
+		{"parcel boundary contact", `[[[30,0],[32,0],[32,10],[30,10],[30,0]]]`, 3857, "vacancy-test-c", "medium", 1, true},
+		{"unknown crs", `[[[10,1],[15,1],[15,5],[10,5],[10,1]]]`, 4326, "vacancy-test-a", "high", 0, false},
 	}
 	for _, depth := range []int{1, 4, 7} {
 		// All four corners are inside. Both horizontal edges cross the notch.
 		rings := fmt.Sprintf(`[[[10,0],[20,0],[20,10],[17,10],[17,%d],[13,%d],[13,10],[10,10],[10,0]],[[12,8],[18,8],[18,9],[12,9],[12,8]]]`, depth, depth)
-		samples = append(samples, footprint{fmt.Sprintf("crossing at %d", depth), rings, 3857, "vacancy-test-a", "unknown", 0, false})
+		samples = append(samples, footprint{fmt.Sprintf("crossing at %d", depth), rings, 3857, "vacancy-test-a", "high", 0, false})
 	}
 	for _, sample := range samples {
 		t.Run(sample.name, func(t *testing.T) {
@@ -171,8 +170,8 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 				t.Fatalf("parcel %s tier=%s want %s: %v", sample.parcel, tier, sample.tier, err)
 			}
 			if sample.name == "web mercator alias" {
-				if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id='vacancy-test-a'`).Scan(&tier); err != nil || tier != "strong_candidate" {
-					t.Fatalf("unrelated eligible parcel tier=%s want strong_candidate: %v", tier, err)
+				if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id='vacancy-test-a'`).Scan(&tier); err != nil || tier != "high" {
+					t.Fatalf("unrelated eligible parcel tier=%s want high: %v", tier, err)
 				}
 			}
 			var parts int
@@ -207,7 +206,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_validation SET effective_av_year=2027 WHERE source_name='union_assessed_value_0'`); err == nil {
 		t.Fatal("allowed in-place change to approved effective AV year")
 	}
-	for _, want := range []struct{ pid, tier string }{{"vacancy-test-a", "strong_candidate"}, {"vacancy-test-b", "review"}, {"vacancy-test-c", "conflict"}} {
+	for _, want := range []struct{ pid, tier string }{{"vacancy-test-a", "high"}, {"vacancy-test-b", "low"}, {"vacancy-test-c", "medium"}} {
 		var got string
 		err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id=$1`, want.pid).Scan(&got)
 		if err != nil || got != want.tier {
@@ -265,13 +264,13 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := request("/api/v1/parcels?" + box + "&vacancy_tier=strong_candidate"); got["count"] != float64(1) {
+	if got := request("/api/v1/parcels?" + box + "&vacancy_tier=high"); got["count"] != float64(1) {
 		t.Fatalf("strong list: %v", got)
 	}
-	if got := request("/api/v1/parcels/map?" + box + "&zoom=14&vacancy_tier=strong_candidate"); got["match_count"] != float64(1) {
+	if got := request("/api/v1/parcels/map?" + box + "&zoom=14&vacancy_tier=high"); got["match_count"] != float64(1) {
 		t.Fatalf("strong map: %v", got)
 	}
-	for _, tier := range []string{"review", "conflict"} {
+	for _, tier := range []string{"low", "medium"} {
 		if got := request("/api/v1/parcels?" + box + "&vacancy_tier=" + tier); got["count"] != float64(1) {
 			t.Fatalf("%s list: %v", tier, got)
 		}
@@ -279,19 +278,20 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 			t.Fatalf("%s map: %v", tier, got)
 		}
 	}
-	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "strong_candidate" || got["available"] != true || got["assessment_source_as_of"] == nil || got["structure_source_as_of"] == nil || got["facts"].(map[string]any)["reported_av_year"] != float64(2026) {
+	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "high" || got["available"] != true || got["assessment_source_as_of"] != nil || got["structure_source_as_of"] != nil || got["facts"].(map[string]any)["reported_av_year"] != float64(2026) {
 		t.Fatalf("strong detail or provenance: %v", got)
 	}
 	// Neither a fallback OBJECTID nor an earlier multipart building report
 	// may be interpreted as an unambiguous empty parcel.
-	for _, sample := range []struct{ raw, tier string }{
-		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":" 0 ","SQFT":"0"}}]`, "strong_candidate"},
-		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":" ","SQFT":0}}]`, "unknown"},
-		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":"\t\n\r\u000b\u000c\u00a0\u2003","SQFT":0}}]`, "unknown"},
-		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":"0x0p0","SQFT":0}}]`, "unknown"},
-		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":"1e9999999","SQFT":0}}]`, "unknown"},
-		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":"0e9999999","SQFT":0}}]`, "strong_candidate"},
-		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":null,"SQFT":0}}]`, "unknown"},
+	for _, sample := range []struct{ raw, signal string }{
+		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":" 0 ","SQFT":"0"}}]`, "supports"},
+		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":0,"SQFT":0,"STRUCTTYPE":"Garage","STRUCTSTYLE":"Ranch"}}]`, "supports"},
+		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":" ","SQFT":0}}]`, "unused"},
+		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":"\t\n\r\u000b\u000c\u00a0\u2003","SQFT":0}}]`, "unused"},
+		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":"0x0p0","SQFT":0}}]`, "unused"},
+		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":"1e9999999","SQFT":0}}]`, "unused"},
+		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":"0e9999999","SQFT":0}}]`, "supports"},
+		{`[{"attributes":{"PID":"vacancy-test-a","YEARBLT":null,"SQFT":0}}]`, "unused"},
 	} {
 		if _, err := pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=$1::jsonb WHERE source_parcel_id='vacancy-test-a'`, sample.raw); err != nil {
 			t.Fatal(err)
@@ -299,23 +299,23 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 		if err := Publish(ctx, pool); err != nil {
 			t.Fatal("accepted numeric spelling aborted publication: ", err)
 		}
-		if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != sample.tier {
-			t.Fatalf("source %s tier=%v want %s", sample.raw, got["tier"], sample.tier)
+		if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "high" || got["facts"].(map[string]any)["parcel_signal"] != sample.signal {
+			t.Fatalf("source %s want high with parcel signal %s, got %v", sample.raw, sample.signal, got)
 		}
 	}
-	for _, features := range []string{
-		`[{"attributes":{"OBJECTID":1,"PID":"","YEARBLT":0,"SQFT":0}}]`,
-		`[{"attributes":{"OBJECTID":1,"PID":"vacancy-test-a","YEARBLT":2001,"SQFT":100}},
-		  {"attributes":{"OBJECTID":2,"PID":"vacancy-test-a","YEARBLT":0,"SQFT":0}}]`,
+	for _, sample := range []struct{ features, tier string }{
+		{`[{"attributes":{"OBJECTID":1,"PID":"","YEARBLT":0,"SQFT":0}}]`, "unknown"},
+		{`[{"attributes":{"OBJECTID":1,"PID":"vacancy-test-a","YEARBLT":2001,"SQFT":100}},
+		  {"attributes":{"OBJECTID":2,"PID":"vacancy-test-a","YEARBLT":0,"SQFT":0}}]`, "high"},
 	} {
-		if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=$1::jsonb WHERE source_parcel_id='vacancy-test-a'`, features); err != nil {
+		if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=$1::jsonb WHERE source_parcel_id='vacancy-test-a'`, sample.features); err != nil {
 			t.Fatal(err)
 		}
 		if err = Publish(ctx, pool); err != nil {
 			t.Fatal(err)
 		}
-		if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" {
-			t.Fatalf("ambiguous source reported favorable tier: %v", got)
+		if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != sample.tier || got["facts"].(map[string]any)["parcel_signal"] != "unused" {
+			t.Fatalf("ambiguous source affected other categories: %v", got)
 		}
 	}
 	if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET source_features=jsonb_build_array(jsonb_build_object('attributes',jsonb_build_object('PID','vacancy-test-a','YEARBLT',0,'SQFT',0))) WHERE source_parcel_id='vacancy-test-a'`); err != nil {
@@ -336,14 +336,14 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 		if got := request("/api/v1/parcels/" + assessedID + "/vacancy"); got["tier"] != tier || got["available"] != available {
 			t.Fatalf("neighbor detail want %s/%v: %v", tier, available, got)
 		}
-		for _, path := range []string{"/api/v1/parcels?" + box + "&vacancy_tier=review", "/api/v1/parcels/map?" + box + "&zoom=14&vacancy_tier=review"} {
+		for _, path := range []string{"/api/v1/parcels?" + box + "&vacancy_tier=low", "/api/v1/parcels/map?" + box + "&zoom=14&vacancy_tier=low"} {
 			got := request(path)
 			key := "count"
 			if strings.Contains(path, "/map?") {
 				key = "match_count"
 			}
 			expected := float64(0)
-			if tier == "review" {
+			if tier == "low" {
 				expected = 1
 			}
 			if got[key] != expected {
@@ -363,7 +363,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = rollback.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	checkB("review", true)
+	checkB("low", true)
 	if err = pool.QueryRow(ctx, insertNeighbor).Scan(&neighborID); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +371,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	checkB("unknown", true)
+	checkB("low", true)
 	rollback, err = pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +383,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = rollback.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	checkB("unknown", true)
+	checkB("low", true)
 	if _, err = pool.Exec(ctx, `UPDATE parcels SET shape=ST_MakeEnvelope(40,0,41,1,3857) WHERE id=$1::uuid`, neighborID); err != nil {
 		t.Fatal(err)
 	}
@@ -391,12 +391,12 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	checkB("review", true)
+	checkB("low", true)
 	// An idempotent neighbor geometry update does not withdraw the assessment.
 	if _, err = pool.Exec(ctx, `UPDATE parcels SET shape=ST_MakeEnvelope(40,0,41,1,3857) WHERE id=$1::uuid`, neighborID); err != nil {
 		t.Fatal(err)
 	}
-	checkB("review", true)
+	checkB("low", true)
 	rollback, err = pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -408,14 +408,14 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = rollback.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	checkB("review", true)
+	checkB("low", true)
 	if _, err = pool.Exec(ctx, `UPDATE parcels SET shape=ST_MakeEnvelope(11,2,14,4,3857) WHERE id=$1::uuid`, neighborID); err != nil {
 		t.Fatal(err)
 	}
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	checkB("unknown", true)
+	checkB("low", true)
 	if _, err = pool.Exec(ctx, `DELETE FROM parcels WHERE id=$1::uuid`, neighborID); err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	checkB("review", true)
+	checkB("low", true)
 	if err = pool.QueryRow(ctx, `SELECT xmin::text FROM parcels WHERE id=$1::uuid`, assessedID).Scan(&assessedRowAfter); err != nil || assessedRowAfter != assessedRowBefore {
 		t.Fatalf("assessed parcel changed while neighbor changed: %s / %s: %v", assessedRowBefore, assessedRowAfter, err)
 	}
@@ -438,7 +438,7 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if _, err = pool.Exec(ctx, `UPDATE vacancy_latest_observations SET capture_id=$1::uuid,observed_at=now() WHERE source_name='union_structures_171'`, newerCapture); err != nil {
 		t.Fatal(err)
 	}
-	if got := request("/api/v1/parcels?" + box + "&vacancy_tier=strong_candidate"); got["count"] != float64(0) {
+	if got := request("/api/v1/parcels?" + box + "&vacancy_tier=high"); got["count"] != float64(0) {
 		t.Fatalf("unvalidated source refresh still serves strong: %v", got)
 	}
 	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" || got["available"] != false {
@@ -476,8 +476,14 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal("reassess changed parcel without a new parcel observation: ", err)
 	}
-	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" {
-		t.Fatalf("changed parcel was promoted without new source evidence: %v", got)
+	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "high" || got["facts"].(map[string]any)["parcel_signal"] != "unused" {
+		t.Fatalf("changed parcel must not vote until a new parcel observation: %v", got)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE parcel_evidence_current c SET parcel_row_version=p.xmin::text FROM parcels p WHERE c.source_parcel_id=p.source_parcel_id AND p.id=$1::uuid`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatal(err)
 	}
 	_, err = pool.Exec(ctx, `UPDATE parcel_evidence_current SET normalized_hash=repeat('f',64) WHERE source_parcel_id='vacancy-test-a'`)
 	if err != nil {
@@ -486,14 +492,14 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if got := request("/api/v1/parcels?" + box + "&vacancy_tier=unknown"); got["count"] != float64(1) {
 		t.Fatalf("stale list unknown: %v", got)
 	}
-	if got := request("/api/v1/parcels/map?" + box + "&zoom=14&vacancy_tier=strong_candidate"); got["match_count"] != float64(0) {
+	if got := request("/api/v1/parcels/map?" + box + "&zoom=14&vacancy_tier=high"); got["match_count"] != float64(0) {
 		t.Fatalf("stale map still strong: %v", got)
 	}
 	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "unknown" || got["available"] != false {
 		t.Fatalf("stale detail: %v", got)
 	}
 	// A corrected replay under the identical generation ID must withdraw both
-	// the human validation and all assessments before typed rows can be rewritten.
+	// the validation and all assessments before typed rows can be rewritten.
 	_, err = pool.Exec(ctx, `UPDATE vacancy_live_generations SET normalized_sha256=repeat('f',64) WHERE capture_id=(SELECT capture_id FROM vacancy_latest_observations WHERE source_name='union_structures_171')`)
 	if err != nil {
 		t.Fatal("corrected replay invalidation: ", err)
@@ -506,8 +512,11 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_live_shapes WHERE generation_id=(SELECT id FROM vacancy_live_generations WHERE capture_id=(SELECT capture_id FROM vacancy_latest_observations WHERE source_name='union_structures_171'))`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("stale shapes remain: %d %v", n, err)
 	}
-	if err = Publish(ctx, pool); err == nil {
-		t.Fatal("re-admitted invalidated generation")
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatal("failed to publish without the invalidated generation: ", err)
+	}
+	if got := request("/api/v1/parcels/" + id + "/vacancy"); got["tier"] != "high" || got["structure_generation"] != nil {
+		t.Fatalf("invalidated generation affected available votes: %v", got)
 	}
 	crossing := strings.ReplaceAll(string(raw), "vacancy-test-a", "vacancy-cross-a")
 	crossing = strings.ReplaceAll(crossing, "vacancy-test-b", "vacancy-cross-b")
@@ -532,10 +541,10 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal("publish crossing fixture: ", err)
 	}
-	for _, pid := range []string{"vacancy-cross-a", "vacancy-cross-b"} {
+	for _, want := range []struct{ pid, tier string }{{"vacancy-cross-a", "high"}, {"vacancy-cross-b", "low"}} {
 		var tier string
-		if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id=$1`, pid).Scan(&tier); err != nil || tier != "unknown" {
-			t.Fatalf("crossing %s tier=%s want unknown: %v", pid, tier, err)
+		if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id=$1`, want.pid).Scan(&tier); err != nil || tier != want.tier {
+			t.Fatalf("crossing %s tier=%s want %s: %v", want.pid, tier, want.tier, err)
 		}
 	}
 	statusCase := strings.ReplaceAll(string(raw), "vacancy-test-", "vacancy-status-")
@@ -557,16 +566,16 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 		t.Fatal("publish retired-status fixture: ", err)
 	}
 	var retiredTier string
-	if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id='vacancy-status-b'`).Scan(&retiredTier); err != nil || retiredTier != "unknown" {
+	if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id='vacancy-status-b'`).Scan(&retiredTier); err != nil || retiredTier != "low" {
 		t.Fatalf("unapproved structure status became %s: %v", retiredTier, err)
 	}
 	// Model the retained weak approval after migration: it remains recorded,
-	// but neither publication nor the public API may use contract version 0.
+	// but automation must revalidate it before it supplies evidence.
 	var formerID string
 	if err := pool.QueryRow(ctx, `SELECT id::text FROM parcels WHERE source_parcel_id='vacancy-status-a'`).Scan(&formerID); err != nil {
 		t.Fatal(err)
 	}
-	if got := request("/api/v1/parcels/" + formerID + "/vacancy"); got["tier"] != "strong_candidate" {
+	if got := request("/api/v1/parcels/" + formerID + "/vacancy"); got["tier"] != "high" {
 		t.Fatalf("fixture lacks formerly approved tier: %v", got)
 	}
 	weak, err := pool.Begin(ctx)
@@ -589,8 +598,78 @@ func TestPublicationAndGenerationInvalidation(t *testing.T) {
 	if err := Publish(ctx, pool); err != nil {
 		t.Fatal("machine revalidation of weak approval: ", err)
 	}
-	if got := request("/api/v1/parcels/" + formerID + "/vacancy"); got["tier"] != "strong_candidate" || got["available"] != true {
-		t.Fatalf("weak approval not replaced by policy validation: %v", got)
+	if got := request("/api/v1/parcels/" + formerID + "/vacancy"); got["tier"] != "high" || got["available"] != true {
+		t.Fatalf("weak approval not replaced by automatic validation: %v", got)
 	}
 	checkAssessmentParcelLockOrder(t, pool)
+	if _, err = pool.Exec(ctx, `UPDATE vacancy_live_assessments SET market_building=500
+ WHERE generation_id=(SELECT generation_id FROM vacancy_current_validation WHERE source_name='union_assessed_value_0')
+ AND ordinal=3`); err != nil {
+		t.Fatal("seed competing latest AV values: ", err)
+	}
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	got := request("/api/v1/parcels/" + formerID + "/vacancy")
+	facts := got["facts"].(map[string]any)
+	if got["tier"] != "high" || facts["building_value"] != nil || facts["assessment_signal"] != "unused" || facts["assessment_reason"] != "reported_av_values_ambiguous" {
+		t.Fatalf("competing latest AV values must not vote or present a selected value: %v", got)
+	}
+	var assessedCapture, structureCapture string
+	if err = pool.QueryRow(ctx, `SELECT
+ (SELECT capture_id::text FROM vacancy_latest_observations WHERE source_name='union_assessed_value_0'),
+ (SELECT capture_id::text FROM vacancy_latest_observations WHERE source_name='union_structures_171')`).Scan(&assessedCapture, &structureCapture); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `DELETE FROM vacancy_latest_observations WHERE source_name='union_assessed_value_0'`); err != nil {
+		t.Fatal(err)
+	}
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if got := request("/api/v1/parcels/" + formerID + "/vacancy"); got["tier"] != "high" || got["assessment_generation"] != nil {
+		t.Fatalf("parcel and geometry must be able to publish without assessed values: %v", got)
+	}
+	if _, err = pool.Exec(ctx, `DELETE FROM vacancy_latest_observations WHERE source_name='union_structures_171'`); err != nil {
+		t.Fatal(err)
+	}
+	if err = Publish(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if got := request("/api/v1/parcels/" + formerID + "/vacancy"); got["tier"] != "medium" || got["assessment_generation"] != nil || got["structure_generation"] != nil {
+		t.Fatalf("parcel evidence alone must be able to publish: %v", got)
+	}
+	checkMultiBatchPublish(t, pool)
+	if _, err = pool.Exec(ctx, `INSERT INTO vacancy_latest_observations(source_name,capture_id,observed_at)
+ SELECT source_name,id,observed_at FROM ingest_captures WHERE id IN ($1::uuid,$2::uuid)`, assessedCapture, structureCapture); err != nil {
+		t.Fatal("restore fixture heads: ", err)
+	}
+}
+
+func checkMultiBatchPublish(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO parcels(county_id,county_code,source_name,source_parcel_id,parcel_number)
+ SELECT 'union','179','union_county_gis','vacancy-batch-'||n,'vacancy-batch-'||n FROM generate_series(1,$1::int) n`, publicationBatchSize+1); err != nil {
+		t.Fatal("seed more than one page of parcels: ", err)
+	}
+	defer func() {
+		if _, err := pool.Exec(ctx, `DELETE FROM parcels WHERE source_parcel_id LIKE 'vacancy-batch-%'`); err != nil {
+			t.Error("delete multi-batch fixture parcels: ", err)
+		}
+	}()
+	var total, classified int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM parcels WHERE county_id='union' AND source_name='union_county_gis'`).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Run(ctx, pool)
+	if err != nil || result.Processed != total {
+		t.Fatalf("processed %d/%d parcels: %v", result.Processed, total, err)
+	}
+	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id
+ WHERE p.source_parcel_id LIKE 'vacancy-batch-%' AND a.tier='unknown' AND a.rule_version=$1
+ AND a.structure_generation IS NULL AND a.assessment_generation IS NULL
+ AND a.facts @> '{"parcel_signal":"unused","assessment_signal":"unused","structure_signal":"unused"}'`, RuleVersion).Scan(&classified); err != nil || classified != publicationBatchSize+1 {
+		t.Fatalf("published %d/%d unknown fixture parcels: %v", classified, publicationBatchSize+1, err)
+	}
 }

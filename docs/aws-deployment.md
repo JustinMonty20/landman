@@ -82,7 +82,7 @@ Start with an empty PostgreSQL database. Apply the approved schema migrations. D
 
 Run the first full import as part of the initial dev launch, after explicit approval. Do not repeat this initialization on later application releases. Start with parcels. Verify parcel publication before starting jobs that depend on parcel IDs. Obtain fresh inputs through each approved source path. For file-based sources, use operator-supplied files. For Union tax, verify the four-file upload workflow. Do not substitute an automated county download.
 
-The aggregate import does not calculate vacancy tiers. After importing structures and assessed values, set `VACANCY_SOURCE_POLICY_PATH` to a trusted county source policy. Do not use the synthetic fixture. Run `./landman run union.gis.vacancy_assessments` separately. Verify [source admission and tier results](vacancy-admission.md). Report unknown tiers as incomplete evidence.
+The aggregate import does not calculate vacancy tiers. The assessment job uses stored parcel, structure, and appraisal evidence. No external policy file is necessary. Run `./landman run union.gis.vacancy_assessments` separately. Verify [source admission and tier results](vacancy-admission.md). Report unknown tiers as incomplete evidence.
 
 Record the input origin, job and attempt IDs, capture IDs where available, source and published counts, rejected records, elapsed time, peak memory and disk growth. Verify completeness and derived results before enabling recurring jobs. Keep missing or denied sources visible as incomplete. A successful individual job does not prove that the entire initial import works.
 

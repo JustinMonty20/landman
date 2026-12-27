@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { Accordion } from '@skeletonlabs/skeleton-svelte';
 import { emptyFilterDraft, filterSelections, removeDraftFilter, type FilterDraft, type FilterGroup } from './filterDraft';
 
+import { vacancyLabels } from './vacancy';
 let { county, filters = $bindable(), soilChoices = [] }: { county: string; filters: FilterDraft; soilChoices?: {key: string; name: string}[] } = $props();
 const selections = $derived(filterSelections(filters));
 const count = (group: FilterGroup) => selections.filter((selection) => selection.group === group).length;
@@ -71,8 +72,8 @@ async function remove(key: keyof FilterDraft) {
             <p class="field-help">Can include parcels with unidentified buildings.</p>
             <label class="check"><input class="checkbox" type="checkbox" bind:checked={filters.noStructures} />No mapped structures</label>
             <p class="field-help">Parcels without reliable building map data do not match.</p>
-            <label class="soil-type">Vacancy tier<select class="select" bind:value={filters.vacancyTier}><option value="">Any tier</option><option value="strong_candidate">Strong candidate</option><option value="review">Review</option><option value="conflict">Conflict</option><option value="unknown">Unknown</option></select></label>
-            <p class="field-help">Unknown: no current assessment. A candidate is not a confirmed vacant parcel.</p>
+            <label class="soil-type">Vacancy likelihood<select class="select" bind:value={filters.vacancyTier}><option value="">Any likelihood</option>{#each Object.entries(vacancyLabels) as [tier, label]}<option value={tier}>{label}</option>{/each}</select></label>
+            <p class="field-help">Unknown means no source could be counted. This does not verify vacancy.</p>
           </div>
         </Accordion.ItemContent>
       </Accordion.Item>

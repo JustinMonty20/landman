@@ -1,3 +1,5 @@
+import type { VacancyTier } from './vacancy';
+
 export type FilterDraft = {
   businessName: boolean;
   estateHeirs: boolean;
@@ -8,7 +10,7 @@ export type FilterDraft = {
   maxAcres: number | undefined;
   noDwelling: boolean;
   noStructures: boolean;
-  vacancyTier: '' | 'strong_candidate' | 'review' | 'conflict' | 'unknown';
+  vacancyTier: '' | VacancyTier;
   soilType: string;
   soilUse: string;
   soilRating: string;
@@ -36,7 +38,7 @@ export function filterSelections(filters: FilterDraft): FilterSelection[] {
   if (filters.soilRating) selections.push({ key: 'soilRating', group: 'Parcel', label: `${filters.soilUse}: ${filters.soilRating}` });
   if (filters.noDwelling) selections.push({ key: 'noDwelling', group: 'Parcel', label: 'No reported dwelling' });
   if (filters.noStructures) selections.push({ key: 'noStructures', group: 'Parcel', label: 'No mapped structures' });
-  if (filters.vacancyTier) selections.push({ key: 'vacancyTier', group: 'Parcel', label: `Vacancy: ${filters.vacancyTier.replace('_', ' ')}` });
+  if (filters.vacancyTier) selections.push({ key: 'vacancyTier', group: 'Parcel', label: `Vacancy likelihood: ${filters.vacancyTier}` });
   return selections;
 }
 

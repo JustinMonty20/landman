@@ -482,7 +482,7 @@ func run(ctx context.Context) error {
 	}
 	if mode == vacancy.AssessmentJobID {
 		return runRequired(ctx, runner, jobs.Definition{ID: vacancy.AssessmentJobID, Run: func(ctx context.Context) (jobs.Result, error) {
-			return jobs.Result{}, vacancy.Publish(ctx, pool)
+			return vacancy.Run(ctx, pool)
 		}})
 	}
 	if mode == vacancyJobID {

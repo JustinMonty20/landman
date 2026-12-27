@@ -27,11 +27,13 @@ type GISSourceConfig struct {
 
 const defaultGISBatchSize = 500
 
+const unionGISServicesURL = "https://atlas.unioncountync.gov/server/rest/services"
+
 // DefaultGISSourceConfig returns the default configuration for Union County GIS.
 func DefaultGISSourceConfig() GISSourceConfig {
 	return GISSourceConfig{
-		BaseURL:      "https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/215/query",
-		SoilQueryURL: "https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/197/query",
+		BaseURL:      unionGISServicesURL + "/OperationalLayers/MapServer/215/query",
+		SoilQueryURL: unionGISServicesURL + "/OperationalLayers/MapServer/197/query",
 		RateLimit:    1,
 		BatchSize:    defaultGISBatchSize,
 	}

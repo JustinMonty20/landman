@@ -2,6 +2,7 @@
 import { onMount, tick } from 'svelte';
 import { page } from '$app/state';
 import { Tabs, Toast, createToaster } from '@skeletonlabs/skeleton-svelte';
+import { vacancyLabel, type VacancyTier } from '../lib/vacancy';
 import ParcelEvidence, { type ParcelResearch } from '../lib/ParcelEvidence.svelte';
 import { EvidenceHighlight, type EvidenceState } from '../lib/evidenceHighlight';
 import ParcelNotes from '../lib/ParcelNotes.svelte';
@@ -134,10 +135,10 @@ async function toggleFavorite(){
 }
 const currentResearch = $derived<ParcelResearch>(research?.id === parcelID ? research : { id: parcelID, status: 'loading' });
 const researchSourceState = $derived<SourceState>(currentResearch.status === 'ready' ? (currentResearch.parcelNumber ? 'available' : 'missing') : currentResearch.status);
-type ParcelSuggestion = { id: string; parcel_number: string | null; address: string | null };
+type ParcelListing = { id: string; parcel_number: string | null; address: string | null; vacancy_tier?: VacancyTier };
 let finderText = $state('');
 let finderOpen = $state(false);
-let suggestions = $state<ParcelSuggestion[]>([]);
+let suggestions = $state<ParcelListing[]>([]);
 let finderStatus = $state('');
 let activeSuggestion = $state(0);
 const finderQuery = $derived(finderText.trim());
@@ -154,14 +155,14 @@ $effect(() => {
   if (length > 80) { finderStatus = 'Enter 80 bytes or fewer.'; return; }
   const task = new AbortController();
   finderStatus = 'Searching…';
-  readMapData<{ items: ParcelSuggestion[] }>(`/api/v1/parcels/lookup?q=${encodeURIComponent(query)}`, task.signal).then(data => {
+  readMapData<{ items: ParcelListing[] }>(`/api/v1/parcels/lookup?q=${encodeURIComponent(query)}`, task.signal).then(data => {
     if (task.signal.aborted) return;
     suggestions = data.items;
     finderStatus = data.items.length ? '' : 'No parcels found.';
   }).catch(() => { if (!task.signal.aborted) finderStatus = 'Parcel search is unavailable. Try again.'; });
   return () => task.abort();
 });
-function chooseSuggestion(parcel: ParcelSuggestion) {
+function chooseSuggestion(parcel: ParcelListing) {
   finderOpen = false;
   finderText = '';
   inspectParcel(parcel.id, true);
@@ -193,7 +194,7 @@ $effect(() => {
  readMapData<{items: typeof soilChoices}>('/api/v1/parcels/soil-types', task.signal).then(data => { if (!task.signal.aborted) soilChoices = data.items; }).catch(() => {});
  return () => task.abort();
 });
-let matches = $state<{ items: { id: string; parcel_number: string | null; address: string | null }[]; count: number; next_cursor?: string; source_stamp: string }>();
+let matches = $state<{ items: ParcelListing[]; count: number; next_cursor?: string; source_stamp: string }>();
 let matchError = $state('');
 let matchCursor = $state('');
 let cursorHistory = $state<string[]>([]);
@@ -451,7 +452,7 @@ return () => { task.abort(); highlight.clear(); };
         <div class="search-row" onfocusout={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) finderOpen = false; }}>
           <label class="search"><span>Find parcel ID or address</span><input class="input" type="search" role="combobox" aria-autocomplete="list" aria-expanded={finderOpen && !!finderQuery} aria-controls="parcel-suggestions" aria-activedescendant={finderOpen && suggestions.length ? `parcel-suggestion-${activeSuggestion}` : undefined} placeholder={`Find parcel in ${selected.name} County`} bind:value={finderText} onfocus={() => finderOpen = true} oninput={() => finderOpen = true} onkeydown={finderKeydown} /></label>
           {#if finderOpen && finderQuery}<div id="parcel-suggestions" class="search-suggestions" role="listbox" aria-label="Parcel suggestions">
-            {#each suggestions as parcel, index (parcel.id)}<button id={`parcel-suggestion-${index}`} role="option" aria-selected={index === activeSuggestion} onclick={() => chooseSuggestion(parcel)}>{parcel.address || 'Address not recorded'} · {parcel.parcel_number || 'Parcel ID not recorded'}</button>{/each}
+            {#each suggestions as parcel, index (parcel.id)}<button id={`parcel-suggestion-${index}`} role="option" aria-selected={index === activeSuggestion} aria-labelledby={`suggestion-label-${index}`} aria-describedby={`suggestion-vacancy-${index}`} onclick={() => chooseSuggestion(parcel)}><span id={`suggestion-label-${index}`}>{parcel.address || 'Address not recorded'} · {parcel.parcel_number || 'Parcel ID not recorded'}</span><span class="vacancy-label" id={`suggestion-vacancy-${index}`}>Vacancy likelihood: {vacancyLabel(parcel.vacancy_tier)}</span></button>{/each}
             {#if finderStatus}<p role="status">{finderStatus}</p>{/if}
           </div>{/if}
         </div>
@@ -632,7 +633,11 @@ return () => { task.abort(); highlight.clear(); };
             <div class="empty">
               {#if parcelError}<p role="status">{parcelError}</p>{/if}
               <p>{matchError || (!matches ? 'Loading matches…' : matches.count ? 'County matches' : 'No matching parcels.')}</p>
-              {#if spatialParams && matches?.items.length}<ul aria-label="Matching parcels">{#each matches.items as parcel (parcel.id)}<li><button class="btn btn-sm" onclick={() => inspectParcel(parcel.id, true)}>{parcel.parcel_number || 'Parcel ID not recorded'}{parcel.address ? ` · ${parcel.address}` : ''}</button></li>{/each}</ul>{:else if !spatialParams && parcels.length}<ul aria-label="Visible parcels">{#each parcels as parcel (parcel.id)}<li><button class="btn btn-sm" onclick={() => inspectParcel(parcel.id)}>{parcel.parcel_number || 'Parcel ID not recorded'}</button></li>{/each}</ul>{/if}
+              {#if spatialParams && matches?.items.length}
+                <ul aria-label="Matching parcels">{#each matches.items as parcel (parcel.id)}{@render parcelResult(parcel, true)}{/each}</ul>
+              {:else if !spatialParams && parcels.length}
+                <ul aria-label="Visible parcels">{#each parcels as parcel (parcel.id)}{@render parcelResult(parcel, false)}{/each}</ul>
+              {/if}
             </div>
             {#if spatialParams}<nav class="pagination" aria-label="Result pages"><button class="btn btn-sm" disabled={!cursorHistory.length} onclick={() => { matchCursor = cursorHistory.at(-1) ?? ''; cursorHistory = cursorHistory.slice(0, -1); }}>Previous</button><span>Page {cursorHistory.length + 1}</span><button class="btn btn-sm" disabled={!matches?.next_cursor} onclick={() => { cursorHistory = [...cursorHistory, matchCursor]; matchCursor = matches?.next_cursor ?? ''; }}>Next</button></nav>{/if}
           </section>
@@ -644,12 +649,21 @@ return () => { task.abort(); highlight.clear(); };
   </main>
 </div>
 <Toast.Group {toaster} class="favorite-toasts">{#snippet children(toast)}<Toast toast={toast} class="favorite-toast"><Toast.Title>Parcel saved</Toast.Title><Toast.Description>Added to your leads board.</Toast.Description><Toast.ActionTrigger onclick={() => {window.location.href='/leads'}}>View board</Toast.ActionTrigger><Toast.CloseTrigger class="favorite-toast-close" aria-label="Dismiss notification" title="Dismiss notification">×</Toast.CloseTrigger></Toast>{/snippet}</Toast.Group>
+{#snippet parcelResult(parcel: ParcelListing, locate: boolean)}
+  <li>
+    <button class="btn btn-sm" aria-describedby={`result-vacancy-${parcel.id}`} onclick={() => inspectParcel(parcel.id, locate)}>{parcel.parcel_number || 'Parcel ID not recorded'}{parcel.address ? ` · ${parcel.address}` : ''}</button>
+    <span class="vacancy-label result-vacancy" id={`result-vacancy-${parcel.id}`}>Vacancy likelihood: {vacancyLabel(parcel.vacancy_tier)}</span>
+  </li>
+{/snippet}
+
 <style>
 .evidence-highlight { padding: 8px; margin: 8px 0; border: 1px solid #b79df2; border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; }
 .evidence-highlight p { margin: 0 0 8px; }
 .evidence-source-key { color: #b79df2; }
 .evidence-overlap-key { color: #49e0c3; }
 h1 { font-size: 19px; font-weight: 650; }
+.vacancy-label { display: block; font-size: 11px; color: var(--muted); }
+.result-vacancy { padding: 0 8px 4px; }
 .results .pagination { margin-top: auto; }
 .map-controls { max-width: 440px; right: 330px; }
 .county-summary { position: absolute; top: 12px; left: 12px; right: 65px; width: fit-content; max-width: calc(100% - 77px); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 6px 10px; font-size: 11px; cursor: pointer; }

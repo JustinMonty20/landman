@@ -28,10 +28,15 @@ func TestFilters(t *testing.T) {
 	if f.PageSize != 50 || !f.active() {
 		t.Fatal("wrong defaults")
 	}
-	for _, tier := range []string{"strong_candidate", "review", "conflict", "unknown"} {
+	for _, tier := range []string{"high", "medium", "low", "unknown"} {
 		parsed, err := parseFilters(url.Values{"vacancy_tier": {tier}})
 		if err != nil || parsed.VacancyTier == nil || *parsed.VacancyTier != tier || !parsed.active() {
 			t.Fatalf("tier %s unavailable: %+v %v", tier, parsed, err)
+		}
+	}
+	for _, tier := range []string{"strong_candidate", "review", "conflict"} {
+		if _, err := parseFilters(url.Values{"vacancy_tier": {tier}}); err == nil {
+			t.Errorf("accepted legacy tier %s", tier)
 		}
 	}
 	if _, e = finite("NaN", 0, math.MaxFloat64); e == nil {

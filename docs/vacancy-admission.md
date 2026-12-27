@@ -1,49 +1,48 @@
-# Automatic vacancy source validation
+# Vacancy likelihood
 
-## Database setup
+Vacancy likelihood ranks parcels for research. It does not establish occupancy, legal use, or the absence of a building.
 
-Use the full [fresh-database baseline](database-migrations.md). Vacancy evidence, validation, and revision triggers are in domain migrations 11–13. The final schema uses MultiPolygon footprints and parser-bound admission. It includes automatic policies, validation results, reported appraisal-year selection, and revision lock ordering.
+## Calculate likelihood
 
-The baseline is for new empty databases only. It does not upgrade the former 80-file chain. Never edit Goose history or discard an existing database to apply it. Every baseline downgrade is blocked. Existing source captures and saved verification records remain separate from fresh setup.
+Apply the [database migrations](database-migrations.md) through version 17. Set `DATABASE_URL` for the migrated database. After the source imports, run this command:
 
-The footprint parser rejects invalid, nonnumeric, touching, crossing, ambiguous, unsupported-CRS, and empty rings. These shapes keep assessments unknown rather than implying absence. A geometry-only scan does not establish county coverage.
+```sh
+./landman run union.gis.vacancy_assessments
+```
 
-## Current assessed-value capture protocol
+This job uses stored data. It does not contact the county. The aggregate import does not run this job. Run it again after a source changes. No external policy file, approval record, or manual database change is necessary.
 
-New live captures download bounded ID ranges as the capture proceeds. They do not calculate a complete countywide count tree before downloading rows. A response that cannot establish a complete range causes a bounded split or repeat. Partial split responses remain in retained evidence, but their rows do not enter the published observation. Repeated IDs and repeated rows remain valid source evidence. The walk covers the nonnegative ID domain. It checks for missing or negative IDs before and after the walk because statistics counts can omit NULL IDs. Initial ID bounds do not silently exclude later additions.
+## Interpret the result
 
-Whole-source counts and bounds are recorded diagnostics. A change during capture produces a warning rather than a source-job failure. Complete retained responses can support an observation collected over a time interval. They do not prove that every row existed at one instant. Source-change evidence remains separate from parser integrity. Uncertain capture evidence cannot authorize an absence-based vacancy conclusion.
+Each category gives at most one signal. A signal supports vacancy, opposes vacancy, or is unused. A missing value is not zero.
 
-Live capture and offline replay use the same versioned request sequence. Historical captures retain their original offline parsers and rejection rules. The page, row, receipt, response-byte, aggregate-byte, and deadline limits remain. Invalid HTTP responses, malformed records, unresolved incomplete ranges, and exhausted limits remain errors. No partial source generation replaces an accepted generation. The advertised 20,000-row page size remains unverified and is not enabled by this change.
+| Category | Supports vacancy | Opposes vacancy | Examples of unused evidence |
+| --- | --- | --- | --- |
+| Parcel | Year built and square footage are both zero | Either value is positive | Incomplete zero values or an ambiguous parcel record |
+| Appraisal | The reported building value is zero | The reported building value is positive | No matching appraisal, missing value, or conflicting amounts |
+| Mapped structures | No mapped footprint overlaps the parcel in usable data | A current footprint overlaps the parcel | Missing layer, uncertain status, or ambiguous geometry |
 
-The schema stores `temporal_uncertain` on source generations and admits the `assessment-range-walk-v3` parser contract. A complete walk retains its parser integrity proof even when the source changes. An uncertain generation cannot pass automatic validation or direct SQL admission. Existing validation also stops qualifying as current if that generation becomes uncertain. Stored captures and assessments remain evidence; a baseline downgrade is blocked.
+A footprint is the mapped outline of a structure. A shared edge is not an overlap. The spatial check requires a shared area. A missing footprint layer does not qualify a parcel for the **No mapped structures** filter.
 
-## Automatic validation
+| Signals for vacancy | Signals against vacancy | Likelihood |
+| --- | --- | --- |
+| 2 or 3 | 0 | High |
+| 1 | 0 or 1 | Medium |
+| 2 | 1 | Medium |
+| 0 | 1, 2, or 3 | Low |
+| 1 | 2 | Low |
+| 0 | 0 | Unknown |
 
-Source policies and validation results control automatic publication. Previous manual approvals do not qualify a capture for automatic publication. Baseline downgrade is blocked because older readers cannot enforce validation refusals.
+For example, a parcel with zero year built, zero square footage, and zero assessed building value has two supporting signals. If the footprint layer is unavailable, the likelihood is High. If a current footprint overlaps that parcel, the likelihood is Medium. The parcel details show the evidence used for the result.
 
-The `union.gis.vacancy_assessments` job validates both stored sources before it calculates tiers. It does not contact the county. The job has no schedule. The aggregate import does not run it. No person needs to approve a capture or edit a database row.
+## Union County source checks
 
-### Policy input
+The parcel fields are `YEARBLT` and `SQFT`. The appraisal signal uses the newest usable `AV` year in the current capture. It excludes `PY` rows and does not use an older year for an individual parcel. Identical reported amounts count once. Land value and unpaid taxes do not contribute. The reported year is not necessarily the official effective year.
 
-Set `VACANCY_SOURCE_POLICY_PATH` to a trusted JSON file in the deployment. A policy defines source facts that the captured rows cannot establish. Use one version across captures that share those facts. The file contains an array with one object per source. See the [synthetic test file](../internal/vacancy/testdata/source_policy.json) for the format only. Its URLs, dates and classifications are not county evidence.
+The structures and appraisal checks are independent. Inspect `vacancy_validation_result` for the source, capture, generation, decision, and reason. A rejected source cannot supply a signal. A capture that is not current cannot replace the current observation. A change to a source or parcel can invalidate a result before the next calculation.
 
-| Fields | Meaning |
-| --- | --- |
-| `source`, `version`, `source_url` | Source identifier, positive version number and exact HTTPS query endpoint without query parameters. |
-| `source_as_of`, `valid_from`, `valid_until` | Source date in YYYY-MM-DD format and the validity interval in RFC 3339 format. The start is inclusive. The end is exclusive. |
-| `coverage_evidence`, `terms_evidence`, `snapshot_evidence` | Source definitions for county coverage, permitted use and snapshot consistency. Each field has a corresponding HTTPS reference, for example `coverage_reference`. |
-| `union_structures_171` | Supply `status_evidence`, `current_statuses` and `other_statuses`. The two lists must not overlap. Unmapped status values prevent publication. |
-| `union_assessed_value_0` | Do not supply an appraisal year. The job uses the newest usable year reported by `AV` rows in the current capture. It ignores `PY` rows and does not fall back to an older year for an individual parcel. Existing policy files may retain `effective_av_year`, but it does not select a year. |
+The assessed-value importer walks bounded identifier ranges. It retains incomplete responses for diagnosis but excludes their rows from publication. It checks for missing or negative identifiers before and after capture. Changes to counts or bounds are warnings. A complete walk does not establish that every row existed at the same instant. A generation with `temporal_uncertain` cannot supply appraisal evidence.
 
-The job reads the file. It does not retrieve or verify the contents of reference URLs. Protect the file as trusted configuration. A policy change requires a higher version for the affected source. Do not create a new policy for each import.
+Live capture and offline replay use the same versioned request sequence. Historical captures retain their original parsers and rejection rules. The existing page, row, receipt, byte, and time limits apply. Invalid responses, unresolved incomplete ranges, and exceeded limits stop publication of that source.
 
-No production policy is included. The reported appraisal year is a screening input, not proof of an official effective year or of vacancy. A reported zero can support a strong candidate only when the other required evidence agrees. Missing or conflicting values are unknown. Counts alone do not prove geographic coverage. Do not substitute the retrieval date for the source date.
-
-### Results
-
-The job commits the policy versions before it checks the captures. It stores each result separately. One source failure does not erase the other result. New live captures start with `pending_validation`. A replay that creates a generation without making it current gets `non_current_capture`. It cannot replace the live capture. If a newer capture replaces an unchecked capture, the database records `superseded_before_validation`. The job publishes tiers only when both current captures pass. A newer policy or an expired interval hides earlier tiers. A refusal for a previously accepted capture also hides its tiers. If a corrected replay changes an accepted normalized hash, the job requires a fresh capture. An unchanged repeat does not need new approval.
-
-The job reports file and policy errors before it checks individual captures. For capture checks, inspect `vacancy_validation_result` for the source, capture, generation, policy and reason. The job checks the current normalized data and retained capture evidence. If the required checks fail, the job cannot publish new tiers. Correct the failed input and repeat the job. Do not insert approval rows.
-
-List, map and detail reads require current parcel and source evidence. An unmatched parcel version gives `unknown`. Valid single and multiple rings use positive-area overlap in the stored Web Mercator coordinate system. Code 102100 is an alias of 3857. Invalid or ambiguous footprints cannot prove absence. Identical selected-year appraisal values count once. Missing or competing values give `unknown`.
+The geometry check accepts Web Mercator identifiers 102100 and 3857. It preserves multiple polygons and holes. An invalid outline is not evidence of absence. Source counts alone do not establish geographic coverage. The retrieval time is not the source date. Local tests do not establish countywide release readiness.

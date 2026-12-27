@@ -3,6 +3,33 @@ import { test, expect } from './fixtures';
 const first = 'a0000000-0000-4000-8000-000000000001';
 const second = 'a0000000-0000-4000-8000-000000000002';
 const origin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`;
+const vacancyEvidence = {
+  available: true, tier: 'medium', reason: 'supporting_and_opposing_categories',
+  dwelling_reported: false, footprint_count: 1, footprint_area_sqft: 450,
+  parcel_generation: 'fixture-parcel-generation',
+  structure_generation: 'a0000000-0000-4000-8000-000000000101', structure_source_as_of: '2026-08-04', structures_retrieved_at: '2026-08-05T10:20:00Z',
+  assessment_generation: null, assessment_source_as_of: null, assessment_retrieved_at: null,
+  facts: {
+    year_built: 0, sqft: 0, structure_type: null, structure_style: null, parcel_reports_structure: false,
+    building_value: null, reported_av_year: null,
+    overlapping_footprint: true, uncertain_footprint: false, source_shape_incomplete: false,
+    parcel_signal: 'supports', parcel_reason: 'zero_year_built_and_sqft',
+    assessment_signal: 'unused', assessment_reason: 'assessment_source_unavailable',
+    structure_signal: 'opposes', structure_reason: 'overlapping_footprint',
+  },
+};
+const missingVacancyEvidence = {
+  ...vacancyEvidence,
+  tier: 'unknown', reason: 'no_usable_building_evidence',
+  footprint_count: null, footprint_area_sqft: null,
+  structure_generation: null, structure_source_as_of: null, structures_retrieved_at: null,
+  facts: {
+    ...vacancyEvidence.facts, year_built: null, sqft: null, parcel_reports_structure: null,
+    overlapping_footprint: null, uncertain_footprint: null, source_shape_incomplete: null,
+    parcel_signal: 'unused', parcel_reason: 'parcel_building_fields_missing_or_ambiguous',
+    structure_signal: 'unused', structure_reason: 'structure_source_or_parcel_boundary_unavailable',
+  },
+};
 test('selected result keeps saved evidence when map layers change', async ({ page }, testInfo) => {
  await page.emulateMedia({ reducedMotion: 'reduce' });
  await page.route('**/*', route => {
@@ -11,26 +38,26 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
   return route.continue();
  });
  await page.route('**/api/me', route => route.fulfill({ json: { id: first, email: 'fixture@example.test', name: 'Fixture' } }));
- await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['mapped_acres', 'entity_indicator', 'vacancy_tier', 'dwelling_reported', 'footprint_count', 'footprint_area_sqft', 'building_value', 'soil_septic', 'delinquent_total', 'zoning_district', 'road_distance', 'flood_unknown'] } }));
+ await page.route('**/api/me/parcel-detail-fields', route => route.fulfill({ json: { fields: ['mapped_acres', 'entity_indicator', 'vacancy_tier', 'vacancy_reason', 'dwelling_reported', 'footprint_count', 'footprint_area_sqft', 'building_value', 'soil_septic', 'delinquent_total', 'zoning_district', 'road_distance', 'flood_unknown'] } }));
  const requested: string[] = [];
  const externalRequests: string[] = [];
  page.on('request', request => { if (['property.spatialest.com', 'unionnc.devnetwedge.com', 'earth.google.com'].includes(new URL(request.url()).hostname)) externalRequests.push(request.url()); });
  await page.route('**/api/v1/**', route => {
   const url = new URL(route.request().url()); requested.push(url.pathname);
-  if (url.pathname === '/api/v1/parcels') return route.fulfill({ json: { items: [{ id: first, parcel_number: '00123450', address: 'Fixture Way' }, { id: second, parcel_number: 'SECOND', address: null }], count: 2, source_stamp: 'fixture' } });
+  if (url.pathname === '/api/v1/parcels') return route.fulfill({ json: { items: [{ id: first, parcel_number: '00123450', address: 'Fixture Way', vacancy_tier: 'medium' }, { id: second, parcel_number: 'SECOND', address: null, vacancy_tier: 'unknown' }], count: 2, source_stamp: 'fixture' } });
   if (url.pathname === '/api/v1/parcels/map') {
    const [west, south, east, north] = (url.searchParams.get('bbox') ?? '').split(',').map(Number);
    const atFirst = Number(url.searchParams.get('zoom')) >= 16 && west < -80.7 && east > -80.7 && south < 34.89 && north > 34.89;
    const ring = [[-80.701, 34.889], [-80.699, 34.889], [-80.699, 34.891], [-80.701, 34.891], [-80.701, 34.889]];
-   return route.fulfill({ json: { features: atFirst ? [{ id: first, geometry: { type: 'Polygon', coordinates: [ring] }, match: true }] : [], match_count: 2, source_stamp: 'fixture' } });
+   return route.fulfill({ json: { features: atFirst ? [{ id: first, vacancy_tier: 'medium', geometry: { type: 'Polygon', coordinates: [ring] }, match: true }] : [], match_count: 2, source_stamp: 'fixture' } });
   }
   if (url.pathname.endsWith('/soil')) return route.fulfill({ json: { available: false, reason: 'no published assessment' } });
   if (url.pathname.endsWith('/tax')) return route.fulfill({ json: { bills: [], delinquent_balances: [], reported_delinquent_total: null, pipeline: [], foreclosure_cases: [], note: 'Missing evidence is not a verified zero or a payoff quote' } });
-  if (url.pathname.endsWith('/vacancy')) return route.fulfill({ json: { available: true, dwelling_reported: false, footprint_count: 1, footprint_area_sqft: 450, tier: 'review', facts: { building_value: 12500, reported_av_year: 2026 } } });
+  if (url.pathname.endsWith('/vacancy')) return route.fulfill({ json: url.pathname.includes(first) ? vacancyEvidence : missingVacancyEvidence });
   if (url.pathname.endsWith('/zoning')) return route.fulfill({ json: { available: false, freshness: { stale: true, reasons: ['source_unavailable'], source_fetched_at: null, refresh_failed_at: null } } });
   if (url.pathname.endsWith('/roads')) return route.fulfill({ status: 503, body: 'Unavailable' });
   if (url.pathname.endsWith('/flood')) return route.fulfill({ json: { status: 'no_release', release: null, parcel_number: 'FIRST' } });
-  if (url.pathname.match(/\/parcels\/[a-f0-9-]+$/)) return route.fulfill({ json: { location: url.pathname.endsWith(first) ? { type: 'Point', coordinates: [-80.7, 34.89] } : null, parcel: { parcel_number: url.pathname.endsWith(first) ? '00123450' : null, address: 'Fixture Way', mapped_acres: '2.50', vacancy_tier: 'unknown', updated_at: '2026-01-01' }, source: 'union_county_gis', source_parcel_id: 'fixture-id', owner_labels: url.pathname.endsWith(first) ? { entity_name_indicator: 'matched', matched_suffix: 'LLC' } : null, sales: [] } });
+  if (url.pathname.match(/\/parcels\/[a-f0-9-]+$/)) return route.fulfill({ json: { location: url.pathname.endsWith(first) ? { type: 'Point', coordinates: [-80.7, 34.89] } : null, parcel: { parcel_number: url.pathname.endsWith(first) ? '00123450' : null, address: 'Fixture Way', mapped_acres: '2.50', vacancy_tier: url.pathname.endsWith(first) ? 'medium' : 'unknown', updated_at: '2026-01-01' }, source: 'union_county_gis', source_parcel_id: 'fixture-id', owner_labels: url.pathname.endsWith(first) ? { entity_name_indicator: 'matched', matched_suffix: 'LLC' } : null, sales: [] } });
   if (url.pathname === '/api/v1/qualification/map') return route.fulfill({ json: { type: 'FeatureCollection', features: [], generation: null } });
   if (url.pathname === '/api/v1/flood/map') return route.fulfill({ json: { type: 'FeatureCollection', features: [], release: null } });
   return route.abort();
@@ -47,7 +74,11 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
   const [west, south, east, north] = (url.searchParams.get('bbox') ?? '').split(',').map(Number);
   return west < -80.7 && east > -80.7 && south < 34.89 && north > 34.89 && url.searchParams.get('flood_category') === 'sfha';
  });
- await page.getByRole('button', { name: /00123450 · Fixture Way/ }).click();
+ const firstResult = page.getByRole('button', { name: /00123450 · Fixture Way/ });
+ await expect(firstResult).toHaveAccessibleDescription('Vacancy likelihood: Medium');
+ await expect(page.getByRole('button', { name: 'SECOND' })).toHaveAccessibleDescription('Vacancy likelihood: Unknown');
+ await page.getByRole('list', { name: 'Matching parcels', exact: true }).screenshot({ path: testInfo.outputPath('vacancy-results.png') });
+ await firstResult.click();
  await moved;
  const panel = page.getByRole('region', { name: 'Parcel evidence' });
  await expect(panel).toContainText('00123450 · Site address: Fixture Way');
@@ -65,14 +96,33 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
  await expect(tax).toContainText('Absent years in this source do not prove taxes are paid.');
  await expect(tax).not.toContainText('Fetched Date not recorded');
  await expect(panel.getByRole('link', { name: 'Satellite view' })).toHaveCount(0);
- const screening = panel.getByRole('heading', { name: 'Vacancy screening' }).locator('..');
+ const screening = panel.getByRole('region', { name: 'Vacancy screening' });
+ await expect(screening).toContainText('Vacancy likelihoodMedium');
+ await expect(screening).toContainText('Source signals disagree.');
  await expect(screening).toContainText('No reported dwelling');
  await expect(screening).toContainText('450 sq ft');
- await expect(screening).toContainText('$12,500.00');
+ await expect(screening).toContainText('Assessed building valueUnknown');
  await expect(screening).toContainText('Mapped footprints1');
+ await screening.screenshot({ path: testInfo.outputPath('vacancy-medium-summary.png') });
  await screening.getByText('Contributing vacancy evidence').click();
- await expect(screening).toContainText('reported av year: 2026');
- await screening.screenshot({ path: testInfo.outputPath('dwelling-evidence.png') });
+ const parcelVote = screening.getByRole('listitem').filter({ hasText: 'Parcel building record' });
+ await expect(parcelVote).toContainText('Supports vacancy');
+ await expect(parcelVote).toContainText('The parcel record reports zero for both year built and floor area.');
+ await expect(parcelVote).toContainText('Year built (YEARBLT)0');
+ await expect(parcelVote).toContainText('Building square feet (SQFT)0');
+ const assessmentVote = screening.getByRole('listitem').filter({ hasText: 'Assessed building value' });
+ await expect(assessmentVote).toContainText('Not used');
+ await expect(assessmentVote).toContainText('No usable appraisal source is available.');
+ await expect(assessmentVote).toContainText('Source as ofDate not recorded');
+ await expect(assessmentVote).toContainText('Reported AV yearNot recorded');
+ const structureVote = screening.getByRole('listitem').filter({ hasText: 'Mapped structures' });
+ await expect(structureVote).toContainText('Opposes vacancy');
+ await expect(structureVote).toContainText('Overlapping footprintYes');
+ await expect(structureVote).toContainText('Source as of2026-08-04');
+ await expect(structureVote).toContainText('Mapped footprints1');
+ await parcelVote.screenshot({ path: testInfo.outputPath('vacancy-parcel-supports.png') });
+ await assessmentVote.screenshot({ path: testInfo.outputPath('vacancy-assessment-unused.png') });
+ await structureVote.screenshot({ path: testInfo.outputPath('vacancy-structure-opposes.png') });
  const evidenceRequests = requested.filter(path => path.startsWith('/api/v1/parcels/') && path.includes(first)).length;
  await panel.getByRole('tab', { name: 'Research' }).focus();
  await page.keyboard.press('Enter');
@@ -146,6 +196,16 @@ test('selected result keeps saved evidence when map layers change', async ({ pag
  await page.screenshot({ path: testInfo.outputPath('research-missing.png'), fullPage: true });
  await panel.getByRole('tab', { name: 'Evidence', exact: true }).click();
  await expect(panel.getByRole('status').filter({ hasText: 'Parcel location is unavailable.' })).toBeVisible();
+ await expect(screening).toContainText('Vacancy likelihoodUnknown');
+ await expect(screening).not.toContainText('Source signals disagree.');
+ await screening.screenshot({ path: testInfo.outputPath('vacancy-unknown-summary.png') });
+ await screening.getByText('Contributing vacancy evidence').click();
+ await expect(screening.getByRole('heading', { name: /Not used/ })).toHaveCount(3);
+ await expect(parcelVote).toContainText('Year built (YEARBLT)Not recorded');
+ await expect(structureVote).toContainText('The structure map or parcel boundary is unavailable.');
+ await expect(structureVote).toContainText('Overlapping footprintNot recorded');
+ await expect(structureVote).toContainText('Source generationNot recorded');
+ await structureVote.screenshot({ path: testInfo.outputPath('vacancy-structure-missing.png') });
 
  await page.route(`**/api/v1/parcels/${second}`, route => route.abort());
  await page.goto(`/?parcel=${second}&tab=research`);

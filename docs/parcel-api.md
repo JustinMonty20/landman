@@ -15,7 +15,7 @@ The Go API serves stored Union County evidence under `/api/v1`. Send a valid sam
 | `/api/v1/parcels/{id}/soil` | Published soil assessment and its freshness, or `available: false` if no assessment exists. |
 | `/api/v1/sources` | Parcel update time, active tax file identities, soil generations, latest job outcomes, and last clean imports. Artifact paths and raw errors stay private. |
 
-Discovery accepts `min_acres`, `max_acres`, `vacancy_tier`, and `delinquent`. Acreage uses `parcels.mapped_acres`. Vacancy tiers are screening evidence. `delinquent=false` means no positive active balance row, not proof of no debt. List requests also accept `bbox`, `page_size` from 1 to 100, and `cursor`. Map requests require ordered WGS84 `bbox` within Web Mercator latitude limits and integer `zoom` from 0 to 22. Unknown or duplicate parameters return 400. Bounds apply to full geometry before display simplification.
+Discovery accepts `min_acres`, `max_acres`, `vacancy_tier`, and `delinquent`. Acreage uses `parcels.mapped_acres`. Use `high`, `medium`, `low`, or `unknown` for `vacancy_tier`. These values indicate [vacancy likelihood](vacancy-admission.md), not verified vacancy. `delinquent=false` means no positive active balance row, not proof of no debt. List requests also accept `bbox`, `page_size` from 1 to 100, and `cursor`. Map requests require ordered WGS84 `bbox` within Web Mercator latitude limits and integer `zoom` from 0 to 22. Unknown or duplicate parameters return 400. Bounds apply to full geometry before display simplification.
 
 Use the following boolean filters separately or together. They do not change the vacancy tier.
 

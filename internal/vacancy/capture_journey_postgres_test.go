@@ -54,7 +54,7 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 			`DELETE FROM parcel_evidence_current WHERE source_parcel_id='capture-test'`,
 			`DELETE FROM parcels WHERE source_parcel_id='capture-test'`,
 			`DELETE FROM parcel_evidence_observations WHERE artifact_id='capture-test-parcel'`,
-			`TRUNCATE vacancy_source_policy CASCADE`,
+			`DELETE FROM vacancy_validation_result WHERE source_name IN ('union_structures_171','union_assessed_value_0')`,
 		} {
 			if _, err := pool.Exec(ctx, sql); err != nil {
 				t.Errorf("cleanup %s: %v", sql, err)
@@ -139,17 +139,6 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	defer server.Close()
-	policy, err := os.ReadFile("testdata/source_policy.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyText := strings.ReplaceAll(string(policy), "https://example.test/171/query", server.URL+"/server/rest/services/OperationalLayers/MapServer/171/query")
-	policyText = strings.ReplaceAll(policyText, "https://example.test/0/query", server.URL+"/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query")
-	policyPath := filepath.Join(t.TempDir(), "policy.json")
-	if err = os.WriteFile(policyPath, []byte(policyText), 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("VACANCY_SOURCE_POLICY_PATH", policyPath)
 	dir := filepath.Join(t.TempDir(), "private")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -210,13 +199,13 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 		}
 		sourceURL = strings.Split(retained.Receipts[0].Request, "?")[0]
 		validation := `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,status_evidence,current_statuses,selected_reported_av_year)
- VALUES($1::uuid,$2::uuid,$3,$4,$5,'fixture terms reviewed','fixture coverage reviewed','fixture count reviewed','fixture snapshot reviewed',current_date,$6,$7,$8)`
+ VALUES($1::uuid,$2::uuid,$3,$4,$5,'fixture only: terms unknown','fixture only: coverage unknown','fixture only: one row','fixture only: source date unknown',current_date,$6,$7,$8)`
 		var status any
 		var statuses any = []string{}
 		var year any
 		sourceName := "union_structures_171"
 		if item.layer == union.StructuresLayer {
-			status = "existing status reviewed"
+			status = "fixture only: existing status"
 			statuses = []string{"existing"}
 		} else {
 			sourceName = "union_assessed_value_0"
@@ -270,13 +259,20 @@ func TestCapturedReceiptsAdmissionPublicationAndAPI(t *testing.T) {
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	var wrongEndpointRefusals int
+	if err = pool.QueryRow(ctx, `SELECT count(*) FROM vacancy_validation_result r
+ JOIN vacancy_latest_observations h ON h.capture_id=r.capture_id
+ WHERE NOT r.accepted AND r.policy_version=2 AND r.reason='invalid capture manifest or incomplete HTTP receipts'`).Scan(&wrongEndpointRefusals); err != nil || wrongEndpointRefusals != 2 {
+		t.Fatalf("loopback captures were not excluded as non-County endpoints: refusals=%d: %v", wrongEndpointRefusals, err)
+	}
 	var id string
 	if err = pool.QueryRow(ctx, `SELECT id::text FROM parcels WHERE source_parcel_id='capture-test'`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
 	parcelapi.New(pool).ServeHTTP(recorder, httptest.NewRequest("GET", fmt.Sprintf("/api/v1/parcels/%s/vacancy", id), nil))
-	if recorder.Code != 200 || !strings.Contains(recorder.Body.String(), `"tier":"strong_candidate"`) {
+	if recorder.Code != 200 || !strings.Contains(recorder.Body.String(), `"tier":"medium"`) ||
+		!strings.Contains(recorder.Body.String(), `"structure_generation":null`) || !strings.Contains(recorder.Body.String(), `"assessment_generation":null`) {
 		t.Fatalf("published API %d %s", recorder.Code, recorder.Body.String())
 	}
 }

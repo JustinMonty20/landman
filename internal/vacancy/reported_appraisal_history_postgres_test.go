@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,7 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const legacyAssessmentManifest = `{"source":"union_assessed_value_0","kind":"full_scan","count":1,"receipts":[{"http_status":200,"response_complete":true,"request":"https://example.test/0/query?f=json&returnCountOnly=true&where=1%3D1","revision":"assessment-count-first-v1"},{"http_status":200,"response_complete":true,"request":"https://example.test/0/query?f=json&returnCountOnly=true&where=OBJECTID+%3E%3D+0+AND+OBJECTID+%3C%3D+9223372036854775807","revision":"assessment-count-first-v1"},{"http_status":200,"response_complete":true,"request":"https://example.test/0/query?f=json&outFields=%2A&resultRecordCount=2000&returnGeometry=false&where=OBJECTID+%3E%3D+0+AND+OBJECTID+%3C%3D+9223372036854775807","revision":"assessment-count-first-v1"},{"http_status":200,"response_complete":true,"request":"https://example.test/0/query?f=json&returnCountOnly=true&where=OBJECTID+%3E%3D+0+AND+OBJECTID+%3C%3D+9223372036854775807","revision":"assessment-count-first-v1"},{"http_status":200,"response_complete":true,"request":"https://example.test/0/query?f=json&returnCountOnly=true&where=1%3D1","revision":"assessment-count-first-v1"}]}`
+const legacyAssessmentManifest = `{"source":"union_assessed_value_0","kind":"full_scan","count":1,"receipts":[{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query?f=json&returnCountOnly=true&where=1%3D1","revision":"assessment-count-first-v1"},{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query?f=json&returnCountOnly=true&where=OBJECTID+%3E%3D+0+AND+OBJECTID+%3C%3D+9223372036854775807","revision":"assessment-count-first-v1"},{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query?f=json&outFields=%2A&resultRecordCount=2000&returnGeometry=false&where=OBJECTID+%3E%3D+0+AND+OBJECTID+%3C%3D+9223372036854775807","revision":"assessment-count-first-v1"},{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query?f=json&returnCountOnly=true&where=OBJECTID+%3E%3D+0+AND+OBJECTID+%3C%3D+9223372036854775807","revision":"assessment-count-first-v1"},{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query?f=json&returnCountOnly=true&where=1%3D1","revision":"assessment-count-first-v1"}]}`
 
 func TestReportedAppraisalHistoryAndInvalidation(t *testing.T) {
 	dsn := os.Getenv("API_TEST_DATABASE_URL")
@@ -60,7 +59,7 @@ func TestReportedAppraisalHistoryAndInvalidation(t *testing.T) {
 func seedReportedAVHistory(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
 	if _, err := pool.Exec(ctx, `INSERT INTO vacancy_source_policy(source_name,version,source_url,source_as_of,valid_from,valid_until,coverage_evidence,coverage_reference,terms_evidence,terms_reference,snapshot_evidence,snapshot_reference,effective_av_year)
-VALUES('union_assessed_value_0',1,'https://example.test/0/query',current_date,date_trunc('day',now()),date_trunc('day',now())+interval '2 days','legacy county coverage','https://example.test/coverage','legacy terms','https://example.test/terms','legacy snapshot','https://example.test/snapshot',extract(year from current_date)::integer)`); err != nil {
+VALUES('union_assessed_value_0',1,'https://atlas.unioncountync.gov/server/rest/services/Property_Tax_Live/Assessed_Value/MapServer/0/query',current_date,date_trunc('day',now()),date_trunc('day',now())+interval '2 days','legacy county coverage','https://example.test/coverage','legacy terms','https://example.test/terms','legacy snapshot','https://example.test/snapshot',extract(year from current_date)::integer)`); err != nil {
 		t.Fatal(err)
 	}
 	for ordinal := 1; ordinal <= 3; ordinal++ {
@@ -76,9 +75,9 @@ VALUES('union_assessed_value_0',1,'https://example.test/0/query',current_date,da
 	if _, err := pool.Exec(ctx, `INSERT INTO parcels(county_id,county_code,source_name,source_parcel_id,parcel_number,shape)
 VALUES('union','179','union_county_gis','reported-av-history','reported-av-history',ST_MakeEnvelope(0,0,1,1,3857));
 INSERT INTO vacancy_assessments(parcel_id,tier,rule_version,parcel_generation,structure_generation,assessment_generation,facts,reason)
-SELECT p.id,'review',1,'retained-history',v.generation_id,v.generation_id,
+SELECT p.id,'unknown',1,'retained-history',v.generation_id,v.generation_id,
 jsonb_build_object('reported_av_year',v.selected_reported_av_year,'building_value',0),'legacy published tier'
-FROM parcels p CROSS JOIN vacancy_current_validation v
+FROM parcels p CROSS JOIN vacancy_live_validation v
 JOIN vacancy_latest_observations h ON h.source_name=v.source_name AND h.capture_id=v.capture_id
 WHERE p.source_parcel_id='reported-av-history' AND v.source_name='union_assessed_value_0'`); err != nil {
 		t.Fatal(err)
@@ -91,7 +90,7 @@ func createLegacyAssessmentGeneration(t *testing.T, ctx context.Context, pool *p
 	hash := strings.Repeat(fmt.Sprintf("%x", ordinal), 64)
 	var captureID, generationID string
 	if err := pool.QueryRow(ctx, `INSERT INTO ingest_captures(source_name,observed_at,manifest,manifest_sha256,storage_mode,published_at)
-VALUES('union_assessed_value_0',now()-($2::integer*interval '1 minute'),convert_to($1,'UTF8'),digest(convert_to($1,'UTF8'),'sha256'),'local',now()) RETURNING id::text`, legacyAssessmentManifest, 4-ordinal).Scan(&captureID); err != nil {
+VALUES('union_assessed_value_0',now()-($2::integer*interval '1 minute'),convert_to($1,'UTF8'),digest(convert_to($1,'UTF8'),'sha256'),'local',now()) RETURNING id::text`, legacyAssessmentManifest, max(4-ordinal, 0)).Scan(&captureID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO vacancy_live_generations(source_name,capture_id,retrieved_at,observed_count,validation_note,normalized_sha256,normalizer_version,parser_admission_verified,parser_manifest_sha256)
@@ -275,6 +274,24 @@ VALUES($1::uuid,2,'insert-change','reported-av-history',extract(year from curren
 	}
 	checkTruncateInvalidation(t, ctx, pool, year)
 	t.Log("baseline preserved retained admissions, skipped derived deletes for unadmitted inserts, and invalidated admitted INSERT/UPDATE/DELETE/TRUNCATE changes")
+	legacyHead := createLegacyAssessmentGeneration(t, ctx, pool, 7, true, true)
+	var eligible bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation WHERE generation_id=$1::uuid)`, legacyHead).Scan(&eligible); err != nil || eligible {
+		t.Fatalf("legacy policy admission served as automatic validation: eligible=%t: %v", eligible, err)
+	}
+	if err := validateSources(ctx, pool); err != nil {
+		t.Fatalf("replace legacy admission: %v", err)
+	}
+	var historical, current int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE accepted AND policy_id IS NOT NULL),
+ count(*) FILTER (WHERE accepted AND policy_id IS NULL AND policy_version=2)
+ FROM vacancy_validation_result WHERE generation_id=$1::uuid`, legacyHead).Scan(&historical, &current); err != nil || historical != 1 || current != 1 {
+		t.Fatalf("legacy evidence lost or not replaced: historical=%d current=%d: %v", historical, current, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vacancy_current_validation
+ WHERE generation_id=$1::uuid AND machine_policy_id IS NULL AND source_as_of IS NULL)`, legacyHead).Scan(&eligible); err != nil || !eligible {
+		t.Fatalf("replaced legacy admission not current: %t: %v", eligible, err)
+	}
 	checkReportedAVPublication(t, ctx, pool)
 }
 
@@ -298,15 +315,6 @@ func checkReportedAVPublication(t *testing.T, ctx context.Context, pool *pgxpool
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	policy, err := os.ReadFile("testdata/source_policy.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyPath := filepath.Join(t.TempDir(), "source_policy.json")
-	if err = os.WriteFile(policyPath, []byte(strings.ReplaceAll(string(policy), `"version": 1`, `"version": 2`)), 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("VACANCY_SOURCE_POLICY_PATH", policyPath)
 	if err = Publish(ctx, pool); err != nil {
 		t.Fatalf("publish from baseline: %v", err)
 	}
@@ -357,21 +365,21 @@ ON CONFLICT(source_name) DO UPDATE SET capture_id=EXCLUDED.capture_id,observed_a
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,source_as_of,selected_reported_av_year,machine_policy_id)
-SELECT g.id,g.capture_id,g.source_name,g.normalized_sha256,p.source_url,'legacy terms','legacy county coverage','legacy count','legacy snapshot',p.source_as_of,$2,p.id
+SELECT g.id,g.capture_id,g.source_name,g.normalized_sha256,p.source_url,'legacy terms','legacy county coverage','legacy count','legacy snapshot',NULL,$2,NULL
 FROM vacancy_live_generations g CROSS JOIN vacancy_source_policy p
 WHERE g.id=$1::uuid AND p.source_name=g.source_name AND p.version=1`, assessGenID, year); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,policy_id,policy_version,accepted,reason,proof)
-SELECT v.source_name,v.generation_id,v.capture_id,v.normalized_sha256,p.id,p.version,true,'truncate_fixture',jsonb_build_object('selected_reported_av_year',$2::integer)
-FROM vacancy_live_validation v JOIN vacancy_source_policy p ON p.id=v.machine_policy_id WHERE v.generation_id=$1::uuid`, assessGenID, year); err != nil {
+SELECT v.source_name,v.generation_id,v.capture_id,v.normalized_sha256,NULL,2,true,'truncate_fixture',jsonb_build_object('selected_reported_av_year',$2::integer)
+FROM vacancy_live_validation v WHERE v.generation_id=$1::uuid`, assessGenID, year); err != nil {
 		t.Fatal(err)
 	}
 
 	// Admit a structure generation and attach a derived vacancy_assessments row referencing both.
-	const structManifest = `{"source":"union_structures_171","kind":"full_scan","count":1,"receipts":[{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&returnCountOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&returnIdsOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&resultOffset=0&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&returnIdsOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://example.test/171/query?f=json&returnCountOnly=true&where=1%3D1"}]}`
+	const structManifest = `{"source":"union_structures_171","kind":"full_scan","count":1,"receipts":[{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/171/query?f=json&returnCountOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/171/query?f=json&returnIdsOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/171/query?f=json&resultOffset=0&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/171/query?f=json&returnIdsOnly=true&where=1%3D1"},{"http_status":200,"response_complete":true,"request":"https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/171/query?f=json&returnCountOnly=true&where=1%3D1"}]}`
 	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_source_policy(source_name,version,source_url,source_as_of,valid_from,valid_until,coverage_evidence,coverage_reference,terms_evidence,terms_reference,snapshot_evidence,snapshot_reference,status_evidence,current_statuses,other_statuses)
-VALUES('union_structures_171',1,'https://example.test/171/query',current_date,date_trunc('day',now()),date_trunc('day',now())+interval '2 days','legacy county coverage','https://example.test/coverage','legacy terms','https://example.test/terms','legacy snapshot','https://example.test/snapshot','active structures',ARRAY['ACTIVE'],ARRAY['DEMOLISHED'])`); err != nil {
+VALUES('union_structures_171',1,'https://atlas.unioncountync.gov/server/rest/services/OperationalLayers/MapServer/171/query',current_date,date_trunc('day',now()),date_trunc('day',now())+interval '2 days','legacy county coverage','https://example.test/coverage','legacy terms','https://example.test/terms','legacy snapshot','https://example.test/snapshot','active structures',ARRAY['ACTIVE'],ARRAY['DEMOLISHED'])`); err != nil {
 		t.Fatal(err)
 	}
 	var structCaptureID, structGenID string
@@ -394,18 +402,18 @@ ON CONFLICT(source_name) DO UPDATE SET capture_id=EXCLUDED.capture_id,observed_a
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_live_validation(generation_id,capture_id,source_name,normalized_sha256,source_url,terms_evidence,coverage_evidence,count_evidence,snapshot_evidence,status_evidence,source_as_of,current_statuses,machine_policy_id)
-SELECT g.id,g.capture_id,g.source_name,g.normalized_sha256,p.source_url,'legacy terms','legacy county coverage','legacy count','legacy snapshot',p.status_evidence,p.source_as_of,p.current_statuses,p.id
+SELECT g.id,g.capture_id,g.source_name,g.normalized_sha256,p.source_url,'legacy terms','legacy county coverage','legacy count','legacy snapshot',p.status_evidence,NULL,p.current_statuses,NULL
 FROM vacancy_live_generations g CROSS JOIN vacancy_source_policy p
 WHERE g.id=$1::uuid AND p.source_name=g.source_name AND p.version=1`, structGenID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_validation_result(source_name,generation_id,capture_id,normalized_sha256,policy_id,policy_version,accepted,reason,proof)
-SELECT v.source_name,v.generation_id,v.capture_id,v.normalized_sha256,p.id,p.version,true,'truncate_fixture','{}'::jsonb
-FROM vacancy_live_validation v JOIN vacancy_source_policy p ON p.id=v.machine_policy_id WHERE v.generation_id=$1::uuid`, structGenID); err != nil {
+SELECT v.source_name,v.generation_id,v.capture_id,v.normalized_sha256,NULL,2,true,'truncate_fixture','{}'::jsonb
+FROM vacancy_live_validation v WHERE v.generation_id=$1::uuid`, structGenID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO vacancy_assessments(parcel_id,tier,rule_version,parcel_generation,structure_generation,assessment_generation,facts,reason)
-SELECT id,'review',1,'truncate-history',$1::uuid,$2::uuid,'{}'::jsonb,'truncate check' FROM parcels WHERE source_parcel_id='reported-av-history'`, structGenID, assessGenID); err != nil {
+SELECT id,'unknown',1,'truncate-history',$1::uuid,$2::uuid,'{}'::jsonb,'truncate check' FROM parcels WHERE source_parcel_id='reported-av-history'`, structGenID, assessGenID); err != nil {
 		t.Fatal(err)
 	}
 

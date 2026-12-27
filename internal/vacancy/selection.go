@@ -1,5 +1,11 @@
 package vacancy
 
+import (
+	"math"
+
+	unionconnector "github.com/JustinMonty20/landman/internal/connector/union"
+)
+
 // ValueRow retains the appraisal category, year and numeric building value
 // separately from parcel GIS facts. Nil value is missing, not zero.
 type ValueRow struct {
@@ -18,10 +24,10 @@ func SelectBuildingValue(rows []ValueRow, reportedYear int) (*bool, bool) {
 	var selected *float64
 	seen := false
 	for _, row := range rows {
-		if row.Year != reportedYear || row.Category != "AV" {
+		if row.Year != reportedYear || row.Category != unionconnector.AssessmentCategoryAppraisal {
 			continue
 		}
-		if row.Building == nil || *row.Building < 0 {
+		if row.Building == nil || *row.Building < 0 || math.IsNaN(*row.Building) || math.IsInf(*row.Building, 0) {
 			return nil, true
 		}
 		if seen && *row.Building != *selected {

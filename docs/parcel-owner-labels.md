@@ -2,7 +2,7 @@
 
 The Union GIS parcel publisher writes name-based indicators and mailing-state labels in the same transaction as the parcel. The labels do not establish the owner's residence, identity, or corporate registration. `not_detected` does not mean that the owner is a person.
 
-**Database setup.** Apply all 16 migrations in the [fresh database baseline](database-migrations.md) to a new, empty database. `000006_parcel_owner_labels.sql` creates the owner labels, including the estate and heirs fields. The former migration numbers apply only to historical records. Do not use the baseline to upgrade an existing database.
+**Database setup.** Apply all migrations in the [fresh database baseline](database-migrations.md) to a new, empty database. `000006_parcel_owner_labels.sql` creates the owner labels, including the estate and heirs fields. The former migration numbers apply only to historical records. Do not use the baseline to upgrade an existing database.
 
 **Label maintenance.** An empty database needs no backfill. A backfill classifies stored Union GIS parcels without contacting the county. Get separate approval before you run this command on an operator database. Use only disposable PostGIS databases for verification:
 
