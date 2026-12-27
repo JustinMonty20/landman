@@ -23,6 +23,21 @@ const (
 	AssessedValueLayer VacancyLayer = "assessed_value"
 )
 
+// VacancySourceQueryURL identifies the official endpoint for a retained source.
+func VacancySourceQueryURL(source string) string {
+	switch source {
+	case "union_structures_171":
+		return unionGISServicesURL + "/OperationalLayers/MapServer/171/query"
+	case "union_assessed_value_0":
+		return unionGISServicesURL + "/Property_Tax_Live/Assessed_Value/MapServer/0/query"
+	default:
+		return ""
+	}
+}
+
+// StructureStatusExisting is the observed layer 171 status used as current footprint evidence.
+const StructureStatusExisting = "existing"
+
 // VacancyCaptureByteLimit bounds retained response bytes across one capture attempt.
 const VacancyCaptureByteLimit int64 = 256 << 20
 

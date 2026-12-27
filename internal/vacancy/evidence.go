@@ -13,15 +13,15 @@ import (
 	"time"
 )
 
-const RuleVersion = 1
+const RuleVersion = 2
 
 type Tier string
 
 const (
-	StrongCandidate Tier = "strong_candidate"
-	Review          Tier = "review"
-	Conflict        Tier = "conflict"
-	Unknown         Tier = "unknown"
+	High    Tier = "high"
+	Medium  Tier = "medium"
+	Low     Tier = "low"
+	Unknown Tier = "unknown"
 )
 
 // Manifest describes a bounded operator-supplied snapshot. Coverage is never
@@ -99,47 +99,4 @@ func ReadSnapshot(r io.Reader) (Snapshot, string, error) {
 	}
 	hash := sha256.Sum256(b)
 	return s, hex.EncodeToString(hash[:]), nil
-}
-
-// Facts contains independently determined identity, topology and source state.
-// Nil means missing evidence, never a negative observation.
-type Facts struct {
-	ParcelGeneration, StructureGeneration, AssessmentGeneration string `json:"-"`
-	ParcelCoverage                                              bool   `json:"parcel_coverage_verified"`
-	StructureCoverage                                           bool   `json:"structure_coverage_verified"`
-	AssessmentCoverage                                          bool   `json:"assessment_coverage_verified"`
-	IdentitySafe                                                bool   `json:"identity_safe"`
-	ParcelReportsStructure                                      *bool  `json:"parcel_reports_structure"`
-	OverlappingFootprint                                        *bool  `json:"overlapping_footprint"`
-	PositiveBuildingValue                                       *bool  `json:"positive_building_value"`
-	AssessmentAmbiguous                                         bool   `json:"assessment_ambiguous"`
-	FootprintConflict                                           bool   `json:"footprint_conflict"`
-}
-type Result struct {
-	Tier        Tier   `json:"tier"`
-	Reason      string `json:"reason"`
-	RuleVersion int    `json:"rule_version"`
-}
-
-// Derive does not turn zero value, an absent PIN, or a boundary touch into
-// proof that a building is absent.
-func Derive(f Facts) Result {
-	result := func(t Tier, why string) Result { return Result{t, why, RuleVersion} }
-	if f.ParcelGeneration == "" || f.StructureGeneration == "" || f.AssessmentGeneration == "" || !f.ParcelCoverage || !f.StructureCoverage || !f.AssessmentCoverage {
-		return result(Unknown, "source_generation_or_coverage_unverified")
-	}
-	if !f.IdentitySafe || f.AssessmentAmbiguous || f.FootprintConflict {
-		return result(Unknown, "identity_or_assessment_ambiguous")
-	}
-	if f.ParcelReportsStructure == nil || f.OverlappingFootprint == nil || f.PositiveBuildingValue == nil {
-		return result(Unknown, "necessary_evidence_missing")
-	}
-	footprint, parcel, value := *f.OverlappingFootprint, *f.ParcelReportsStructure, *f.PositiveBuildingValue
-	if footprint != parcel || footprint != value {
-		return result(Conflict, "independent_building_evidence_disagrees")
-	}
-	if !footprint && !parcel && !value {
-		return result(StrongCandidate, "no_reported_structure_or_positive_building_value_with_verified_coverage")
-	}
-	return result(Review, "building_evidence_requires_review")
 }

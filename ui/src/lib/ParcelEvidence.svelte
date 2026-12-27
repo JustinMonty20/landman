@@ -5,6 +5,7 @@ export type ParcelResearch =
  | { id: string; status: 'ready'; parcelNumber: string | null; coordinates: [number, number] | null };
 </script>
 <script lang="ts">
+import { vacancyLabel, vacancySignalLabels, type VacancyEvidence } from './vacancy';
 import { readMapData, type FloodDetail } from './flood';
 import type { DetailField } from './detailGroups';
 import { evidenceFeatureLimit, sameEvidence, type EvidenceSelection } from './evidenceHighlight';
@@ -12,7 +13,6 @@ let { id, fields, releaseId, highlighted, onevidence, onlocation, onresearch }: 
 type Section<T> = { status: 'loading' } | { status: 'unavailable' } | { status: 'ready'; data: T };
 type Facts = { location?: { coordinates: [number, number] } | null; parcel: { parcel_number: string | null; address: string | null; mapped_acres: string | null; updated_at: string }; source: string; owner_labels: null | { entity_name_indicator: string | null; matched_suffix?: string | null }; valuation?: { land: string | null; improvement: string | null; total: string | null; assessed: string | null }; sales: { date: string | null; amount: string | null; deed_book: string | null; deed_page: string | null }[] };
 type Tax = { bills: { year: number; total_taxes: string; fetched_at: string }[]; foreclosure_cases: { case_number: string | null; status: string | null; sale_on: string | null; fetched_at: string | null }[]; pipeline?: { case_number: string | null; status: string | null; sale_on: string | null; fetched_at: string | null }[]; delinquent_balances?: { year: number; balance_due: string; fetched_at: string }[]; reported_delinquent_total: string | null; note: string };
-type Vacancy = { dwelling_reported?: boolean; footprint_count?: number | null; footprint_area_sqft?: number | null; available: boolean; tier: string; reason: string; facts?: Record<string, unknown>; structure_source_as_of?: string; assessment_source_as_of?: string; structures_retrieved_at?: string; assessment_retrieved_at?: string };
 type Soil = { calculated_at?: string; available: boolean; reason?: string; total_acres: number | null; uses: { use: string; rated: { rating: string; area: { acres: number } }[]; unrated: { acres: number }; uncovered: { acres: number }; ambiguous: { acres: number }; next_step: string; map_units?: { map_unit_key: string; interpretation: { fetched_at?: string; revision?: { survey_saved_on?: string | null }; components?: { name: string; reason_name?: string; reason?: string }[] } }[] }[]; freshness: { stale: boolean; reasons: string[]; refresh_failed_at: string | null } };
 type Freshness = { stale: boolean; reasons: string[]; source_fetched_at: string | null; refresh_failed_at: string | null };
 type Zoning = { generation_id?: string; geometry_fingerprint?: string; available: boolean; unmapped_acres: number; zones: { layer_id?: number; source_id?: number; jurisdiction: string; district_code: string | null; description?: string | null; case_reference?: string | null; area: { acres: number } }[]; jurisdictions: { layer_id?: number; source_id?: number; name: string | null }[]; freshness: Freshness };
@@ -21,7 +21,7 @@ type Owner = { current_name_1: string | null; current_name_2: string | null; est
 let facts = $state<Section<Facts>>({ status: 'loading' });
 let owner = $state<Section<Owner>>({ status: 'loading' });
 let tax = $state<Section<Tax>>({ status: 'loading' });
-let vacancy = $state<Section<Vacancy>>({ status: 'loading' });
+let vacancy = $state<Section<VacancyEvidence>>({ status: 'loading' });
 let soil = $state<Section<Soil>>({ status: 'loading' });
 let flood = $state<Section<FloodDetail>>({ status: 'loading' });
 let zoning = $state<Section<Zoning>>({ status: 'loading' });
@@ -49,12 +49,37 @@ $effect(() => { if (!id) return; const selected = id; return load<Facts>(id, `/a
 }); });
 $effect(() => { if (id && (has('owner_name') || has('owner_mailing'))) return load<Owner>(id, `/api/me/parcel-owner/${encodeURIComponent(id)}`, state => owner = state); });
 $effect(() => { if (id && (has('delinquent_total') || has('tax_bill_count') || has('foreclosure_count'))) return load<Tax>(id, `/api/v1/parcels/${encodeURIComponent(id)}/tax`, state => tax = state); });
-$effect(() => { if (id && showVacancy) return load<Vacancy>(id, `/api/v1/parcels/${encodeURIComponent(id)}/vacancy`, state => vacancy = state); });
+$effect(() => { if (id && showVacancy) return load<VacancyEvidence>(id, `/api/v1/parcels/${encodeURIComponent(id)}/vacancy`, state => vacancy = state); });
 $effect(() => { if (id && (has('soil_acres') || has('soil_septic') || has('soil_dwelling_without') || has('soil_dwelling_with'))) return load<Soil>(id, `/api/v1/parcels/${encodeURIComponent(id)}/soil`, state => soil = state); });
 $effect(() => { if (id && (has('flood_unknown') || has('floodway_acres') || has('flood_zones'))) return load<FloodDetail>(id, `/api/v1/parcels/${encodeURIComponent(id)}/flood`, state => flood = state); });
 $effect(() => { if (id && (has('zoning_district') || has('zoning_jurisdiction') || has('zoning_unmapped'))) return load<Zoning>(id, `/api/v1/parcels/${encodeURIComponent(id)}/zoning`, state => zoning = state); });
 $effect(() => { if (id && (has('road_distance') || has('road_name') || has('road_status'))) return load<Roads>(id, `/api/v1/parcels/${encodeURIComponent(id)}/roads`, state => roads = state); });
 const text = (value: unknown) => value == null || value === '' ? 'Not recorded' : String(value);
+const yesNo = (value: boolean | null | undefined) => value == null ? 'Not recorded' : value ? 'Yes' : 'No';
+const vacancyReasons: Record<string, string> = {
+    multiple_supporting_categories_without_opposition: 'At least two sources support vacancy. No usable signal indicates a building.',
+    building_evidence_outweighs_vacancy_evidence: 'More sources indicate a building than support vacancy.',
+    no_usable_building_evidence: 'No source has usable building evidence.',
+    one_supporting_category_without_opposition: 'One source supports vacancy. The others have no usable evidence.',
+    supporting_and_opposing_categories: 'At least one source indicates a building and another supports vacancy.',
+    validated_evidence_not_published: 'No current result is available.',
+    parcel_identity_ambiguous: 'The records do not identify one parcel reliably.',
+    parcel_observation_unavailable: 'No current parcel record is available.',
+    positive_year_built_or_sqft: 'The parcel record reports a year built or positive floor area.',
+    zero_year_built_and_sqft: 'The parcel record reports zero for both year built and floor area.',
+    parcel_building_fields_missing_or_ambiguous: 'The parcel building records are incomplete or inconsistent.',
+    assessment_source_unavailable: 'No usable appraisal source is available.',
+    reported_av_values_ambiguous: 'Appraisal records disagree or lack a building value.',
+    usable_reported_av_value_missing: 'No usable building value is available for this appraisal year.',
+    positive_reported_av_building_value: 'The appraisal reports a building value above zero.',
+    zero_reported_av_building_value: 'The appraisal reports a building value of zero.',
+    structure_source_or_parcel_boundary_unavailable: 'The structure map or parcel boundary is unavailable.',
+    footprint_evidence_ambiguous: 'The mapped structures cannot be matched reliably to this parcel.',
+    overlapping_footprint: 'A mapped building overlaps this parcel.',
+    structure_coverage_unverified: 'No mapped building overlaps this parcel. Map coverage is unverified, so this did not affect the result.',
+    no_overlapping_footprint: 'No mapped building overlaps this parcel.',
+  };
+  const vacancyReason = (value: string) => vacancyReasons[value] ?? 'No explanation is available.';
 const areaText = (value: string | null) => value == null ? 'Not recorded' : acres(Number(value));
 const acres = (value: number | null | undefined) => value == null ? 'Not recorded' : value > 0 && value < 0.01 ? '<0.01' : value.toFixed(2);
 const date = (value: string | null | undefined) => value ? /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0,10) : value : 'Date not recorded';
@@ -154,17 +179,66 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
 <section class="evidence-group" aria-label="Vacancy screening">
   <h2>Vacancy screening</h2>{@render status(vacancy)}
   {#if vacancy.status === 'ready'}
+    {@const evidence = vacancy.data}
+    {@const raw = evidence.facts}
+    {@const footprintArea = evidence.footprint_area_sqft == null ? 'Unknown' : evidence.footprint_area_sqft.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' sq ft'}
+    {@const buildingValue = raw?.building_value == null ? 'Unknown' : money(String(raw.building_value))}
+    {@const signals = [raw?.parcel_signal, raw?.assessment_signal, raw?.structure_signal]}
     <dl>
-      {#if has('dwelling_reported')}<dt>Dwelling</dt><dd>{vacancy.data.dwelling_reported == null ? 'Unknown' : vacancy.data.dwelling_reported ? 'Housing reported' : 'No reported dwelling'}</dd>{/if}
-      {#if has('footprint_count')}<dt>Mapped footprints</dt><dd>{vacancy.data.footprint_count ?? 'Unknown'}</dd>{/if}
-      {#if has('footprint_area_sqft')}<dt>Footprint area on parcel</dt><dd>{vacancy.data.footprint_area_sqft == null ? 'Unknown' : vacancy.data.footprint_area_sqft.toLocaleString('en-US', {maximumFractionDigits: 1}) + ' sq ft'}</dd>{/if}
-      {#if has('building_value')}<dt>Assessed building value</dt><dd>{vacancy.data.facts?.building_value == null ? 'Unknown' : money(String(vacancy.data.facts.building_value))}</dd>{/if}
-      {#if vacancy.data.available && has('vacancy_tier')}<dt>Vacancy tier</dt><dd>{text(vacancy.data.tier).replaceAll('_', ' ')}</dd>{/if}
-      {#if vacancy.data.available && has('vacancy_reason')}<dt>Vacancy reason</dt><dd>{text(vacancy.data.reason).replaceAll('_', ' ')}</dd>{/if}
+      {#if has('vacancy_tier')}<dt>Vacancy likelihood</dt><dd>{vacancyLabel(evidence.tier)}</dd>{/if}
+      {#if has('dwelling_reported')}<dt>Dwelling</dt><dd>{evidence.dwelling_reported == null ? 'Unknown' : evidence.dwelling_reported ? 'Housing reported' : 'No reported dwelling'}</dd>{/if}
+      {#if has('footprint_count')}<dt>Mapped footprints</dt><dd>{evidence.footprint_count ?? 'Unknown'}</dd>{/if}
+      {#if has('footprint_area_sqft')}<dt>Footprint area on parcel</dt><dd>{footprintArea}</dd>{/if}
+      {#if has('building_value')}<dt>Assessed building value</dt><dd>{buildingValue}</dd>{/if}
     </dl>
-    {#if !vacancy.data.available && (has('vacancy_tier') || has('vacancy_reason'))}<p>No current vacancy assessment.</p>{/if}
-    {#if (has('dwelling_reported') && vacancy.data.dwelling_reported === false) || (vacancy.data.available && has('vacancy_tier'))}<small>This does not verify that the land is vacant.</small>{/if}
-    {#if vacancy.data.available && vacancy.data.facts}<details><summary>Contributing vacancy evidence</summary>{#each Object.entries(vacancy.data.facts).filter(([key]) => key !== 'building_value') as [label, value]}<p>{label.replaceAll('_',' ')}: {value == null ? 'unknown' : String(value)}</p>{/each}<p>Structures source as of: {text(vacancy.data.structure_source_as_of)} · retrieved {text(vacancy.data.structures_retrieved_at)}</p><p>Assessment source as of: {text(vacancy.data.assessment_source_as_of)} · retrieved {text(vacancy.data.assessment_retrieved_at)}</p></details>{/if}
+    {#if !evidence.available && (has('vacancy_tier') || has('vacancy_reason'))}<p>No current vacancy assessment.</p>{/if}
+    {#if has('vacancy_tier') || (has('dwelling_reported') && evidence.dwelling_reported === false)}<small>This does not verify that the land is vacant.</small>{/if}
+    {#if has('vacancy_reason')}
+      {#if signals.includes('supports') && signals.includes('opposes')}<p>Source signals disagree.</p>{/if}
+      <details>
+        <summary>Contributing vacancy evidence</summary>
+        <p>Assessment reason: {vacancyReason(evidence.reason)}</p>
+        <ul class="vacancy-sources">
+          <li>
+            <h3>Parcel building record — {raw?.parcel_signal ? vacancySignalLabels[raw.parcel_signal] : 'Signal not recorded'}</h3>
+            {#if raw?.parcel_reason}<p>{vacancyReason(raw.parcel_reason)}</p>{/if}
+            <dl>
+              <dt>Year built (YEARBLT)</dt><dd>{text(raw?.year_built)}</dd>
+              <dt>Building square feet (SQFT)</dt><dd>{text(raw?.sqft)}</dd>
+              <dt>Structure type</dt><dd>{text(raw?.structure_type)}</dd>
+              <dt>Structure style</dt><dd>{text(raw?.structure_style)}</dd>
+              <dt>Parcel reports a structure</dt><dd>{yesNo(raw?.parcel_reports_structure)}</dd>
+              <dt>Source generation</dt><dd>{text(evidence.parcel_generation)}</dd>
+            </dl>
+          </li>
+          <li>
+            <h3>Assessed building value — {raw?.assessment_signal ? vacancySignalLabels[raw.assessment_signal] : 'Signal not recorded'}</h3>
+            {#if raw?.assessment_reason}<p>{vacancyReason(raw.assessment_reason)}</p>{/if}
+            <dl>
+              <dt>Latest AV building value</dt><dd>{buildingValue}</dd>
+              <dt>Reported AV year</dt><dd>{text(raw?.reported_av_year)}</dd>
+              <dt>Source as of</dt><dd>{date(evidence.assessment_source_as_of)}</dd>
+              <dt>Retrieved</dt><dd>{date(evidence.assessment_retrieved_at)}</dd>
+              <dt>Source generation</dt><dd>{text(evidence.assessment_generation)}</dd>
+            </dl>
+          </li>
+          <li>
+            <h3>Mapped structures — {raw?.structure_signal ? vacancySignalLabels[raw.structure_signal] : 'Signal not recorded'}</h3>
+            {#if raw?.structure_reason}<p>{vacancyReason(raw.structure_reason)}</p>{/if}
+            <dl>
+              <dt>Overlapping footprint</dt><dd>{yesNo(raw?.overlapping_footprint)}</dd>
+              <dt>Uncertain footprint</dt><dd>{yesNo(raw?.uncertain_footprint)}</dd>
+              <dt>Source shape incomplete</dt><dd>{yesNo(raw?.source_shape_incomplete)}</dd>
+              <dt>Mapped footprints</dt><dd>{evidence.footprint_count ?? 'Unknown'}</dd>
+              <dt>Footprint area on parcel</dt><dd>{footprintArea}</dd>
+              <dt>Source as of</dt><dd>{date(evidence.structure_source_as_of)}</dd>
+              <dt>Retrieved</dt><dd>{date(evidence.structures_retrieved_at)}</dd>
+              <dt>Source generation</dt><dd>{text(evidence.structure_generation)}</dd>
+            </dl>
+          </li>
+        </ul>
+      </details>
+    {/if}
   {/if}
 </section>
 {/if}
@@ -279,6 +353,8 @@ const soilUse = (field: DetailField) => ({ soil_septic: 'conventional-septic', s
 </section>
 {/if}
 <style>
+.vacancy-sources li { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.vacancy-sources h3 { font-weight: 650; }
 .mapped-result { margin-bottom: 8px; }
 .evidence-map-action { display: block; margin: 4px 0 4px auto; max-width: 100%; }
 

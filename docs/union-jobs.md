@@ -2,7 +2,7 @@
 
 ## Vacancy source validation
 
-The separate `union.gis.vacancy_assessments` job validates stored captures automatically. Set `VACANCY_SOURCE_POLICY_PATH` to the trusted source metadata file. See [automatic vacancy source validation](vacancy-admission.md). The job does not require manual approval records.
+The separate `union.gis.vacancy_assessments` job validates stored captures automatically. Each usable source contributes one signal. No external policy file is necessary. See [automatic vacancy source validation](vacancy-admission.md). The job does not require manual approval records.
 
 ## Manual commands
 
@@ -46,8 +46,9 @@ The parcel and soil commands contact the live Union GIS or USDA services. The ta
 # Recompute qualification evidence from stored data. This command does not fetch county data.
 ./landman run union.qualification.assess
 
-# To assess after all imports succeed, run both commands in this order.
-./landman && ./landman run union.qualification.assess
+# After a successful import, run qualification and vacancy separately.
+./landman run union.qualification.assess
+./landman run union.gis.vacancy_assessments
 ```
 
 The zoning group retains zoning districts with empty polygon rings. It also retains municipality and extraterritorial jurisdiction records with absent or null geometry, or an empty ring list. These records keep their source IDs and attributes. The layer receipt counts them in `missing_geometry_count`. They do not contribute to map features or parcel coverage. Missing county boundary geometry and malformed nonempty polygons still stop publication. The current schema retains these records; source replay still needs retained capture metadata and artifacts.

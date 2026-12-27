@@ -13,7 +13,6 @@ import (
 )
 
 func TestStructureShapeInvalidation(t *testing.T) {
-	t.Setenv("VACANCY_SOURCE_POLICY_PATH", "testdata/source_policy.json")
 	ctx := context.Background()
 	dsn := os.Getenv("API_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -269,8 +268,8 @@ SELECT source_name,id,observed_at,1,'unadmitted shape truncate fixture',repeat('
 		t.Fatalf("rebuilt shape does not match updated geometry: matches=%t err=%v", rebuiltMatches, err)
 	}
 	for _, want := range []struct{ pid, tier string }{
-		{"vacancy-shape-a", "conflict"},
-		{"vacancy-shape-b", "conflict"},
+		{"vacancy-shape-a", "medium"},
+		{"vacancy-shape-b", "low"},
 	} {
 		var tier string
 		if err = pool.QueryRow(ctx, `SELECT a.tier FROM vacancy_assessments a JOIN parcels p ON p.id=a.parcel_id WHERE p.source_parcel_id=$1`, want.pid).Scan(&tier); err != nil || tier != want.tier {

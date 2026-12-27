@@ -1,4 +1,5 @@
 import type { FeatureCollection, Geometry } from 'geojson';
+import type { VacancyTier } from './vacancy';
 
 export const floodStyles = {
   floodway: { color: '#dc78bf', label: 'Regulatory floodway' },
@@ -13,7 +14,7 @@ export type Viewport = { bbox: string; zoom: number };
 export function viewportQuery(view: Viewport): URLSearchParams {
   return new URLSearchParams({ bbox: view.bbox, zoom: String(view.zoom) });
 }
-export type ParcelShape = { id: string; parcel_number: string | null; address: string | null; geometry: Geometry; match?: boolean };
+export type ParcelShape = { id: string; parcel_number: string | null; address: string | null; geometry: Geometry; match?: boolean; vacancy_tier?: VacancyTier };
 export type FloodRelease = { id: string; issued_at: string; observed_at: string };
 export type FloodMap = FeatureCollection & { release: FloodRelease | null; overview: boolean };
 export type FloodDetail = { parcel_number: string; release: FloodRelease | null } & (

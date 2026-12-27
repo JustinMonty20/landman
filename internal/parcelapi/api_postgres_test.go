@@ -229,7 +229,7 @@ func TestHTTPPostGIS(t *testing.T) {
 			t.Fatalf("transactional source revision commit=%v: got %d want %d", commit, afterRevision, expected)
 		}
 	}
-	for _, path := range []string{"/api/v1/parcels?bbox=" + bbox + "&vacancy_tier=review&cursor=" + url.QueryEscape(cursor), "/api/v1/parcels?" + filter + "&cursor=bad", "/api/v1/parcels?likely_vacant=true", "/api/v1/parcels?zoom=14", "/api/v1/parcels/map?bbox=" + bbox + "&zoom=14&page_size=1", "/api/v1/parcels/map?bbox=" + bbox + "&zoom=23", "/api/v1/parcels/map?bbox=0,86,1,87&zoom=8"} {
+	for _, path := range []string{"/api/v1/parcels?bbox=" + bbox + "&vacancy_tier=medium&cursor=" + url.QueryEscape(cursor), "/api/v1/parcels?" + filter + "&cursor=bad", "/api/v1/parcels?likely_vacant=true", "/api/v1/parcels?zoom=14", "/api/v1/parcels/map?bbox=" + bbox + "&zoom=14&page_size=1", "/api/v1/parcels/map?bbox=" + bbox + "&zoom=23", "/api/v1/parcels/map?bbox=0,86,1,87&zoom=8"} {
 		if code, _ := request(path); code != 400 {
 			t.Errorf("invalid %s returned %d", path, code)
 		}
@@ -314,6 +314,49 @@ func TestHTTPPostGIS(t *testing.T) {
 	code, soil := request("/api/v1/parcels/" + ids[0] + "/soil")
 	if code != 200 || soil["available"] != false {
 		t.Fatalf("missing soil %d %v", code, soil)
+	}
+	vacancyPath := "/api/v1/parcels/" + ids[0] + "/vacancy"
+	if _, err := pool.Exec(ctx, `UPDATE parcel_evidence_current c SET parcel_row_version=p.xmin::text
+ FROM parcels p WHERE p.id=$1 AND c.observation_id=$2`, ids[0], observation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO vacancy_assessments (parcel_id,tier,rule_version,parcel_generation,topology_revision,facts,reason)
+ SELECT p.id,'medium',2,c.observation_id::text || ':' || c.normalized_hash || ':' || c.geometry_hash || ':' || p.xmin::text,t.revision,
+ '{"parcel_signal":"supports","parcel_reason":"zero_year_built_and_sqft","year_built":0,"sqft":0,
+   "structure_signal":"unused","structure_reason":"structure_source_or_parcel_boundary_unavailable","overlapping_footprint":null,
+   "assessment_signal":"unused","assessment_reason":"assessment_source_unavailable","building_value":null}',
+ 'one_supporting_category_without_opposition'
+ FROM parcels p JOIN parcel_evidence_current c ON c.observation_id=$2
+ JOIN vacancy_parcel_topology t ON t.county_id=p.county_id WHERE p.id=$1`, ids[0], observation); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := request(vacancyPath); code != 200 || body["available"] != true || body["tier"] != "medium" {
+		t.Fatalf("parcel-only vacancy %d %v", code, body)
+	} else {
+		for _, field := range []string{"structure_generation", "assessment_generation", "structures_retrieved_at", "assessment_retrieved_at", "structure_source_as_of", "assessment_source_as_of", "footprint_count", "footprint_area_sqft"} {
+			if value, present := body[field]; !present || value != nil {
+				t.Errorf("missing evidence field %s: %v (present %t)", field, value, present)
+			}
+		}
+		facts := body["facts"].(map[string]any)
+		if facts["parcel_signal"] != "supports" || facts["parcel_reason"] != "zero_year_built_and_sqft" || facts["year_built"] != float64(0) || facts["sqft"] != float64(0) ||
+			facts["assessment_signal"] != "unused" || facts["assessment_reason"] != "assessment_source_unavailable" || facts["building_value"] != nil ||
+			facts["structure_signal"] != "unused" || facts["structure_reason"] != "structure_source_or_parcel_boundary_unavailable" || facts["overlapping_footprint"] != nil {
+			t.Fatalf("parcel-only raw facts: %v", facts)
+		}
+	}
+	for _, route := range []struct{ path, count string }{{"/api/v1/parcels?", "count"}, {"/api/v1/parcels/map?zoom=8&", "match_count"}, {"/api/v1/parcels/map?zoom=14&", "match_count"}} {
+		for filter, want := range map[string]float64{"vacancy_tier=medium": 1, "vacancy_tier=unknown": 2, "no_mapped_structures=true": 0, "no_mapped_structures=false": 0} {
+			if code, body := request(route.path + "bbox=" + bbox + "&" + filter); code != 200 || body[route.count] != want {
+				t.Errorf("partial vacancy %s %s: got %d %v, want %v", route.path, filter, code, body, want)
+			}
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE parcel_evidence_current SET parcel_row_version=NULL WHERE observation_id=$1`, observation); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := request(vacancyPath); code != 200 || body["available"] != false || body["tier"] != "unknown" {
+		t.Fatalf("stale parcel vacancy %d %v", code, body)
 	}
 	for _, shape := range []string{"POLYGON((-79.9 33.1,-79.899 33.101,-79.9 33.101,-79.899 33.1,-79.9 33.1))", ""} {
 		if _, err := pool.Exec(ctx, `UPDATE parcels SET shape=ST_Transform(ST_GeomFromText(NULLIF($1,''),4326),3857) WHERE id=$2`, shape, ids[0]); err != nil {

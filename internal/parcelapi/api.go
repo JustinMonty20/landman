@@ -200,7 +200,7 @@ func parseFilterValues(q url.Values, mapQuery bool) (Filters, error) {
 	}
 	if raw, ok := q["vacancy_tier"]; ok {
 		switch raw[0] {
-		case "strong_candidate", "review", "conflict", "unknown":
+		case "high", "medium", "low", "unknown":
 			f.VacancyTier = &raw[0]
 		default:
 			return f, errors.New("invalid vacancy tier")
@@ -507,7 +507,7 @@ func stamp(ctx context.Context, tx pgx.Tx) (string, error) {
 		return "", err
 	}
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(string_agg(h.source_name||':'||h.capture_id::text||':'||h.observed_at::text||':'||
- COALESCE(v.machine_policy_id::text,'unknown'),',' ORDER BY h.source_name),'')
+ COALESCE(v.generation_id::text,'unknown'),',' ORDER BY h.source_name),'')
  FROM vacancy_latest_observations h LEFT JOIN vacancy_current_validation v ON v.capture_id=h.capture_id`).Scan(&vacancyRevision); err != nil {
 		return "", err
 	}
