@@ -1,6 +1,20 @@
 # Landman Terraform
 
-The application root defines a monthly AWS budget. The separate [bootstrap root](bootstrap/README.md) defines the state bucket and its controls. Neither root provisions application hosting.
+The application root defines a monthly AWS budget, private S3 buckets and a private ECR repository for `dev`. The separate [bootstrap root](bootstrap/README.md) defines the state bucket and its controls. Neither root provisions application hosting.
+
+## Worker images
+
+Use the private `landman` repository for ingestion and property-record images. Use distinct immutable tags for each worker. Scan each push and deploy by digest, the identifier for exact image content. Verify scan results before deployment. Terraform does not push images or grant worker access.
+
+No automatic cleanup is configured. Preserve the [required releases](../../docs/aws-deployment.md#application-releases) for each worker. A repository-wide count cannot protect each worker's active image.
+
+## Application storage
+
+The application buckets are `landman-dev-frontend` and `landman-dev-data` in `us-east-2`. Before removal, verify all object versions, pending uploads and client references. Obtain separate approval for deletion.
+
+Use the frontend bucket for the static Svelte build. Use the data bucket for county files, including tax and FEMA inputs. Both buckets require HTTPS, block public access, and use S3-managed encryption and versioning. Previous versions can increase storage costs. No automatic expiration is configured.
+
+This configuration does not deploy CloudFront, upload files, or start imports. The current commands still require local file paths. Reserve `tax-input/union/<batch-id>/` for the [planned tax trigger](../../plans/tax-data-ingest.md#approved-aws-upload-triggered-tax-ingestion). Keep FEMA files and retained evidence outside that prefix.
 
 ## Initialize and validate
 
