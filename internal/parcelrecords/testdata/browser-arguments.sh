@@ -9,11 +9,11 @@ done
 [ -d "$profile" ] || exit 2
 {
     printf '%s\n' "$@"
-    if [ -r /proc/self/environ ]; then
+    if [ -r "/proc/$$/environ" ]; then
         printf 'environ-checked proc\n'
-        while IFS= read -r envline || [ -n "$envline" ]; do
+        tr '\0' '\n' < "/proc/$$/environ" | while IFS= read -r envline || [ -n "$envline" ]; do
             [ -n "$envline" ] && printf 'inherited %s\n' "$envline"
-        done < /proc/self/environ
+        done
     else
         printf 'environ-checked export\n'
         export -p | while IFS= read -r line; do
