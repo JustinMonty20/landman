@@ -1,4 +1,8 @@
-mock_provider "aws" {}
+mock_provider "aws" {
+  mock_resource "aws_vpc" {
+    defaults = { ipv6_cidr_block = "2001:db8:100::/56" }
+  }
+}
 
 run "private_dev_storage" {
   command = apply
