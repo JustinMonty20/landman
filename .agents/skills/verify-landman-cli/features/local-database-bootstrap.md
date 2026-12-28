@@ -7,7 +7,7 @@ An operator can start PostGIS, create the `landman` database, and apply goose mi
 - `db-verify` starts `landman-verify-postgis` on `127.0.0.1:55432`.
 - `db-reset` drops and recreates the `landman` database on that container.
 - `db-migrate` applies every pending file in `db/migrations/`.
-- `db-seed` loads `.cursor/skills/verify-landman-cli/seed.sql`.
+- `db-seed` loads `.agents/skills/verify-landman-cli/seed.sql`.
 
 ## How to get to it (user POV)
 
@@ -29,7 +29,7 @@ Preconditions:
 - Run `verify_make migrate-version` with the same `DB_CONTAINER` and `DATABASE_URL`. Exit code 0. Stderr contains `goose: version ` and the integer of the highest filename prefix in `db/migrations/`. A log timestamp precedes that line. Stdout is the Make recipe. `verify_make migrate-up` stderr contains `goose: successfully migrated database to version: ` and the same integer. Read the highest numbered migration from the current checkout. Require that integer in the output; do not use a historical fixed version.
 - Run `check-schema` with the flags in `live-gis.md`. Stdout is `schema: ok` and the exit code is 0. If the exit code is 1, do not load the seed. A schema mismatch names the table and the column, then `missing` or `not null`. Operational failures exit 1. Missing or invalid flags exit 2. Both leave stdout empty; capture stderr and the actual exit.
 - Run `docker exec -i "$VERIFY_CONTAINER" psql "$GOOSE_DATABASE_URL" -c '\d parcels'` and a public base-table listing. `parcels` includes `id`, `county_id`, `shape`, `year_built`, and `sqft`; it has no stored vacancy boolean. The base tables include `parcels`, `parcel_sales`, `job_attempts`, `quarantined_records`, `soil_map_units`, `soil_polygons`, `soil_polygon_parcels`, `soil_screening_runs`, `soil_screening_heads`, `soil_screening_members`, `soil_screening_ratings`, `soil_polygon_sets`, `soil_polygon_set_members`, `soil_polygon_set_heads`, `soil_interpretation_keys`, `soil_screening_refresh_status`, `soil_assessment_keys`, `soil_parcel_assessments`, `soil_assessment_map_units`, `soil_component_facts`, `soil_measurements`, `goose_db_version`, and `spatial_ref_sys`.
-- Run `docker exec -i "$VERIFY_CONTAINER" psql "$GOOSE_DATABASE_URL" -v ON_ERROR_STOP=1 < .cursor/skills/verify-landman-cli/seed.sql`. Exit code 0.
+- Run `docker exec -i "$VERIFY_CONTAINER" psql "$GOOSE_DATABASE_URL" -v ON_ERROR_STOP=1 < .agents/skills/verify-landman-cli/seed.sql`. Exit code 0.
 - Run `check-loaded` with the flags in `live-gis.md`. Exit code 0. Stdout prints the census and then `loaded: ok`. The census includes `census parcels=` and a `census parcel` line for `07102010` and for `07102051`. Those lines are the reset check. A miss names the table or the `source_parcel_id` and exits 1.
 - Save the `migrate-up` output, the `migrate-version` output, the `check-schema` output, the `\d parcels` output, the table listing, and the `check-loaded` census under `artifacts/verify/$RUN_ID/`.
 

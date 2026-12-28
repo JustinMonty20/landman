@@ -3,7 +3,7 @@
   "rules": [
     {
       "id": "go",
-      "paths": ["cmd/**", "internal/**", "go.mod", "go.sum", ".cursor/**/*.go", "scripts/verification/landmancheck/**", "scripts/verification/go_checks.py", "Makefile"],
+      "paths": ["cmd/**", "internal/**", "go.mod", "go.sum", ".agents/**/*.go", "scripts/verification/landmancheck/**", "scripts/verification/go_checks.py", "Makefile"],
       "inputs": ["db/**"],
       "required": true,
       "checks": [
@@ -21,7 +21,7 @@
     },
     {
       "id": "ui",
-      "paths": ["ui/**", ".agents/skills/landman-ui-evidence/**", ".cursor/skills/verify-landman-ui/**", "Makefile"],
+      "paths": ["ui/**", ".agents/skills/landman-ui-evidence/**", ".agents/skills/verify-landman-ui/**", "Makefile"],
       "required": true,
       "checks": [
         {"type": "command", "command": "make check-ui", "cwd": ".", "timeoutSeconds": 300, "compareBase": true},
