@@ -83,7 +83,7 @@ class BootstrapStatus(unittest.TestCase):
                 bin_dir.mkdir()
                 evidence = root / "evidence"
                 evidence.mkdir()
-                seed = root / ".cursor/skills/verify-landman-cli/seed.sql"
+                seed = root / ".agents/skills/verify-landman-cli/seed.sql"
                 seed.parent.mkdir(parents=True)
                 seed.write_text("")
                 stub = (

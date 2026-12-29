@@ -116,6 +116,6 @@ Run `bash scripts/verification/parcel-replay.sh` for the focused fresh-baseline 
 
 Add a regression test before you fix an error. Show that the test fails for the original error. Keep a small example in the repository. Check both success and failure for each new verification command. Keep the original failure status.
 
-For a new page, assign a browser test in `scripts/verification/paths.test.mjs`. For a new executable, add tests in the same package. These checks verify test assignments, not the quality of the assertions. Review the [product verification skills](../.cursor/skills/verify-landman/SKILL.md) when a user path changes.
+For a new page, assign a browser test in `scripts/verification/paths.test.mjs`. For a new executable, add tests in the same package. These checks verify test assignments, not the quality of the assertions. Review the [product verification skills](../.agents/skills/verify-landman/SKILL.md) when a user path changes.
 
 Keep live sources, operator files, performance measurements, and countywide checks separate. A fixture pass does not prove the [V1 release requirements](../plans/v1.md).

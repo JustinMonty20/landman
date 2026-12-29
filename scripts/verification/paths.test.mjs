@@ -171,6 +171,13 @@ test('each executable has a test package and a verification rule', () => {
   }
 });
 
+test('product verification skills use the shared directory only', () => {
+ for (const name of ['verify-landman', 'verify-landman-cli', 'verify-landman-api', 'verify-landman-tax', 'verify-landman-ui']) {
+  assert.ok(existsSync('.agents/skills/' + name + '/SKILL.md'), name);
+ }
+ assert.deepEqual(globSync('**/*', { cwd: '.cursor/skills' }), []);
+});
+
 const go = ['make check-go', 'make check-db', 'make check-lint', 'make check-standards'];
 const scripts = ['make check-scripts', 'make check-lint'];
 const ui = ['make check-ui', 'make check-browser'];
@@ -178,6 +185,8 @@ const ui = ['make check-ui', 'make check-browser'];
 for (const [paths, expected] of [
   [['cmd/new/main.go', 'internal/jobs/runner_test.go'], [...go, 'make check-paths']],
   [['go.mod'], go],
+ [['.agents/skills/verify-landman-cli/cmd/verify-landman/main.go'], ['make check-go', 'make check-lint', 'make check-standards']],
+ [['.agents/skills/verify-landman-ui/SKILL.md'], ui],
   [['scripts/verification/standards.yml'], [...scripts, 'make check-standards']],
   [['scripts/verification/landmancheck/main.go'], [...scripts, 'make check-go', 'make check-standards']],
   [['internal/jobs/postgres.go'], go],

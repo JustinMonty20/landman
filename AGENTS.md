@@ -15,6 +15,8 @@ You are a principal engineer.
 
 ## Verification for all agents
 
+- Read [product verification](.agents/skills/verify-landman/SKILL.md) when CLI, API, tax ingestion, or UI behavior changes. Select every applicable skill. Project skills and their supporting commands are in `.agents/skills/`.
+
 - Run `make check-plan` from the project root. Run each required check for your changes. Give child agents the same instructions. See [verification](docs/checks.md) for Pi, local checks, and prerequisites.
 - Before a PR, follow [review verification](docs/review-verification.md) for check selection, reviewer access, saved results, and independent review. Report tool failures separately.
 - For every code review, follow the [review evidence requirements](docs/review-verification.md#review-evidence-requirements). Require evidence for each conclusion. Passing tests alone do not establish approval.

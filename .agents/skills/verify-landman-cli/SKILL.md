@@ -85,7 +85,7 @@ A stable multi-page capture must not become uncertain merely because an intermed
 For the extended bootstrap, migration, and scheduler recipes, define this function in Bash at the repository root:
 
 ```sh
-verify_make() { .cursor/skills/verify-landman-cli/verify-make.sh "$@"; }
+verify_make() { .agents/skills/verify-landman-cli/verify-make.sh "$@"; }
 ```
 
 The executable helper removes the `.env` include from a temporary Makefile and clears inherited settings. It accepts one target only. Build accepts no additional arguments. Database targets accept only `DB_CONTAINER`, `POSTGRES_URL`, `DATABASE_URL`, `GOOSE_VERSION`, and `GOOSE_CMD` assignments. Each database target requires one `DB_CONTAINER=landman-verify-<name>` assignment. Extra targets, Make options, and other assignments are rejected. Confirm that this run owns the container before any reset. Pass each database URL on the command line. The helper does not prove container ownership.
@@ -95,7 +95,7 @@ Use `verify_make build`, not `make run`. The helper leaves the product Makefile 
 After a change to this helper or the GIS bootstrap block, run its local failure-path tests. They use temporary files and command substitutes, not Docker or source requests:
 
 ```sh
-python3 .cursor/skills/verify-landman-cli/verify-harness.py
+python3 .agents/skills/verify-landman-cli/verify-harness.py
 ```
 
 ## Optional checks

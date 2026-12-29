@@ -16,7 +16,7 @@ These are extended CLI recipes. Use the small local parcel checks in `../SKILL.m
 - Start every recipe from the verify database launch unless its preconditions say otherwise.
 - Treat every command as literal. Keep quoted names and flags unchanged.
 - Use the explicit source commands in the GIS journey. Use the tax skill for the combined bare command. Drive the database with verify-only `make` overrides and `docker exec`.
-- Run `check-schema`, `check-loaded`, `probe`, and `classify` through `go run ./.cursor/skills/verify-landman-cli/cmd/verify-landman`.
+- Run `check-schema`, `check-loaded`, `probe`, and `classify` through `go run ./.agents/skills/verify-landman-cli/cmd/verify-landman`.
 - Do not remove proof artifacts during cleanup.
 
 ## Proof and skip reporting

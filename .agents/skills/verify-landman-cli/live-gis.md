@@ -52,14 +52,14 @@ setup_step() {
 setup_step db-drop verify_make db-drop DB_CONTAINER="$VERIFY_CONTAINER" POSTGRES_URL="$POSTGRES_URL" || exit "$?"
 setup_step db-create verify_make db-create DB_CONTAINER="$VERIFY_CONTAINER" POSTGRES_URL="$POSTGRES_URL" || exit "$?"
 setup_step migrate-up verify_make migrate-up DB_CONTAINER="$VERIFY_CONTAINER" DATABASE_URL="$GOOSE_DATABASE_URL" GOOSE_VERSION=v3.30.0 || exit "$?"
-setup_step check-schema go run ./.cursor/skills/verify-landman-cli/cmd/verify-landman check-schema \
+setup_step check-schema go run ./.agents/skills/verify-landman-cli/cmd/verify-landman check-schema \
   --container "$VERIFY_CONTAINER" --goose-url "$GOOSE_DATABASE_URL" \
-  --seed .cursor/skills/verify-landman-cli/seed.sql || exit "$?"
-setup_step seed bash -ec 'docker exec -i "$1" psql "$2" -v ON_ERROR_STOP=1 < .cursor/skills/verify-landman-cli/seed.sql' \
+  --seed .agents/skills/verify-landman-cli/seed.sql || exit "$?"
+setup_step seed bash -ec 'docker exec -i "$1" psql "$2" -v ON_ERROR_STOP=1 < .agents/skills/verify-landman-cli/seed.sql' \
   seed "$VERIFY_CONTAINER" "$GOOSE_DATABASE_URL" || exit "$?"
-setup_step check-loaded go run ./.cursor/skills/verify-landman-cli/cmd/verify-landman check-loaded \
+setup_step check-loaded go run ./.agents/skills/verify-landman-cli/cmd/verify-landman check-loaded \
   --container "$VERIFY_CONTAINER" --goose-url "$GOOSE_DATABASE_URL" \
-  --seed .cursor/skills/verify-landman-cli/seed.sql || exit "$?"
+  --seed .agents/skills/verify-landman-cli/seed.sql || exit "$?"
 setup_step build verify_make build || exit "$?"
 ```
 
@@ -86,16 +86,16 @@ Only after live approval, check layer 215 (parcels) and layer 197 (soil) through
 Read [the feature map](features/README.md) and [source import](features/import-parcels-and-soil.md). Do not run two GIS drives at once. Each source process has one ten-minute outer deadline that includes its derived work. Do not apply that claim to the combined bare command or every scheduled job.
 
 ```sh
-go run ./.cursor/skills/verify-landman-cli/cmd/verify-landman probe --evidence "$EVIDENCE"
+go run ./.agents/skills/verify-landman-cli/cmd/verify-landman probe --evidence "$EVIDENCE"
 if HOST_DATABASE_URL="$HOST_DATABASE_URL" EVIDENCE="$EVIDENCE" \
-  bash .cursor/skills/verify-landman-cli/run-gis.sh; then
+  bash .agents/skills/verify-landman-cli/run-gis.sh; then
   drive_status=0
 else
   drive_status=$?
 fi
-go run ./.cursor/skills/verify-landman-cli/cmd/verify-landman classify \
+go run ./.agents/skills/verify-landman-cli/cmd/verify-landman classify \
   --container "$VERIFY_CONTAINER" --goose-url "$GOOSE_DATABASE_URL" \
-  --seed .cursor/skills/verify-landman-cli/seed.sql --evidence "$EVIDENCE"
+  --seed .agents/skills/verify-landman-cli/seed.sql --evidence "$EVIDENCE"
 ```
 
 Run `classify` after a failed runner too. It can make live requests to compare seeded sales. Preserve per-source and combined stdout, stderr, and exit files, `page-timings.json`, and `drive-outcome.json`. Require the combined exit to equal `drive_status`. The runner stops after the first failed source.
