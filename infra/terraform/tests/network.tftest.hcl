@@ -56,7 +56,7 @@ run "dual_stack_network" {
 
   assert {
     condition = (
-      aws_instance.nat.instance_type == "t4g.nano" &&
+      aws_instance.nat.instance_type == "t4g.micro" &&
       aws_instance.nat.subnet_id == aws_subnet.dev["public-a"].id &&
       aws_instance.nat.vpc_security_group_ids == toset([aws_security_group.dev["nat"].id]) &&
       !aws_instance.nat.source_dest_check && aws_instance.nat.user_data_replace_on_change &&

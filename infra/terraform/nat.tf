@@ -1,7 +1,7 @@
 resource "aws_instance" "nat" {
   # Amazon Linux 2023 ARM64, 2023.12.20261219.0 in Ohio. Review replacements explicitly.
   ami                    = "ami-08f29b2698171ffb3"
-  instance_type          = "t4g.nano"
+  instance_type          = "t4g.micro"
   subnet_id              = aws_subnet.dev["public-a"].id
   vpc_security_group_ids = [aws_security_group.dev["nat"].id]
   source_dest_check      = false

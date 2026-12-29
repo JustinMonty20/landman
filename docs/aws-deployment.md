@@ -81,7 +81,9 @@ Test a CloudFront VPC origin to reach the private API VM. Verify the hostname an
 - Use one HTTPS browser origin. Route `/auth/*` and `/api/*` to the VM proxy. Forward the required cookies, query strings, methods and origin headers. Preserve the expected application host. Disable shared caching for both paths. Never replace API errors with successful HTML responses. Meet the [login requirements](application-login.md), including the exact Google callback URL.
 - Keep the Go listener on `127.0.0.1:8080`. Before release, verify the proxy certificate, restrict direct origin access and test the origin address after a VM restart. Verify sign-in, private reads, writes and logout with two users. Reject requests from an incorrect origin.
 - Use private database addresses and a stable internal database name. Permit database connections only from authorized workloads and maintenance sessions. Require encrypted connections and separate database credentials for each workload. Keep data on a separate encrypted EBS disk. Protect it from deletion when replacing the VM.
-### Development network (not deployed)
+### Development network (deployed, NAT forwarding unverified)
+
+The deployed `t4g.nano` ran out of memory during `nftables` installation. The proposed `t4g.micro` has 1 GiB of memory. A restart does not normally repeat the first boot script. Verify installation and forwarding before use.
 
 The [network configuration](../infra/terraform/network.tf) uses both IPv4 and IPv6 in `10.10.0.0/16` and an AWS-assigned IPv6 block. Each subnet has a distinct IPv6 /64. Check for address conflicts with operator networks before deployment.
 
@@ -90,7 +92,7 @@ The [network configuration](../infra/terraform/network.tf) uses both IPv4 and IP
 | Public | `10.10.1.0/24`, `10.10.2.0/24` | Internet gateway. Assign temporary public IPv4 addresses only to tasks that need them. |
 | Private | `10.10.11.0/24`, `10.10.12.0/24` | API, database and tax Lambda. No public IPv4 addresses. |
 
-- **IPv4.** One `t4g.nano` instance in the first public subnet performs network address translation (NAT). It uses the retained public IPv4 address. Both private subnets depend on this instance for external IPv4 access. A second subnet does not provide automatic recovery. Allow for cross-zone transfer charges.
+- **IPv4.** One instance in the first public subnet performs network address translation (NAT). It uses the retained public IPv4 address. Both private subnets depend on this instance for external IPv4 access. A second subnet does not provide automatic recovery. Allow for cross-zone transfer charges.
 - **IPv6.** Use an outbound-only internet gateway for private subnets. Use a dual-stack S3 gateway endpoint for both subnet groups. Verify client address selection, not only DNS records. Keep IPv4 available for services without IPv6.
 - **Access.** The [security groups](../infra/terraform/network_access.tf) permit PostgreSQL only from the API, ingestion, property-record and tax Lambda groups. They do not open SSH or public database ports. HTTP and HTTPS port rules do not restrict destination names. Test Tailscale relay access before relying on it for maintenance. Keep Google sign-in restricted to invited users. Future agent access requires separate authorization.
 - **Deployment checks.** Confirm the paid plan and project identity before the live plan. Verify private routes for Lambda to PostgreSQL and access to S3 and ECS for task launch. Test Google login, updates, Tailscale, backups and IPv4 and IPv6 access separately. Verify forwarding after a NAT restart, check CPU credits and memory, and test recovery before enabling workloads. Do not treat a successful Terraform apply as proof of connectivity.
@@ -164,14 +166,14 @@ Planning example in USD for Ohio. Use 730 hours per month and 30 days of API use
 | --- | --- | ---: |
 | Database compute | 730 hours at $0.0336 | 24.53 |
 | API compute | 240 hours at $0.0168 | 4.03 |
-| NAT compute | 730 hours at $0.0042 | 3.07 |
+| Proposed NAT compute | 730 hours at $0.0084 | 6.13 |
 | EBS gp3 disks | 50 GB data, two 10 GB boot disks and one 8 GB NAT disk at $0.08/GB | 6.24 |
 | Public IPv4 | One retained address at $0.005/hour | 3.65 |
 | Fargate Linux x86 | About 40 vCPU-hours and 85 GB-hours | 2.00 |
 | S3 Standard | 161 GB including 50 GB of backups at $0.023/GB | 3.70 |
 | ECR | 5 GB at $0.10/GB | 0.50 |
 | Monitoring | Planning allowance | 2.00 |
-| **Total** | **Before exclusions** | **49.72** |
+| **Total** | **Before exclusions** | **52.78** |
 
 At 730 hours the API costs $12.26. Stopping it for 490 hours saves $8.23 in compute. Disks and retained addresses still cost money. A managed NAT gateway would cost $32.85 per month plus $0.045 per GB processed, before address and transfer charges. It would replace the NAT instance and its disk. The IPv6 outbound-only gateway and S3 gateway endpoint have no additional gateway fees.
 
