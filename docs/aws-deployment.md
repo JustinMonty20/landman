@@ -73,13 +73,36 @@ Accept `/landman start`, `/landman stop`, and `/landman status` only from the au
 
 ### Browser and network access
 
-Start with the CloudFront address. The operator plans to purchase `landmangis.com` separately. Before switching to `dev.landmangis.com`, verify DNS, certificates, the application origin, and the Google callback. The browser address does not establish a trusted HTTPS connection to the VM proxy. Verify that connection separately.
+The operator registered `landmangis.com` with Cloudflare. Use `dev.landmangis.com` for the browser. Reserve `dev.api.landmangis.com` for the private API origin. Do not publish a direct path to the VM. Reserve `landmangis.com` and `api.landmangis.com` for production. Verify DNS, certificates, the application origin, and the Google callback before release.
+
+Test a CloudFront VPC origin to reach the private API VM. Verify the hostname and trusted certificate on the connection from CloudFront to the proxy. The browser certificate does not secure that connection. Keep API inbound access closed until the origin and its restricted security group rule are ready.
 
 - Serve the static Svelte build from a private S3 bucket through CloudFront. Permit CloudFront to read only frontend objects. Keep the offline page available when the API VM stops.
 - Use one HTTPS browser origin. Route `/auth/*` and `/api/*` to the VM proxy. Forward the required cookies, query strings, methods and origin headers. Preserve the expected application host. Disable shared caching for both paths. Never replace API errors with successful HTML responses. Meet the [login requirements](application-login.md), including the exact Google callback URL.
 - Keep the Go listener on `127.0.0.1:8080`. Before release, verify the proxy certificate, restrict direct origin access and test the origin address after a VM restart. Verify sign-in, private reads, writes and logout with two users. Reject requests from an incorrect origin.
 - Use private database addresses and a stable internal database name. Permit database connections only from authorized workloads and maintenance sessions. Require encrypted connections and separate database credentials for each workload. Keep data on a separate encrypted EBS disk. Protect it from deletion when replacing the VM.
-- The cost estimate assumes no paid load balancer or network address translation (NAT) gateway. Test public subnets for tasks that need internet access. Reject unsolicited inbound connections. Give tasks no permanent public address. Verify private routes for Lambda to PostgreSQL and access to S3 and ECS for task launch. Include any required network endpoints, database update access and backup transfer paths in the estimate before approval.
+### Development network (deployed, forwarding and restart tested)
+
+The original `t4g.nano` ran out of memory during installation of `nftables`, the Linux packet filter. A new `t4g.micro` with 1 GiB of memory replaced it. The boot log showed that installation completed and the startup script enabled `landman-nat.service`. Both EC2 health checks passed. The instance retained the public IPv4 address. Both private subnets route IPv4 traffic to the new network interface.
+
+**Live connectivity test.** Terraform launched one temporary EC2 client in each private subnet. Neither client had a public IPv4 address or an instance role. Their security group permitted outbound HTTPS only. Terraform stopped the NAT instance and started it again while both clients continued to send requests.
+
+- **IPv4.** Both clients reached `checkip.amazonaws.com` through the retained NAT address before and after the restart. Each client recorded four failed requests during the interruption. Forwarding resumed without manual repair.
+- **IPv6.** Both clients received HTTP 403 from the Regional AWS Security Token Service over IPv6, including while the NAT instance was stopped.
+- **S3.** Both clients sent unsigned `HEAD` requests to the private data bucket over IPv4 and IPv6. S3 returned HTTP 403 and a request ID in all 29 test cycles. This confirms connectivity and denial of anonymous access. It does not verify access with workload credentials.
+- **Cleanup.** Terraform removed the clients, their disks and the temporary security group. Both EC2 status checks passed for the NAT instance. The final Terraform plan showed no changes. This test did not measure workload capacity.
+
+The [network configuration](../infra/terraform/network.tf) uses both IPv4 and IPv6 in `10.10.0.0/16` and an AWS-assigned IPv6 block. Each subnet has a distinct IPv6 /64. Check for address conflicts with operator networks before deployment.
+
+| Subnets | IPv4 ranges in zones `us-east-2a` and `us-east-2b` | Use |
+| --- | --- | --- |
+| Public | `10.10.1.0/24`, `10.10.2.0/24` | Internet gateway. Assign temporary public IPv4 addresses only to tasks that need them. |
+| Private | `10.10.11.0/24`, `10.10.12.0/24` | API, database and tax Lambda. No public IPv4 addresses. |
+
+- **IPv4.** One instance in the first public subnet performs network address translation (NAT). It uses the retained public IPv4 address. Both private subnets depend on this instance for external IPv4 access. A second subnet does not provide automatic recovery. Allow for cross-zone transfer charges.
+- **IPv6.** Use an outbound-only internet gateway for private subnets. Use a dual-stack S3 gateway endpoint for both subnet groups. Verify client address selection, not only DNS records. Keep IPv4 available for services without IPv6.
+- **Access.** The [security groups](../infra/terraform/network_access.tf) permit PostgreSQL only from the API, ingestion, property-record and tax Lambda groups. They do not open SSH or public database ports. HTTP and HTTPS port rules do not restrict destination names. Test Tailscale relay access before relying on it for maintenance. Keep Google sign-in restricted to invited users. Future agent access requires separate authorization.
+- **Deployment checks.** Confirm the paid plan and project identity before the live plan. Verify private routes for Lambda to PostgreSQL and access to S3 and ECS for task launch. Test Google login, updates, Tailscale, backups and IPv4 and IPv6 access separately. Repeat the forwarding test after NAT changes. Check CPU credits and memory under load before enabling workloads. Do not treat a successful Terraform apply as proof of connectivity.
 
 ### Work that must continue when the API VM stops
 
@@ -150,15 +173,16 @@ Planning example in USD for Ohio. Use 730 hours per month and 30 days of API use
 | --- | --- | ---: |
 | Database compute | 730 hours at $0.0336 | 24.53 |
 | API compute | 240 hours at $0.0168 | 4.03 |
-| EBS gp3 disks | 50 GB data plus two 10 GB boot disks at $0.08/GB | 5.60 |
+| NAT compute | 730 hours at $0.0084 | 6.13 |
+| EBS gp3 disks | 50 GB data, two 10 GB boot disks and one 8 GB NAT disk at $0.08/GB | 6.24 |
 | Public IPv4 | One retained address at $0.005/hour | 3.65 |
 | Fargate Linux x86 | About 40 vCPU-hours and 85 GB-hours | 2.00 |
 | S3 Standard | 161 GB including 50 GB of backups at $0.023/GB | 3.70 |
 | ECR | 5 GB at $0.10/GB | 0.50 |
 | Monitoring | Planning allowance | 2.00 |
-| **Total** | **Before exclusions** | **46.01** |
+| **Total** | **Before exclusions** | **52.78** |
 
-At 730 hours the API costs $12.26. Stopping it for 490 hours saves $8.23 in compute. Disks and retained addresses still cost money. One continuously active NAT gateway adds $32.85 before data and address charges. Compare that amount with private endpoint costs before selecting network routes.
+At 730 hours the API costs $12.26. Stopping it for 490 hours saves $8.23 in compute. Disks and retained addresses still cost money. A managed NAT gateway would cost $32.85 per month plus $0.045 per GB processed, before address and transfer charges. It would replace the NAT instance and its disk. The IPv6 outbound-only gateway and S3 gateway endpoint have no additional gateway fees.
 
 Exclude taxes, CPU credit charges, task addresses, network transfer, requests, endpoint fees, extra backup versions, domain, messaging, provider fees and usage above free allowances. Do not assume CloudFront plan eligibility or apply temporary credits. The monthly dev budget is $65. Send billing alerts by email only, at $52 and $65. An alert does not stop spending.
 
