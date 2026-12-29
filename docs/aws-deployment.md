@@ -83,7 +83,7 @@ Test a CloudFront VPC origin to reach the private API VM. Verify the hostname an
 - Use private database addresses and a stable internal database name. Permit database connections only from authorized workloads and maintenance sessions. Require encrypted connections and separate database credentials for each workload. Keep data on a separate encrypted EBS disk. Protect it from deletion when replacing the VM.
 ### Development network (deployed, NAT forwarding unverified)
 
-The deployed `t4g.nano` ran out of memory during `nftables` installation. The proposed `t4g.micro` has 1 GiB of memory. A restart does not normally repeat the first boot script. Verify installation and forwarding before use.
+The original `t4g.nano` ran out of memory during installation of `nftables`, the Linux packet filter. A new `t4g.micro` with 1 GiB of memory replaced it. The boot log showed that installation completed and the startup script enabled `landman-nat.service`. Both EC2 health checks passed. The instance retained the public IPv4 address. Both private subnets route IPv4 traffic to the new network interface. Verify forwarding from each private subnet and repeat the test after a restart before enabling workloads.
 
 The [network configuration](../infra/terraform/network.tf) uses both IPv4 and IPv6 in `10.10.0.0/16` and an AWS-assigned IPv6 block. Each subnet has a distinct IPv6 /64. Check for address conflicts with operator networks before deployment.
 
@@ -166,7 +166,7 @@ Planning example in USD for Ohio. Use 730 hours per month and 30 days of API use
 | --- | --- | ---: |
 | Database compute | 730 hours at $0.0336 | 24.53 |
 | API compute | 240 hours at $0.0168 | 4.03 |
-| Proposed NAT compute | 730 hours at $0.0084 | 6.13 |
+| NAT compute | 730 hours at $0.0084 | 6.13 |
 | EBS gp3 disks | 50 GB data, two 10 GB boot disks and one 8 GB NAT disk at $0.08/GB | 6.24 |
 | Public IPv4 | One retained address at $0.005/hour | 3.65 |
 | Fargate Linux x86 | About 40 vCPU-hours and 85 GB-hours | 2.00 |
